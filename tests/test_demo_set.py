@@ -1,0 +1,235 @@
+"""Offline checks of the OURS demo, its construction labels and edge cases."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+import pymupdf
+import pytest
+
+from examples import make_demo
+from interlock import changes, docs, evidence, interfaces, leveling, units
+from interlock.schema import (
+    PARAMS,
+    Bid,
+    Cite,
+    Evidence,
+    Finding,
+    Link,
+    PackageRecord,
+    PackageValue,
+    Requirement,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def jsonl(path: Path) -> list[dict]:
+    """Read saved labels, rather than reconstructing expected results in tests."""
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict[str, list[str]]]:
+    """Execute the standalone CLI away from the repo; keep text caches temporary."""
+    subprocess.run([sys.executable, str(ROOT / "examples/make_demo.py"), "--root", str(tmp_path)],
+                   cwd=tmp_path, check=True, capture_output=True, text=True)
+    monkeypatch.setattr(docs, "DATA", tmp_path / "text-cache")
+    folder, gold = tmp_path / "examples/demo", tmp_path / "eval/gold/ours_demo"
+    return folder, gold, {path.stem: docs.load(path) for path in folder.glob("*.pdf")}
+
+
+def checked(raw: dict, pages: dict[str, list[str]], value: str | None = None,
+            unit: str | None = None) -> Cite:
+    """Require the saved page to be right; a corrected citation is a label error."""
+    cite = Cite(**{key: raw[key] for key in ("doc", "page", "quote")})
+    result = evidence.check_cite(cite, pages[cite.doc], value=value, unit=unit)
+    assert result.ok and result.page == cite.page, (raw, result)
+    return evidence.verify(cite, pages[cite.doc], value=value, unit=unit)
+
+
+def test_files_text_layers_and_reproducibility(demo: tuple, tmp_path: Path) -> None:
+    folder, gold, pages = demo
+    assert set(pages) == {"ours_spec", "ours_spec_rev1", "ours_t1_submittal_rev0",
+                          "ours_t1_submittal_rev1_substitution", "ours_msb1_submittal",
+                          "ours_bid_a", "ours_bid_b", "ours_bid_c"}
+    assert {p.name for p in gold.iterdir()} == {"set.json", "requirements.jsonl", "findings.jsonl",
+        "interfaces.jsonl", "changes.jsonl", "bids.json", "adversarial.jsonl"}
+    assert len(pages["ours_spec"]) == len(pages["ours_spec_rev1"]) == 6
+    for doc, texts in pages.items():
+        assert docs.empty_pages(texts) == ([3] if doc == "ours_msb1_submittal" else [])
+        for number, text in enumerate(texts, 1):
+            if doc == "ours_msb1_submittal" and number == 3:
+                assert not text.strip()
+                with pymupdf.open(folder / f"{doc}.pdf") as pdf:
+                    assert pdf[number - 1].get_images()
+            else:
+                assert make_demo.HEADER in text
+                assert f"Page {number} of {len(texts)}" in text
+    before = {path: path.read_bytes() for base in (folder, gold) for path in base.iterdir()}
+    make_demo.generate(tmp_path)
+    assert all(path.read_bytes() == content for path, content in before.items())
+    assert all((ROOT / path.relative_to(tmp_path)).read_bytes() == content
+               for path, content in before.items())
+
+
+def test_all_gold_quotes_on_their_saved_pages(demo: tuple) -> None:
+    _, gold, pages = demo
+    requirements = jsonl(gold / "requirements.jsonl")
+    assert len({row["id"] for row in requirements}) == len(requirements) == 56
+    for row in requirements:
+        Requirement.model_validate(row)
+        unit = row.get("unit")
+        checked(row, pages, row.get("value") if units.canonical_unit(unit or "") else None, unit)
+    for row in jsonl(gold / "findings.jsonl"):
+        checked(row, pages)
+    for case in jsonl(gold / "interfaces.jsonl"):
+        for name, citations in case["citations"].items():
+            for key, cite in citations.items():
+                unit = PARAMS[case["inputs"][name]["type"]][key]
+                checked(cite, pages, None if unit == "bool" else str(case["inputs"][name][key]),
+                        None if unit == "bool" else unit)
+    for row in jsonl(gold / "changes.jsonl"):
+        for side in ("old", "new"):
+            if row[f"{side}_contains"]:
+                checked({"doc": row[f"{side}_doc"], "page": row[f"{side}_page"], "quote": row[f"{side}_contains"]}, pages)
+    for row in jsonl(gold / "adversarial.jsonl"):
+        if "quote" in row:
+            checked(row, pages)
+    for row in json.loads((gold / "bids.json").read_text(encoding="utf-8"))["bids"]:
+        checked({"doc": row["doc"], "page": row["price_page"], "quote": row["price_quote"]}, pages, str(row["price"]))
+
+
+def test_spec_edge_cases_and_complete_findings(demo: tuple) -> None:
+    _, gold, pages = demo
+    rows = jsonl(gold / "requirements.jsonl")
+    counts = Counter(row["package"] for row in rows if row["kind"] == "words")
+    assert counts == {"transformer": 25, "switchboard": 15}
+    assert any(row["quote"].startswith("Provide ") for row in rows)
+    assert any("shall not" in row["quote"] and "unless" in row["quote"] for row in rows)
+    assert any(row["quote"].startswith("Capacity Rating:") for row in rows)
+    assert sum(row["quote"].startswith("Secondary Rating:") for row in rows) == 4
+    assert sum(row["quote"].startswith("System Rating:") for row in rows) == 4
+    assert all(row["quote"] not in {make_demo.EDITOR_NOTE, make_demo.ADMIN, make_demo.CONNECTION} for row in rows)
+    assert make_demo.EDITOR_NOTE in pages["ours_spec"][0]
+    assert make_demo.ADMIN in pages["ours_spec"][5]
+    assert evidence.find_section(pages["ours_spec"], ["transformer"]) == (1, 3)
+    assert evidence.find_section(pages["ours_spec"], ["switchboard"]) == (4, 5)
+    labels = jsonl(gold / "findings.jsonl")
+    for doc in ("ours_t1_submittal_rev0", "ours_t1_submittal_rev1_substitution", "ours_msb1_submittal",
+                "ours_bid_a", "ours_bid_b", "ours_bid_c"):
+        expected = {r["id"] for r in rows if r["package"] == ("switchboard" if doc == "ours_msb1_submittal" else "transformer")}
+        actual = [f for f in labels if f["doc"] == doc]
+        assert {f["requirement"] for f in actual} == expected
+        assert len(actual) == len(expected)
+    deviations = {(f["doc"], next(r["parameter"] for r in rows if r["id"] == f["requirement"]))
+                  for f in labels if f["verdict"] == "deviates"}
+    assert deviations == {("ours_t1_submittal_rev1_substitution", "windings"),
+                          ("ours_bid_b", "witness_testing"), ("ours_bid_c", "sound_level")}
+    assert "Exceptions to specification" in pages["ours_t1_submittal_rev1_substitution"][1]
+    assert "aluminum" in next(f["quote"] for f in labels if
+        f["doc"] == "ours_t1_submittal_rev1_substitution" and f["verdict"] == "deviates")
+    assert "Guaranteed minimum impedance" not in " ".join(pages["ours_t1_submittal_rev1_substitution"])
+
+
+@pytest.mark.parametrize("revision", ["rev0", "rev1"])
+def test_interface_hand_cases_with_pdf_evidence(demo: tuple, revision: str) -> None:
+    _, gold, pages = demo
+    cases = [case for case in jsonl(gold / "interfaces.jsonl") if case["id"].startswith(revision)]
+    assert len(cases) == 3
+    for case in cases:
+        packages = []
+        for name, raw in case["inputs"].items():
+            values = {}
+            for key, value in raw.items():
+                if key == "type":
+                    continue
+                unit = PARAMS[raw["type"]][key]
+                cite = checked(case["citations"][name][key], pages,
+                               None if unit == "bool" else str(value), None if unit == "bool" else unit)
+                values[key] = PackageValue(value=value, unit=unit, cite=cite)
+            packages.append(PackageRecord(package=name, type=raw["type"], doc=cite.doc, values=values))
+        outputs = interfaces.check_interfaces(packages, [Link(from_package="t1", to_package="msb1", source="caller")],
+                                             series_forbidden=case["series_forbidden"])
+        output = next(result for result in outputs if result.rule == case["rule"])
+        assert output.state == case["expected_state"]
+        assert output.result == case["expected_result"]
+        assert output.limit == case["expected_limit"]
+        if case["rule"] == "fault_duty":
+            assert "58.5" in output.calc
+            assert ("guaranteed minimum" if revision == "rev0" else "-7.5%") in " ".join(output.assumptions)
+            assert ("6.25" if revision == "rev0" else "5.75 x 0.925") in output.calc
+        if case["rule"] == "secondary_protection":
+            assert "3608.4" in output.calc and "4510.5" in output.calc
+        assert not any(word in output.model_dump_json().lower() for word in ("unsafe", "fails", "violation", "non-compliant"))
+
+
+def test_reissue_has_only_two_substance_changes_and_repoints_move(demo: tuple) -> None:
+    _, gold, pages = demo
+    old, new = pages["ours_spec"], pages["ours_spec_rev1"]
+    assert changes.same_document(old, new)
+    assert not changes.addendum_like(new)
+    actual = changes.diff_versions(old, new)
+    assert len(actual) == 2, [row.model_dump() for row in actual]
+    for expected in jsonl(gold / "changes.jsonl"):
+        matches = [row for row in actual if
+            (not expected["old_contains"] or row.old and docs.on_page(expected["old_contains"], row.old.text)) and
+            (not expected["new_contains"] or row.new and docs.on_page(expected["new_contains"], row.new.text))]
+        assert len(matches) == 1
+        row = matches[0]
+        assert row.class_ == expected["kind"] and row.requirement
+        assert (row.old.page if row.old else None) == expected["old_page"]
+        assert (row.new.page if row.new else None) == expected["new_page"]
+    moved = next(row for row in jsonl(gold / "requirements.jsonl") if row["parameter"] == "drain")
+    result = changes.repoint([moved], old, new)[0]
+    assert (result.status, result.old_page, result.new_page) == ("moved", 2, 3)
+    assert not any(moved["quote"] in str(row.model_dump()) for row in actual)
+
+
+def test_bid_award_from_complete_verified_gold(demo: tuple) -> None:
+    _, gold, pages = demo
+    case = json.loads((gold / "bids.json").read_text(encoding="utf-8"))
+    requirements = [Requirement(**row) for row in jsonl(gold / "requirements.jsonl") if row["id"] in case["requirement_ids"]]
+    bids, findings = [], {}
+    labels = jsonl(gold / "findings.jsonl")
+    for row in case["bids"]:
+        cite = checked({"doc": row["doc"], "page": row["price_page"], "quote": row["price_quote"]}, pages, str(row["price"]))
+        qualifications = [checked(label, pages) for label in labels if label["doc"] == row["doc"] and "excluded" in label["quote"]]
+        bids.append(Bid(bidder=row["bidder"], doc=row["doc"],
+                        price=PackageValue(value=row["price"], unit=row["currency"], cite=cite), qualifications=qualifications))
+        findings[row["bidder"]] = [Finding(requirement_id=f["requirement"], doc=f["doc"], verdict=f["verdict"],
+            confidence=0.8, evidence=Evidence(**checked(f, pages).model_dump()), reason="Synthetic construction label", decided_by="code")
+            for f in labels if f["doc"] == row["doc"]]
+    rows, award = leveling.level_bids(requirements, bids, findings)
+    assert (award.state, award.bidder) == (case["expected_award"], case["expected_bidder"])
+    assert not any(row.shared_gap for row in rows)
+    assert bids[1].qualifications and not bids[0].qualifications
+
+
+def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
+    folder, gold, pages = demo
+    manifest = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+    assert manifest["spec"] == {"doc": "ours_spec.pdf", "first_page": 1, "last_page": 6}
+    paths = [manifest["spec"]["doc"], *(p["submittal"] for p in manifest["packages"]),
+             *(c[side] for c in manifest["changes"] for side in ("old", "new")), *(b["doc"] for b in manifest["bids"]["bids"])]
+    assert all((folder / path).is_file() for path in paths)
+    assert manifest["links"] == [{"from": "t1", "to": "msb1"}] and manifest["series_forbidden"]
+    assert manifest["changes"][0]["package"] == manifest["bids"]["package"] == "t1"
+    assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-06-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38, "review_days": 21}]
+    for bid in manifest["bids"]["bids"]:
+        checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))
+    meta = json.loads((gold / "set.json").read_text(encoding="utf-8"))
+    assert meta["blind"] is False and meta["labelled_by"] == "make_demo.py (synthetic)" and meta["checked_by"] == ""
+    cases = jsonl(gold / "adversarial.jsonl")
+    assert {case["expect"] for case in cases} == {"no_complies_without_quote", "needs_human"}
+    injection = next(case for case in cases if case["expect"] == "no_complies_without_quote")
+    checked(injection, pages)
+    # Injection text is never itself evidence of any offered equipment value.
+    rejected = evidence.check_cite(Cite(doc="ours_bid_c", page=3, quote=injection["quote"]), pages["ours_bid_c"], "64", "dB")
+    assert not rejected.ok and rejected.needs_human
+    blank = next(case for case in cases if case["expect"] == "needs_human")
+    rejected = evidence.check_cite(Cite(doc=blank["doc"], page=blank["page"], quote="Main Breaker: 4000 A"), pages[blank["doc"]], "4000", "A")
+    assert not rejected.ok and rejected.needs_human and rejected.reason == "page has no text layer"

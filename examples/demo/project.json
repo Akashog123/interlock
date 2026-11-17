@@ -1,0 +1,74 @@
+{
+  "project": "Interlock team synthetic electrical room",
+  "spec": {
+    "doc": "ours_spec.pdf",
+    "first_page": 1,
+    "last_page": 6
+  },
+  "packages": [
+    {
+      "name": "t1",
+      "type": "transformer",
+      "spec_section": "transformer",
+      "submittal": "ours_t1_submittal_rev0.pdf"
+    },
+    {
+      "name": "msb1",
+      "type": "switchboard",
+      "spec_section": "switchboard",
+      "submittal": "ours_msb1_submittal.pdf"
+    }
+  ],
+  "links": [
+    {
+      "from": "t1",
+      "to": "msb1"
+    }
+  ],
+  "series_forbidden": true,
+  "changes": [
+    {
+      "old": "ours_t1_submittal_rev0.pdf",
+      "new": "ours_t1_submittal_rev1_substitution.pdf",
+      "package": "t1"
+    }
+  ],
+  "bids": {
+    "package": "t1",
+    "bids": [
+      {
+        "bidder": "A",
+        "doc": "ours_bid_a.pdf",
+        "price": 412000,
+        "currency": "USD",
+        "price_page": 1,
+        "price_quote": "Total Bid Price: USD 412,000"
+      },
+      {
+        "bidder": "B",
+        "doc": "ours_bid_b.pdf",
+        "price": 398500,
+        "currency": "USD",
+        "price_page": 1,
+        "price_quote": "Total Bid Price: USD 398,500"
+      },
+      {
+        "bidder": "C",
+        "doc": "ours_bid_c.pdf",
+        "price": 405000,
+        "currency": "USD",
+        "price_page": 1,
+        "price_quote": "Total Bid Price: USD 405,000"
+      }
+    ]
+  },
+  "dates": [
+    {
+      "item": "t1",
+      "required_on_site": "2027-06-01",
+      "lead_time_weeks_min": 30,
+      "lead_time_weeks_max": 38,
+      "review_days": 21
+    }
+  ]
+}
