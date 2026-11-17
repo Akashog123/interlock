@@ -32,14 +32,20 @@ _UNITS = {
     "kw": (1, "kW", "real_power"), "mw": (1000, "kW", "real_power"),
     "degc": (1, "degC", "temperature"),
     "count": (1, "count", "count"),
+    "db": (1, "dB", "sound"),
+    # 1 in = 25.4 mm exactly (international yard and pound agreement, 1959).
+    "inch": (1, "in", "length"), "mm": (1 / 25.4, "in", "length"), "ft": (12, "in", "length"),
 }
 _ALIASES = {
     "volts": "v", "volt": "v", "amps": "a", "amp": "a",
     "amperes": "a", "ampere": "a", "kaic": "ka", "ka sccr": "ka",
     "aic": "a", "percent": "%", "°c": "degc", "° c": "degc",
     "c": "degc", "degrees c": "degc", "degree c": "degc",
+    "degrees celsius": "degc", "degree celsius": "degc", "deg c": "degc",
     "ph": "count", "phase": "count", "phases": "count",
     "ø": "count", "φ": "count", "wire": "count", "wires": "count",
+    "hertz": "hz", "vac": "v", "kvac": "kv", "dba": "db",
+    "inches": "inch", "feet": "ft", "foot": "ft",
 }
 _NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
 _UNIT = "(?:" + "|".join(
@@ -131,6 +137,9 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
             if "y" in match["sep"] or round(a / math.sqrt(3)) == round(b):
                 q.value = a
                 q.extra = {"line_neutral_v": b, "wye": True}
+            elif round(b / math.sqrt(3)) == round(a):  # written low/high, e.g. 277/480 V
+                q.value = b
+                q.extra = {"line_neutral_v": a, "wye": True}
             else:
                 q.reason = "slash voltage connection is ambiguous"
         elif q.dim == "frequency":
@@ -155,7 +164,10 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
 
 def parse(text: str) -> list[Quantity]:
     """Return quantities in order, explaining missing or unsupported input."""
-    source = norm(text)
+    # Mixed fractions such as "2-1/2" or "2 1/2" (proper fraction only) become decimals.
+    source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
+                    lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
+                    norm(text))
     quantities = []
     previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):

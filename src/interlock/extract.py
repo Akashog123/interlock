@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
@@ -344,8 +345,11 @@ def extract_requirements(doc: str, first_page: int | None = None,
         classified: dict[str, ClassifiedUnit] = {}
         for _ in range(2):
             pending = [item for item in items if item.id not in classified]
-            for batch in _batches(pending):
-                response, error = _classify(batch, model, prompt)
+            batches = _batches(pending)
+            workers = max(1, min(getattr(model, "concurrency", 1), len(batches) or 1))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                answers = list(pool.map(lambda b: _classify(b, model, prompt), batches))
+            for batch, (response, error) in zip(batches, answers, strict=True):
                 if response is None:
                     result.needs_human.append(
                         f"Pages {batch[0].page}-{batch[-1].page}: {error or 'no model response'}"

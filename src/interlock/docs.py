@@ -104,12 +104,21 @@ def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
         return max(n for start, n in starts if start <= offset)
 
     res = []
+    marker = ""  # a bare list marker ("A.", "1.", "1.2", "(a)") belongs to the text after it
     for o, s in out:
         lead = len(s) - len(s.lstrip())
         s = re.sub(r"\s+", " ", s).strip()
+        if _MARKER.fullmatch(s):
+            marker = f"{marker} {s}".strip()
+            continue
+        if marker and s:
+            s, marker = f"{marker} {s}", ""
         if len(s) >= min_len:
             res.append((page_of(o + lead), s))
     return res
+
+
+_MARKER = re.compile(r"(?:\(?[A-Za-z]{1,2}[.)]|\(?\d{1,3}[.)]|\d+(?:\.\d+)+|PART \d+)")
 
 
 def on_page(quote: str, page_text: str) -> bool:
@@ -124,7 +133,9 @@ if __name__ == "__main__":
     body = strip_running(pg, keys)
     s = sentences(body)
     assert any("impedance shall be 5.75" in norm(x) for _, x in s), s
-    assert (1, "Provide a nameplate.") in s, s
+    assert (1, "A. Provide a nameplate.") in s, s  # marker kept with its text, not a unit of its own
+    assert [x for _, x in sentences(["1.2 GENERAL\nA. The unit shall be rated 500 kVA.\nB.\n1."], min_len=1)] == \
+        ["1.2 GENERAL", "A. The unit shall be rated 500 kVA."], "trailing markers dropped"
     assert any(p == 2 and "temperature rise 80 c" in norm(x) for p, x in s), s  # straddles page break
     assert on_page("Impedance shall be 5.75 %", pg[0]) and not on_page("rated 750 kVA", pg[0])
     assert empty_pages(["", "x" * 60]) == [1]

@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import time
 import uuid
 from datetime import UTC, datetime
@@ -125,6 +126,11 @@ class LLM:
         self.price_out = _price(self.settings.get("INTERLOCK_PRICE_OUT") or ("20.00" if default_prices else None))
         self.cost_known = self.price_in is not None and self.price_out is not None
         self.log_id = uuid.uuid4().hex
+        self._lock = threading.Lock()  # tools call json() from worker threads
+        try:
+            self.concurrency = max(1, int(self.settings.get("INTERLOCK_CONCURRENCY") or 4))
+        except ValueError:
+            self.concurrency = 4
 
     def json(
         self, system: str, user: str, schema: type[BaseModel], *, retries: int = 1
@@ -153,7 +159,8 @@ class LLM:
         except (OSError, ValueError, TypeError, KeyError):
             pass
         else:
-            self.cache_hits += 1
+            with self._lock:
+                self.cache_hits += 1
             return parsed, None
         if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
             return None, NO_MODEL
@@ -223,10 +230,6 @@ class LLM:
             (tokens_in * self.price_in + tokens_out * self.price_out) / 1_000_000
             if self.cost_known else 0.0
         )
-        self.input_tokens += tokens_in
-        self.output_tokens += tokens_out
-        self.seconds += elapsed
-        self.cost_usd += cost
         record = {
             "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
             "prompt_hash": hashlib.sha256(json.dumps([system, user]).encode("utf-8")).hexdigest(),
@@ -241,8 +244,13 @@ class LLM:
             secret = self.settings.get(name)
             if secret:
                 line = line.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
-        with log.open("a", encoding="utf-8") as stream:
-            stream.write(line + "\n")
+        with self._lock:
+            self.input_tokens += tokens_in
+            self.output_tokens += tokens_out
+            self.seconds += elapsed
+            self.cost_usd += cost
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(line + "\n")
         return parsed, entry, exc
 
     def run_info(self, tool: str) -> RunInfo:

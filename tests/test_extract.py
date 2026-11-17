@@ -53,6 +53,9 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
         if name.startswith(("INTERLOCK_", "OPENAI_")):
             monkeypatch.delenv(name)
     monkeypatch.setenv("INTERLOCK_MODEL", "test-model")
+    # FakeClient replies in a scripted order, so these tests run batches one at a time.
+    # test_parallel_batches_account_every_unit covers the concurrent path.
+    monkeypatch.setenv("INTERLOCK_CONCURRENCY", "1")
     monkeypatch.setattr(llm, "OpenAI", lambda **kw: pytest.fail("network is prohibited"))
     monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
 
@@ -472,3 +475,33 @@ def test_recorded_real_document(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.coverage.accounted == result.coverage.units
     assert result.requirements
     assert all(r.verified for r in result.requirements)
+
+
+def test_parallel_batches_account_every_unit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Planner review: batches run concurrently; every unit is still accounted exactly once."""
+    import threading
+
+    monkeypatch.setenv("INTERLOCK_CONCURRENCY", "4")
+    seen: set[int] = set()
+
+    def answer(items):
+        seen.add(threading.get_ident())
+        return classified(items)
+
+    pages = [" ".join(f"Clause {p}-{n} requires a distinctive item number {n}." for n in range(30)) for p in range(4)]
+    fake = FakeClient(*[answer] * 8)
+    result = extract.extract_requirements(document(*pages), llm=llm.LLM(client=fake))
+    assert result.coverage.units == 120 and result.coverage.accounted == 120
+    assert len(fake.calls) == 4  # a page is never split; 30 + 30 > 40, so one batch per page, no retries
+    assert len(seen) > 1, "batches did not run on more than one thread"
+
+
+def test_list_markers_are_not_text_units() -> None:
+    """Planner review: 'A.', '1.' and '1.2' attach to the text after them."""
+    fake = FakeClient(lambda items: classified(items))
+    text = "1.2 GENERAL\nA.\nThe transformer shall be rated 500 kVA.\nB.\n1.\nProvide a nameplate on the enclosure door."
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=fake))
+    sent = json.loads(fake.calls[0]["messages"][1]["content"])["units"]
+    assert [u["text"] for u in sent] == ["1.2 GENERAL", "A. The transformer shall be rated 500 kVA.",
+                                         "B. 1. Provide a nameplate on the enclosure door."]
+    assert result.coverage.units == 3
