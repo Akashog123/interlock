@@ -427,6 +427,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         dest.mkdir(parents=True, exist_ok=True)
         manifest = Path(manifest_path).resolve()
         config = json.loads(manifest.read_text(encoding="utf-8"))
+        summary["project"] = str(config.get("project", ""))[:200]
         token = _folder.set(manifest.parent)
 
         def save(name: str, result: BaseModel) -> BaseModel:
