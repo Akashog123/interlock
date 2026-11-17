@@ -411,7 +411,10 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         dest.mkdir(parents=True, exist_ok=True)
 
         def save(name: str, result: BaseModel) -> BaseModel:
-            path = dest / f"{name}.json"
+            path, n = dest / f"{name}.json", 1
+            while str(path) in summary["paths"]:  # same document checked twice (e.g. as submittal and bid)
+                n += 1
+                path = dest / f"{name}_{n}.json"
             path.write_text(_json(result), encoding="utf-8")
             summary["paths"].append(str(path))
             outputs.append(result)
@@ -428,10 +431,10 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                               docs.norm(p["spec_section"]) in docs.norm(r.package)] for name, p in definitions.items()}
         packages, checked = [], []
         for index, (name, entry) in enumerate(definitions.items()):
-            baseline = save(f"package_{index}", build_package_result(spec["doc"], name, entry["type"], False))
+            baseline = save(f"package_{name}", build_package_result(spec["doc"], name, entry["type"], False))
             record = baseline.package
             if entry.get("submittal"):
-                result = save(f"submittal_{index}", check_submittal(requirements[name], entry["submittal"], name, entry["type"]))
+                result = save(f"submittal_{Path(entry['submittal']).stem}", check_submittal(requirements[name], entry["submittal"], name, entry["type"]))
                 checked.append(result)
                 record = result.package
             if record is None:
@@ -446,7 +449,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             after = None
             if entry.get("package"):
                 name = entry["package"]
-                built = save(f"replacement_{index}", build_package_result(entry["new"], name, definitions[name]["type"]))
+                built = save(f"replacement_{name}_{index}", build_package_result(entry["new"], name, definitions[name]["type"]))
                 after = [built.package if p.package == name else p for p in packages]
             findings = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
                         for result in checked if resolve_doc(result.doc) == resolve_doc(entry["old"])
@@ -457,13 +460,17 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             if after and revision.same_document and not revision.addendum_like:
                 packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
+        combined = _change_report(revisions)
+        if combined is not None:  # one file for the scorecard; not added to outputs, so cost is not counted twice
+            (dest / "changes.json").write_text(_json(combined), encoding="utf-8")
+            summary["paths"].append(str(dest / "changes.json"))
         level = None
         if config.get("bids"):
             bidding = config["bids"]
             name = bidding["package"]
             bids, found = [], {}
             for index, entry in enumerate(bidding["bids"]):
-                result = save(f"bid_{index}", check_submittal(requirements[name], entry["doc"], name, definitions[name]["type"]))
+                result = save(f"submittal_{Path(entry['doc']).stem}", check_submittal(requirements[name], entry["doc"], name, definitions[name]["type"]))
                 price = None
                 if entry.get("price") is not None:
                     cite = _price_cite(Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"]),
@@ -476,7 +483,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             save("dates", date_consequence([DateItem.model_validate(p) for p in config["dates"]]))
         from interlock.export import to_xlsx
         workbook = to_xlsx(dest / "interlock_report.xlsx", extract=extracted, submittals=checked,
-                           interfaces=interface_run, changes=_change_report(revisions), level=level)
+                           interfaces=interface_run, changes=combined, level=level)
         summary["paths"].append(str(workbook))
     except Exception as exc:  # noqa: BLE001 - manifest errors use the summary error field
         summary["error"] = _plain(str(exc)) if isinstance(exc, InputError) else f"project error ({type(exc).__name__})"

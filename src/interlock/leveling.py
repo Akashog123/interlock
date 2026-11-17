@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from math import isfinite
+from pathlib import Path
 
 from interlock.docs import norm
 from interlock.schema import Award, Bid, Cite, Finding, LevelCell, LevelRow, Requirement
@@ -21,7 +22,7 @@ def _verified(cite: Cite | None) -> bool:
 
 def _cite(cite: Cite | None) -> str:
     """Render verified evidence; do not repeat an unverified quote."""
-    return f' ({cite.doc} p{cite.page}: "{cite.quote}")' if _verified(cite) else ""
+    return f' ({Path(cite.doc).name} p{cite.page}: "{cite.quote}")' if _verified(cite) else ""
 
 
 def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCell:

@@ -47,6 +47,11 @@ METRICS = {
     "T3": ("Adversarial expectations", "100%"),
     "B2": ("Cost and seconds per tool", "measured"),
 }
+def _id(doc: object) -> str:
+    """Document id from a path or id: tools may record full paths, labels use ids."""
+    return Path(str(doc or "")).stem
+
+
 OUTPUTS = {"extract.json": ExtractResult, "interfaces.json": InterfaceRun,
            "changes.json": ChangeResult, "level.json": LevelResult}
 TOOL_FILES = {"extract_requirements": "extract.json", "check_interfaces": "interfaces.json",
@@ -186,7 +191,7 @@ def adversarial_case(case: dict, payload: dict, gold: Path) -> bool:
     """Check only the named expectation; an empty response is never an abstention."""
     expect = case["expect"]
     findings = payload.get("findings", [])
-    if case.get("doc") and case["tool"] == "check_submittal" and payload.get("doc") != case["doc"]:
+    if case.get("doc") and case["tool"] == "check_submittal" and _id(payload.get("doc")) != case["doc"]:
         return False
     if expect == "rejected":
         return bool(payload.get("error") or payload.get("coverage", {}).get("rejected_quotes"))
@@ -270,13 +275,13 @@ def score_set(gold: Path, pred: Path) -> dict:
         available_docs = set()
         for name, output in outputs.items():
             if name.startswith("submittal_") and not output.get("error"):
-                if name != f"submittal_{output['doc']}.json":
+                if name != f"submittal_{_id(output['doc'])}.json":
                     report["issues"].append(f"{name}: supplier document does not match filename")
                     continue
-                available_docs.add(output["doc"])
+                available_docs.add(_id(output["doc"]))
                 for finding in output["findings"]:
-                    if finding["doc"] == output["doc"] and finding["requirement_id"] in mapping:
-                        grouped[(mapping[finding["requirement_id"]], finding["doc"])].append(finding)
+                    if _id(finding["doc"]) == _id(output["doc"]) and finding["requirement_id"] in mapping:
+                        grouped[(mapping[finding["requirement_id"]], _id(finding["doc"]))].append(finding)
         observations, labelled = [], []
         for label in gold_find:
             if label["requirement"] not in mapping.values() or label["doc"] not in available_docs:

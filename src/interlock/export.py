@@ -38,6 +38,11 @@ _COLORS = {
 _BANNED = re.compile(r"\b(?:unsafe|fails|violation|non-compliant)\b", re.IGNORECASE)
 
 
+
+def _name(doc: object) -> str:
+    """Show a document by file name, never by where it sits on this machine."""
+    return Path(str(doc)).name
+
 def _wording(text: str) -> str:
     """Withhold prohibited source wording rather than silently altering an exact quote."""
     if _BANNED.search(text):
@@ -52,7 +57,7 @@ def _verified(cite: Cite | None) -> bool:
 def _inputs(result: InterfaceResult) -> str:
     return "; ".join(
         f'{i.package}.{i.name} = {i.value:g} {i.unit} '
-        f'({i.cite.doc} p.{i.cite.page} "{_wording(i.cite.quote)}")'
+        f'({_name(i.cite.doc)} p.{i.cite.page} "{_wording(i.cite.quote)}")'
         if _verified(i.cite) else f"{i.package}.{i.name}: needs verified input"
         for i in result.inputs
     )
@@ -164,11 +169,11 @@ def to_xlsx(
     if extract:
         summary.append(["Coverage", extract.coverage.line])
         for text in extract.needs_human:
-            needs("Requirements" if requirements else "Summary", extract.doc, "needs_human", text)
+            needs("Requirements" if requirements else "Summary", _name(extract.doc), "needs_human", text)
         for page in extract.coverage.empty_pages:
-            needs("Summary", f"{extract.doc} p.{page}", "needs_human", "Page has no text layer")
+            needs("Summary", f"{_name(extract.doc)} p.{page}", "needs_human", "Page has no text layer")
         for text in extract.coverage.unaccounted:
-            needs("Summary", extract.doc, "needs_human", f"Unaccounted text: {text}")
+            needs("Summary", _name(extract.doc), "needs_human", f"Unaccounted text: {text}")
     if requirements:
         _sheet(book, "Requirements", ["id", "page", "package", "parameter", "kind", "operator",
                                       "value", "value_max", "unit", "quote"], [
@@ -194,11 +199,11 @@ def to_xlsx(
         finding_rows.append([
             f.requirement_id, requirement.quote if requirement and requirement.verified else None,
             requirement.page if requirement and requirement.verified else None,
-            f.doc, f.verdict, f.confidence, evidence.page if evidence else None,
+            _name(f.doc), f.verdict, f.confidence, evidence.page if evidence else None,
             evidence.quote if evidence else None, f.reason, f.decided_by, "; ".join(f.needs),
         ])
         if f.verdict == "needs_human" or (f.evidence is not None and evidence is None):
-            needs("Findings", f"{f.doc}: {f.requirement_id}", "needs_human",
+            needs("Findings", f"{_name(f.doc)}: {f.requirement_id}", "needs_human",
                   "; ".join(f.needs) or ("Verify evidence quote" if evidence is None else f.reason))
     if finding_rows:
         _sheet(book, "Findings", ["requirement id", "requirement quote", "spec page", "supplier doc",
@@ -206,7 +211,7 @@ def to_xlsx(
                                   "decided by", "what to check"], finding_rows)
     for submittal in submittals:
         for text in submittal.needs_human:
-            needs("Findings" if findings else "Summary", submittal.doc, "needs_human", text)
+            needs("Findings" if findings else "Summary", _name(submittal.doc), "needs_human", text)
 
     results = [*(interfaces.results if interfaces else []), *(changes.rerun if changes else [])]
     for state in ("PASS", "INVESTIGATE", "INDETERMINATE"):
