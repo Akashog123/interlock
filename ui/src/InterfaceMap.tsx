@@ -4,9 +4,6 @@ import { interfaceKey, number, ruleNames } from './derive'
 import type { MapResult } from './derive'
 import type { PackageRecord } from './types'
 
-declare global {
-  interface Window { Charts: { bullet: (element: HTMLElement, rows: { label: string; value: number; target: number; tolerance: number }[], options: { max: number; format: (value: number) => string }) => void } }
-}
 function FaultBar({ result, limit }: { result: number; limit: number }) {
   // The 90% line is Interlock's screening margin, not a standard requirement.
   const ref = useRef<HTMLDivElement>(null)

@@ -35,13 +35,40 @@ const decoded = await getRun('reference')
 globalThis.fetch = originalFetch
 assert.ok(decoded.data)
 assert.ok(Object.values(decoded.data.steps).every(step => Array.isArray(step) || !step.error), 'Every reference step must pass API validation')
-for (const name of ['Overview', 'Interfaces', 'Compliance']) {
+for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Needs', 'Runs']) {
   const Screen = (await import(`../src/${name}.tsx`)).default
-  const html = renderToStaticMarkup(React.createElement(Screen, { run: decoded.data, retry() {}, reviewed() {}, query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013') }))
-  assert.ok(html.length > 2000, `${name} renders its real content`)
+  const html = renderToStaticMarkup(React.createElement(Screen, { run: decoded.data, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013') }))
+  assert.ok(html.length > (name === 'Runs' ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
   if (name === 'Interfaces') { assert.match(html, /67.8/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /winding material/); assert.match(html, /Confidence/) }
+  if (name === 'Changes') { assert.match(html, /Show unchanged \(59\)/); assert.match(html, /<del>64<\/del>/); assert.match(html, /<ins>62<\/ins>/); assert.match(html, /Date consequence/); assert.equal((html.match(/<section class="panel stack">/g) ?? []).length, 3) }
+  if (name === 'Bids') { assert.match(html, /Recommend bidder A/); assert.match(html, /Export to Excel/); assert.match(html, /\/api\/runs\/reference\/report.xlsx/); assert.match(html, /35 rows hidden/); assert.match(html, /req=R011/); assert.match(html, /Show page/); assert.match(html, /Price quote is unverified/); assert.doesNotMatch(html, /style="width:[^\"]+%/) }
+  if (name === 'Needs') { assert.match(html, /Open \(8\)/); assert.match(html, /Resolved \(0\)/); assert.match(html, /Resolve…/); assert.match(html, /What to check/); assert.match(html, /Show page/) }
+  if (name === 'Runs') { assert.match(html, /Run demo again/); assert.match(html, /59 of 59 text units accounted for/); assert.match(html, /check_changes/); assert.match(html, /USD 0.000/); assert.match(html, /Errors and skipped steps/) }
 }
-console.log('Render checks passed: three populated screens, reference API shapes and file names.')
+const { default: Changes } = await import('../src/Changes.tsx')
+const rejected = structuredClone(decoded.data)
+rejected.steps.changes_0.addendum_like = true
+rejected.steps.changes_0.needs_human = ['Confirm the addendum instructions.']
+delete rejected.steps.changes_1
+const handoff = renderToStaticMarkup(React.createElement(Changes, { run: rejected, retry() {} }))
+assert.match(handoff, /Confirm the addendum instructions/)
+assert.doesNotMatch(handoff, /Show unchanged|<del>|<ins>|Re-pointed/)
+const { default: Needs } = await import('../src/Needs.tsx')
+const { reviewItems } = await import('../src/derive.ts')
+const key = reviewItems(decoded.data)[0].key
+const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.', reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
+const inbox = renderToStaticMarkup(React.createElement(Needs, { run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }) }))
+assert.match(inbox, /Open \(7\)/)
+assert.match(inbox, /Resolved \(1\)/)
+assert.match(inbox, /Engineer checked the source/)
+assert.match(inbox, /Reopen/)
+for (const name of ['Changes', 'Bids', 'Needs', 'Runs']) {
+  const Screen = (await import(`../src/${name}.tsx`)).default
+  const html = renderToStaticMarkup(React.createElement(Screen, { run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams() }))
+  assert.ok(html.length > 100, `${name} keeps its empty frame`)
+  assert.doesNotMatch(html, /undefined|NaN/)
+}
+console.log('Render checks passed: seven screens, empty states, revision hand-off, resolved queue and evidence links.')

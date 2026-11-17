@@ -7,15 +7,16 @@ import type { Cite, PackageRecord, RunData } from './types'
 
 const descriptions = { fault_duty: 'Fault duty: transformer let-through current vs switchboard short-circuit rating', voltage_match: 'Voltage match: source voltage, phases and frequency vs connected equipment', secondary_protection: 'Secondary protection: transformer current vs main breaker rating', ups_bypass: 'UPS bypass: source supply vs bypass requirements', chiller_feeder: 'Chiller feeder: circuit ampacity and protection vs equipment ratings' }
 export default function Interfaces({ run, query, retry }: { run: RunData; query: URLSearchParams; retry: () => void }) {
-  const rows = latestInterfaces(run)
+  const revision = query.get('revision') ?? undefined
+  const rows = latestInterfaces(run, revision)
   const lastSelection = useRef(query.get('interface'))
   const listScroll = useRef(0)
   const selected = rows.find(row => interfaceKey(row) === query.get('interface')) ?? rows.find(row => interfaceKey(row) === lastSelection.current) ?? rows.find(row => row.state === 'INVESTIGATE') ?? rows[0]
   const [page, setPage] = useState<Cite | null>(null)
   const [copy, setCopy] = useState('')
-  const request = studyRequest(run)
+  const request = studyRequest(run, revision)
   const records = Object.values(run.steps).flatMap(step => 'package' in step && step.package ? [step.package] : []) as PackageRecord[]
-  const choose = (key: string) => { listScroll.current = window.scrollY; lastSelection.current = key; window.location.hash = href(run.id, 'interfaces', { interface: key }) }
+  const choose = (key: string) => { listScroll.current = window.scrollY; lastSelection.current = key; window.location.hash = href(run.id, 'interfaces', { ...(revision ? { revision } : {}), interface: key }) }
   const layout = useRef<HTMLDivElement>(null)
   const requested = query.get('interface')
   const previousSelection = useRef(requested)
@@ -31,13 +32,14 @@ export default function Interfaces({ run, query, retry }: { run: RunData; query:
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'study-update-request.txt'; anchor.click(); URL.revokeObjectURL(url)
   }
   return <div className="stack">
+    {revision && <p className="muted small">Screenings after the selected revision. <a className="text-button" href={href(run.id, 'interfaces')}>Return to latest screenings</a></p>}
     <div ref={layout} className={`interface-layout ${query.has('interface') ? 'phone-detail' : ''}`}>
       <section className="panel map-panel"><div className="section-head"><h2>Interface map</h2><span className="muted small">Latest screening</span></div>
         {stepError(run.steps.interfaces) ? <ErrorBlock error={stepError(run.steps.interfaces)!} retry={retry} /> : rows.length ? <InterfaceMap rows={rows} records={records} selected={selected && interfaceKey(selected)} select={choose} /> : <Empty>No connections have been screened.</Empty>}
         {Object.entries(run.steps).filter(([key, data]) => key.startsWith('changes') && stepError(data)).map(([key, data]) => <ErrorBlock key={key} error={stepError(data)!} retry={retry} />)}
       </section>
       <section className="panel calc-card stack" aria-label="Selected interface calculation">
-        <a className="back-link text-button small" href={href(run.id, 'interfaces')}>← Back to interfaces</a>
+        <a className="back-link text-button small" href={href(run.id, 'interfaces', revision ? { revision } : {})}>← Back to interfaces</a>
         {!selected ? <Empty>Select an interface to inspect its inputs.</Empty> : <>
           <div className="inline spread"><h2>{ruleNames[selected.rule]}</h2><Pill value={selected.state} /></div>
           <p>{descriptions[selected.rule]}</p><p className="muted small">{selected.from_package} → {selected.to_package}{selected.revision && ` · ${selected.revision}`}</p>
@@ -51,7 +53,7 @@ export default function Interfaces({ run, query, retry }: { run: RunData; query:
       </section>
     </div>
     <section className="panel stack" id="study-request"><div className="inline spread"><h2>Study-update request</h2>{request && <div className="inline"><span className="copy-stamp" role="status">{copy}</span><button className="btn primary" onClick={async () => { try { await navigator.clipboard.writeText(request); setCopy('Copied') } catch { setCopy('Copy unavailable. Download the request instead.') } }}>Copy request</button><button className="btn" onClick={download}>Download .txt</button></div>}</div>{request ? <pre className="request-text">{request}</pre> : <Empty>No interface currently calls for a study-update request.</Empty>}</section>
-    <section className="panel"><div className="section-head"><h2>All interfaces</h2><span className="muted small">{rows.length} results</span></div>{!rows.length ? <Empty>No interface results in this run.</Empty> : <div className="table-wrap"><table><thead><tr><th>Rule</th><th>Connection</th><th>State</th><th className="num">Result / limit</th><th className="num">Margin</th></tr></thead><tbody>{rows.map(row => <tr className="clickable" aria-selected={interfaceKey(row) === (selected && interfaceKey(selected))} key={interfaceKey(row)} onClick={event => { if (!(event.target as HTMLElement).closest('a')) choose(interfaceKey(row)) }}><td><a href={href(run.id, 'interfaces', { interface: interfaceKey(row) })}>{ruleNames[row.rule]}</a></td><td>{row.from_package} → {row.to_package}</td><td><Pill value={row.state} /></td><td className="num" data-label="Result / limit"><Value value={row.result} /> / <Value value={row.limit} />{row.rule === 'fault_duty' && ' kA'}</td><td className={`num ${row.margin_pct == null ? 'missing' : ''}`} data-label="Margin">{signed(row.margin_pct)}{row.margin_pct != null && '%'}</td></tr>)}</tbody></table></div>}</section>
+    <section className="panel"><div className="section-head"><h2>All interfaces</h2><span className="muted small">{rows.length} results</span></div>{!rows.length ? <Empty>No interface results in this run.</Empty> : <div className="table-wrap"><table><thead><tr><th>Rule</th><th>Connection</th><th>State</th><th className="num">Result / limit</th><th className="num">Margin</th></tr></thead><tbody>{rows.map(row => <tr className="clickable" aria-selected={interfaceKey(row) === (selected && interfaceKey(selected))} key={interfaceKey(row)} onClick={event => { if (!(event.target as HTMLElement).closest('a')) choose(interfaceKey(row)) }}><td><a href={href(run.id, 'interfaces', { ...(revision ? { revision } : {}), interface: interfaceKey(row) })}>{ruleNames[row.rule]}</a></td><td>{row.from_package} → {row.to_package}</td><td><Pill value={row.state} /></td><td className="num" data-label="Result / limit"><Value value={row.result} /> / <Value value={row.limit} />{row.rule === 'fault_duty' && ' kA'}</td><td className={`num ${row.margin_pct == null ? 'missing' : ''}`} data-label="Margin">{signed(row.margin_pct)}{row.margin_pct != null && '%'}</td></tr>)}</tbody></table></div>}</section>
     {page && <Modal title="Document page" close={() => setPage(null)} drawer><PageImage cite={page} title="Verified input" /></Modal>}
   </div>
 }
