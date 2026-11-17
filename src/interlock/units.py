@@ -1,0 +1,176 @@
+"""Read explicit engineering quantities without inferring missing units or ratings."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import math
+import re
+
+from interlock.docs import norm
+
+
+@dataclass
+class Quantity:
+    value: float | None = None
+    low: float | None = None
+    high: float | None = None
+    unit: str | None = None
+    dim: str | None = None
+    text: str = ""
+    extra: dict = field(default_factory=dict)
+    reason: str | None = None
+
+
+# SI decimal prefixes (BIPM SI Brochure); temperature stays in degrees Celsius.
+_UNITS = {
+    "va": (0.001, "kVA", "apparent_power"),
+    "kva": (1, "kVA", "apparent_power"),
+    "mva": (1000, "kVA", "apparent_power"),
+    "v": (1, "V", "voltage"), "kv": (1000, "V", "voltage"),
+    "a": (0.001, "kA", "current"), "ka": (1, "kA", "current"),
+    "%": (1, "%", "percent"), "hz": (1, "Hz", "frequency"),
+    "w": (0.001, "kW", "real_power"),
+    "kw": (1, "kW", "real_power"), "mw": (1000, "kW", "real_power"),
+    "degc": (1, "degC", "temperature"),
+    "count": (1, "count", "count"),
+}
+_ALIASES = {
+    "volts": "v", "volt": "v", "amps": "a", "amp": "a",
+    "amperes": "a", "ampere": "a", "kaic": "ka", "ka sccr": "ka",
+    "aic": "a", "percent": "%", "°c": "degc", "° c": "degc",
+    "c": "degc", "degrees c": "degc", "degree c": "degc",
+    "ph": "count", "phase": "count", "phases": "count",
+    "ø": "count", "φ": "count", "wire": "count", "wires": "count",
+}
+_NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
+_UNIT = "(?:" + "|".join(
+    re.escape(u).replace(r"\ ", r"\s+")
+    for u in sorted(_UNITS.keys() | _ALIASES.keys(), key=len, reverse=True)
+) + r")(?![a-z])"
+_TOKEN = re.compile(
+    rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{_NUMBER})"
+    rf"(?:\s*-?\s*(?P<u1>{_UNIT}))?"
+    rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{_NUMBER}))?"
+    rf"(?:\s*(?P<u2>{_UNIT}))?", re.IGNORECASE,
+)
+
+
+def _unit(unit: str) -> tuple[float, str, str] | None:
+    key = norm(unit)
+    return _UNITS.get(_ALIASES.get(key, key))
+
+
+def canonical_unit(unit: str) -> str | None:
+    """Return the canonical unit, leaving unknown spellings unresolved."""
+    item = _unit(unit)
+    return item[1] if item else None
+
+
+def to_canonical(value: float, unit: str) -> tuple[float, str] | None:
+    """Apply SI prefixes only to known units and finite numbers."""
+    item = _unit(unit)
+    if item is None or not math.isfinite(value * item[0]):
+        return None
+    return value * item[0], item[1]
+
+
+def convert(value: float, unit_from: str, unit_to: str) -> float | None:
+    """Convert compatible dimensions; never treat power as voltage or current."""
+    source, target = _unit(unit_from), _unit(unit_to)
+    if source is None or target is None or source[2] != target[2]:
+        return None
+    result = value * source[0] / target[0]
+    return result if math.isfinite(result) else None
+
+
+def _number(text: str) -> float:
+    """Interpret the task's comma rule before applying float conversion."""
+    if "," in text:
+        parts = text.split(",")
+        grouped = all(len(p) == 3 for p in parts[1:-1]) and len(parts[-1].split(".")[0]) == 3
+        text = "".join(parts) if grouped else text.replace(",", ".")
+    try:
+        return float(text)
+    except ValueError:
+        return math.nan
+
+
+def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
+    """Keep ranges and alternatives separate from single nominal values."""
+    a = _number(match["a"])
+    unit = match["u2"] or match["u1"]
+    q = Quantity(text=match.group().strip())
+    if unit is None:
+        suffix = re.match(r"\s*([a-z°%]+)\b", text[match.end():])
+        q.unit = suffix[1] if suffix else None
+        q.extra = {"number": a}
+        q.reason = "unit not recognised" if suffix else "unit is missing"
+        return q
+    item = _unit("count" if wires else unit)
+    factor, q.unit, q.dim = item
+    a *= factor
+    if not math.isfinite(a):
+        q.reason = "number is ambiguous or not finite"
+        return q
+    if match["u1"] and match["u2"]:
+        converted = convert(_number(match["a"]), match["u1"], match["u2"])
+        if converted is None:
+            q.reason = "range units have different dimensions"
+            return q
+        a = converted * factor
+    b = _number(match["b"]) * factor if match["b"] else None
+    if b is not None and not math.isfinite(b):
+        q.reason = "number is ambiguous or not finite"
+    elif match["pm"]:
+        q.low, q.high = -abs(a), abs(a)
+        if q.dim == "percent":
+            q.extra["tolerance_pct"] = (q.low, q.high)
+        q.reason = "tolerance has no nominal value"
+    elif b is not None and "/" in match["sep"]:
+        if q.dim == "voltage":
+            # Balanced wye line/neutral voltages differ by sqrt(3), rounded on labels.
+            if "y" in match["sep"] or round(a / math.sqrt(3)) == round(b):
+                q.value = a
+                q.extra = {"line_neutral_v": b, "wye": True}
+            else:
+                q.reason = "slash voltage connection is ambiguous"
+        elif q.dim == "frequency":
+            q.extra = {"hz_set": [a, b]}
+            q.reason = "alternative frequencies have no single nominal value"
+        else:
+            q.reason = "slash values are ambiguous for this unit"
+    elif b is not None:
+        if a > b:
+            q.reason = "range lower bound exceeds upper bound"
+        else:
+            q.low, q.high = a, b
+            if q.dim == "percent":
+                q.extra["tolerance_pct"] = (a, b)
+            q.reason = "range has no nominal value"
+    else:
+        q.value = a
+    if q.dim == "count":
+        q.extra["wires" if wires or "wire" in unit else "phases"] = q.value
+    return q
+
+
+def parse(text: str) -> list[Quantity]:
+    """Return quantities in order, explaining missing or unsupported input."""
+    source = norm(text)
+    quantities = []
+    previous = None
+    for match in _TOKEN.finditer(source):
+        # W means wires only immediately after an explicit phase count.
+        wires = bool(
+            previous and previous.extra.get("phases") is not None
+            and not source[previous_end:match.start()].strip(" ,;")
+            and (match["u2"] or match["u1"]) == "w"
+        )
+        q = _quantity(match, source, wires)
+        quantities.append(q)
+        previous, previous_end = q, match.end()
+    return quantities or [Quantity(text=text, reason=source or "input is empty")]
+
+
+def parse_value(text: str, want_dim: str | None = None) -> Quantity | None:
+    """Return the first quantity of the requested dimension, if present."""
+    return next((q for q in parse(text) if want_dim is None or q.dim == want_dim), None)
