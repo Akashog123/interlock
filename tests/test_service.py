@@ -22,6 +22,9 @@ from interlock.schema import (
     PackageValue,
 )
 
+POST_STEPS = [{"step": "reverify", "tool": "reverify", "error": None},
+              {"step": "scorecard", "tool": "scorecard", "skipped": "no labelled set for this project"}]
+
 PADDING = " OURS synthetic equipment document; ratings are for software testing only."
 
 
@@ -306,7 +309,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     # The substitution (ours_replacement) gets its own full spec check.
     expected = {"extract.json", "package_source.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
-                "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json"}
+                "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json"}
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
@@ -392,7 +395,7 @@ def test_parallel_project_matches_sequential_files(tmp_path, monkeypatch, fake_m
         monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", str(concurrency))
         out = tmp_path / "runs" / str(concurrency)
         summary = service.run_project(manifest, out)
-        assert summary["error"] is None and summary["steps"] == []
+        assert summary["error"] is None and summary["steps"] == POST_STEPS
         saved.append({p.name: stable(json.loads(p.read_text(encoding="utf-8"))) for p in out.glob("*.json")})
     assert saved[0] == saved[1]
 
@@ -421,7 +424,7 @@ def test_package_and_bid_checks_overlap_with_manifest_context(tmp_path, monkeypa
 
     monkeypatch.setattr(service, "check_submittal", check)
     summary = service.run_project(manifest, tmp_path / "runs" / "overlap")
-    assert summary["error"] is None and summary["steps"] == []
+    assert summary["error"] is None and summary["steps"] == POST_STEPS
     assert sorted(started[:3]) == ["second", "source", "source"]
 
 
@@ -456,8 +459,8 @@ def test_project_missing_requirements_skips_dependent_steps(tmp_path, fake_model
     manifest.write_text(json.dumps(config), encoding="utf-8")
     summary = service.run_project(manifest, tmp_path / "out")
     assert summary["error"] is None
-    assert {s["tool"] for s in summary["steps"] if s.get("skipped")} == {"check_submittal", "check_interfaces", "check_changes", "level_bids"}
-    assert all("no requirements" in s["skipped"] or "record is missing" in s["skipped"] for s in summary["steps"])
+    assert {s["tool"] for s in summary["steps"][:-2] if s.get("skipped")} == {"check_submittal", "check_interfaces", "check_changes", "level_bids"}
+    assert all("no requirements" in s["skipped"] or "record is missing" in s["skipped"] for s in summary["steps"][:-2])
     assert (tmp_path / "out" / "dates.json").is_file()
 
 
@@ -487,10 +490,138 @@ def test_project_bad_step_input_keeps_report_and_later_steps(tmp_path, fake_mode
 def test_project_concurrency_setting_is_contained(tmp_path, monkeypatch, fake_models, concurrency):
     monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", concurrency)
     summary = service.run_project(tiny_project(tmp_path), tmp_path / "out")
-    assert summary["error"] is None and summary["steps"] == []
+    assert summary["error"] is None and summary["steps"] == POST_STEPS
 
 
 def test_project_fatal_input_still_writes_workbook(tmp_path):
     out = tmp_path / "out"
     summary = service.run_project(tmp_path / "ours_missing_manifest.json", out)
     assert summary["error"] and (out / "interlock_report.xlsx").is_file()
+    assert (out / "reverify.json").is_file() and summary["steps"][-2:] == POST_STEPS
+
+
+def test_project_without_gold_saves_valid_quote_proof(tmp_path, fake_models):
+    out = tmp_path / "out"
+    summary = service.run_project(tiny_project(tmp_path), out)
+    report = json.loads((out / "reverify.json").read_text(encoding="utf-8"))
+    assert report["found"] == report["total"] > 0 and report["failures"] == []
+    assert summary["steps"] == POST_STEPS
+    assert not (out / "scorecard.json").exists()
+
+
+def test_project_preserves_old_reports_and_ignores_stale_files(tmp_path, fake_models):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "reverify.json").write_text("old report", encoding="utf-8")
+    (out / "stale.json").write_text("{bad stale output", encoding="utf-8")
+    manifest = tiny_project(tmp_path)
+    for name in ("reverify_2.json", "reverify_3.json"):
+        summary = service.run_project(manifest, out)
+        report = json.loads((out / name).read_text(encoding="utf-8"))
+        assert summary["error"] is None and str(out / name) in summary["paths"]
+        assert report["found"] == report["total"] > 0 and report["failures"] == []
+    assert (out / "reverify.json").read_text(encoding="utf-8") == "old report"
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_damaged_saved_output_does_not_stop_project(tmp_path, fake_models, monkeypatch, unreadable):
+    from interlock import reverify
+
+    original = service.reverify
+    read_json = reverify.read_json
+
+    def audit(pred, **kwargs):
+        if not unreadable:
+            (pred / "extract.json").write_text("{bad JSON", encoding="utf-8")
+        return original(pred, **kwargs)
+
+    def read(path):
+        if unreadable and path.name == "extract.json":
+            raise PermissionError(str(path))
+        return read_json(path)
+
+    monkeypatch.setattr(service, "reverify", audit)
+    monkeypatch.setattr(reverify, "read_json", read)
+    out = tmp_path / "out"
+    summary = service.run_project(tiny_project(tmp_path), out)
+    assert summary["error"] is None and (out / "summary.json").is_file()
+    report = json.loads((out / "reverify.json").read_text(encoding="utf-8"))
+    assert report["failures"][0]["file"] == "extract.json"
+    assert report["failures"][0]["reason"]
+
+
+def test_reverify_crash_is_a_post_step_error(tmp_path, fake_models, monkeypatch):
+    def crash(*args, **kwargs):
+        raise RuntimeError(str(tmp_path))
+
+    monkeypatch.setattr(service, "reverify", crash)
+    summary = service.run_project(tiny_project(tmp_path), tmp_path / "out")
+    assert summary["error"] is None
+    assert summary["steps"][-2] == {"step": "reverify", "tool": "reverify",
+                                     "error": "quote reverification could not finish (RuntimeError)"}
+    assert summary["steps"][-1] == POST_STEPS[-1]
+
+
+def test_missing_gold_names_only_the_folder(tmp_path, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["gold"] = "labels/ours_missing"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    assert summary["steps"][-1] == {"step": "scorecard", "tool": "scorecard",
+                                     "skipped": "labelled folder not found: ours_missing"}
+    assert not (tmp_path / "out" / "scorecard.json").exists()
+
+
+@pytest.mark.parametrize("problem", ["not_importable", "error", "invalid_labels"])
+def test_unavailable_scorecard_is_skipped(tmp_path, fake_models, monkeypatch, problem):
+    manifest = tiny_project(tmp_path)
+    (tmp_path / "ours_labels").mkdir()
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["gold"] = "ours_labels"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    if problem == "not_importable":
+        monkeypatch.setitem(sys.modules, "eval.scorecard", None)
+    elif problem == "error":
+        from eval import scorecard
+
+        def crash(*args):
+            raise RuntimeError(str(tmp_path))
+        monkeypatch.setattr(scorecard, "score_set", crash)
+    summary = service.run_project(manifest, tmp_path / "out")
+    assert summary["error"] is None and summary["steps"][-1].get("skipped")
+    if problem == "invalid_labels":
+        assert summary["steps"][-1]["skipped"] == "labelled set could not be read"
+    assert str(tmp_path) not in summary["steps"][-1]["skipped"]
+    assert not (tmp_path / "out" / "scorecard.json").exists()
+
+
+def test_demo_manifest_writes_scorecard_without_paths(tmp_path, monkeypatch):
+    from eval.scorecard import score_set
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = root / "examples/demo/project.json"
+    cache = root / "examples/demo/recorded_cache"
+    meta = json.loads((cache / "RECORDING.json").read_text(encoding="utf-8"))
+    monkeypatch.setenv("INTERLOCK_CACHE", str(cache))
+    for key in ("provider", "model", "effort"):
+        monkeypatch.setenv(f"INTERLOCK_{key.upper()}", meta[key])
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "scorecard.json").write_text("old scorecard", encoding="utf-8")
+    summary = service.run_project(manifest, out)
+    assert summary["error"] is None
+    assert summary["steps"][-1] == {"step": "scorecard", "tool": "scorecard", "error": None}
+    assert (out / "scorecard.json").read_text(encoding="utf-8") == "old scorecard"
+    report = json.loads((out / "scorecard_2.json").read_text(encoding="utf-8"))
+    assert report["metrics"]["A4"]["value"] == 0
+    assert report["metrics"]["T1"]["status"] == "PASS"
+    assert report["gold"] == "ours_demo" and report["pred"] == out.name
+    expected = score_set(root / "eval/gold/ours_demo", out)
+    assert report == expected and report["exit_code"] == 0
+    for name in ("reverify.json", "scorecard_2.json"):
+        text = (out / name).read_text(encoding="utf-8")
+        assert json.dumps(str(root))[1:-1] not in text
+        assert json.dumps(str(tmp_path))[1:-1] not in text
+        assert root.as_posix() not in text and tmp_path.as_posix() not in text
+        assert ":\\" not in text

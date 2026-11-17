@@ -72,8 +72,15 @@ def test_files_text_layers_and_reproducibility(demo: tuple, tmp_path: Path) -> N
     before = {path: path.read_bytes() for base in (folder, gold) for path in base.iterdir()}
     make_demo.generate(tmp_path)
     assert all(path.read_bytes() == content for path, content in before.items())
-    assert all((ROOT / path.relative_to(tmp_path)).read_bytes() == content
-               for path, content in before.items())
+    for path, content in before.items():
+        saved = (ROOT / path.relative_to(tmp_path)).read_bytes()
+        if path.name == "project.json":
+            # Run scoring is authored configuration, outside the generated document set.
+            manifest = json.loads(saved)
+            assert manifest.pop("gold") == "../../eval/gold/ours_demo"
+            assert manifest == json.loads(content)
+        else:
+            assert saved == content
 
 
 def test_all_gold_quotes_on_their_saved_pages(demo: tuple) -> None:

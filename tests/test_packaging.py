@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -130,6 +131,7 @@ def test_replay_runs_offline_then_returns_scorecard_status(
         assert options["cwd"] == tmp_path
         assert options["env"]["INTERLOCK_OFFLINE"] == "1"
         assert options["env"]["INTERLOCK_CACHE"] == replay_demo.CACHE
+        assert str(tmp_path) in options["env"]["PYTHONPATH"].split(os.pathsep)
         # The recording's own model identity wins over the local setting ("recording-model").
         assert options["env"]["INTERLOCK_MODEL"] == "ours_fake"
         assert options["check"] is False

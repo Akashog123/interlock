@@ -1,5 +1,6 @@
 {
   "project": "Interlock team synthetic electrical room",
+  "gold": "../../eval/gold/ours_demo",
   "spec": {
     "doc": "ours_spec.pdf",
     "first_page": 1,

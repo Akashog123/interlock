@@ -43,6 +43,8 @@ def main() -> int:
     print(f"Recording: {meta['provider']} / {meta['model']} (effort {meta['effort']}), {meta['date']}; "
           f"live run cost USD {meta['cost_usd']:.3f} in {meta['seconds']:.0f} s.", flush=True)
     env = {**os.environ, "INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": CACHE,
+           # The installed CLI needs the repository-only grader for the per-run scorecard.
+           "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
            "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"], "INTERLOCK_EFFORT": meta["effort"]}
     try:
         result = subprocess.run(
