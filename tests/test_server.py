@@ -1,0 +1,207 @@
+"""Official MCP clients over memory, stdio and socket-free streamable HTTP."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx2
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client._memory import InMemoryTransport
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from test_service import FakeLLM, demo, fake_export, page_file, tiny_project
+from test_service import tmp_path as scratch_path
+
+from interlock import server, service
+from interlock.schema import (
+    ChangeResult,
+    DateRun,
+    ExtractResult,
+    InterfaceRun,
+    LevelResult,
+    SubmittalResult,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+PYTHON = sys.executable
+OUTPUTS = {"extract_requirements": ExtractResult, "check_submittal": SubmittalResult,
+           "build_package": SubmittalResult, "check_interfaces": InterfaceRun,
+           "check_changes": ChangeResult, "level_bids": LevelResult, "date_consequence": DateRun,
+           "run_project": dict}
+tmp_path = scratch_path
+
+
+def run_async(coroutine):
+    """Exercise the SDK's supported Windows subprocess fallback without named pipes."""
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    with asyncio.Runner(loop_factory=loop_factory) as runner:
+        return runner.run(coroutine)
+
+
+@pytest.fixture(autouse=True)
+def offline(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    fake_export(monkeypatch)
+
+
+@asynccontextmanager
+async def session_for(transport: str, tmp_path: Path):
+    """Use installed client transports, without opening a network socket."""
+    if transport == "memory":
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            yield session
+    elif transport == "stdio":
+        params = StdioServerParameters(command=PYTHON, args=["-m", "interlock.server", "serve"],
+                                       cwd=tmp_path, env=dict(os.environ))
+        async with stdio_client(params) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            yield session
+    else:
+        # Stateless JSON responses let ASGITransport cover HTTP without network access.
+        app = server.mcp.streamable_http_app(stateless_http=True, json_response=True)
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as client,
+            streamable_http_client("http://127.0.0.1:8765/mcp", http_client=client) as streams,
+            ClientSession(*streams) as session,
+        ):
+            await session.initialize()
+            yield session
+
+
+@pytest.mark.parametrize("transport", ["memory", "stdio", "http"])
+def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
+    async def check():
+        async with session_for(transport, tmp_path) as session:
+            tools = (await session.list_tools()).tools
+            assert {tool.name for tool in tools} == set(OUTPUTS)
+            assert all(tool.output_schema for tool in tools)
+            inputs = {
+                "extract_requirements": {"doc": "../x.pdf"},
+                "check_submittal": {"requirements": [], "doc": "../x.pdf", "package": "ours", "package_type": "transformer"},
+                "build_package": {"doc": "../x.pdf", "package": "ours", "package_type": "transformer"},
+                "check_interfaces": {"packages": [], "links": []},
+                "check_changes": {"old_doc": "../x.pdf", "new_doc": "../y.pdf"},
+                "level_bids": {"requirements": [], "bids": [], "findings_by_bidder": {}},
+                "date_consequence": {"items": []},
+                "run_project": {"manifest_path": "ours_missing_manifest.json", "out_dir": str(tmp_path / "out")},
+            }
+            for name, arguments in inputs.items():
+                reply = await session.call_tool(name, arguments)
+                assert not reply.is_error, (name, reply)
+                assert isinstance(reply.structured_content, dict), (name, reply)
+                output = reply.structured_content
+                if name == "run_project":
+                    assert output["error"] and output["paths"]
+                else:
+                    model = OUTPUTS[name].model_validate(output)
+                    assert model.run.log_id
+                    if name in {"extract_requirements", "check_submittal", "build_package", "check_changes"}:
+                        assert model.error == "document outside allowed folders"
+    run_async(check())
+
+
+def test_spec_demo_structured_content_validates(tmp_path):
+    packages, links = demo(tmp_path)
+    async def check():
+        async with session_for("memory", tmp_path) as session:
+            reply = await session.call_tool("check_interfaces", {
+                "packages": [p.model_dump(mode="json") for p in packages],
+                "links": [p.model_dump(mode="json") for p in links]})
+            assert not reply.is_error
+            result = InterfaceRun.model_validate(reply.structured_content)
+            assert result.error is None
+            assert (result.results[0].result, result.results[0].state) == (67.8, "INVESTIGATE")
+            assert result.study_update_request
+            assert all(i.cite.verified for r in result.results for i in r.inputs)
+    run_async(check())
+
+
+def test_exception_does_not_end_session(tmp_path, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("a provider detail that must not leave the tool")
+    monkeypatch.setattr(service.interfaces, "check_interfaces", broken)
+    async def check():
+        async with session_for("memory", tmp_path) as session:
+            reply = await session.call_tool("check_interfaces", {"packages": [], "links": []})
+            assert InterfaceRun.model_validate(reply.structured_content).error == "tool error (RuntimeError)"
+            next_reply = await session.call_tool("date_consequence", {"items": []})
+            assert DateRun.model_validate(next_reply.structured_content).error is None
+    run_async(check())
+
+
+def test_cli_models_does_not_print_key_and_missing_extract_exits_two(tmp_path):
+    env = {**os.environ, "INTERLOCK_MODEL": "ours_fake", "INTERLOCK_PROVIDER": "openai",
+           "INTERLOCK_API_KEY": "ours_secret_do_not_print"}
+    result = subprocess.run([PYTHON, "-m", "interlock.server", "models"], cwd=tmp_path, env=env,
+                            text=True, capture_output=True, timeout=40, check=False)
+    assert result.returncode == 0
+    assert "provider=openai model=ours_fake key_set=yes" in result.stdout
+    assert env["INTERLOCK_API_KEY"] not in result.stdout + result.stderr
+    result = subprocess.run([PYTHON, "-m", "interlock.server", "extract", "ours_missing"], cwd=tmp_path, env=env,
+                            text=True, capture_output=True, timeout=40, check=False)
+    assert result.returncode == 2
+    assert ExtractResult.model_validate_json(result.stdout).error == "document not found"
+
+
+def test_cli_serve_options_extract_out_run_and_reverify(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(server.mcp, "run", lambda **kwargs: calls.append(kwargs))
+    assert server.cli(["serve"]) == 0
+    assert server.cli(["serve", "--http"]) == 0
+    assert server.cli(["serve", "--http", "--host", "0.0.0.0", "--port", "9000"]) == 0
+    assert calls == [{"transport": "stdio"}, {"transport": "streamable-http", "host": "127.0.0.1", "port": 8765},
+                     {"transport": "streamable-http", "host": "0.0.0.0", "port": 9000}]
+    monkeypatch.setattr(service.extraction, "LLM", FakeLLM)
+    monkeypatch.setattr(service.submittal, "LLM", FakeLLM)
+    monkeypatch.setattr(service, "LLM", FakeLLM)
+    doc = page_file(tmp_path, "spec", "Capacity Rating: 500 kVA")
+    assert server.cli(["extract", doc, "--pages", "1-1", "--out", str(tmp_path / "extract.json")]) == 0
+    assert ExtractResult.model_validate_json((tmp_path / "extract.json").read_text(encoding="utf-8")).requirements
+    manifest = tiny_project(tmp_path)
+    assert server.cli(["run", str(manifest), "--out", str(tmp_path / "out")]) == 0
+    assert server.cli(["reverify", str(tmp_path / "out")]) == 0
+
+
+def test_mock_amber_offline_warm_cache(tmp_path, monkeypatch, capsys):
+    """Warm real LLM cache files with fake proposals, then replay in a new MCP process."""
+    import mock_amber
+    from interlock import llm
+    from interlock.providers import ProviderReply
+
+    manifest = tiny_project(tmp_path)
+    monkeypatch.setenv("INTERLOCK_PROVIDER", "openai")
+    monkeypatch.setenv("INTERLOCK_MODEL", "ours_fake")
+    monkeypatch.setenv("INTERLOCK_CACHE", str(tmp_path / "cache"))
+    fake = FakeLLM()
+
+    def complete(client, model, system, user, schema, effort):
+        result, error = fake.json(system, user, schema)
+        assert error is None
+        return ProviderReply(json.dumps(result), 0, 0)
+
+    monkeypatch.setattr(llm.openai_provider, "complete_json", complete)
+    def warm_model():
+        model = llm.LLM(client=object())
+        model.settings["INTERLOCK_OFFLINE"] = "0"
+        return model
+    monkeypatch.setattr(service.extraction, "LLM", warm_model)
+    monkeypatch.setattr(service.submittal, "LLM", warm_model)
+    monkeypatch.setattr(service, "LLM", warm_model)
+    assert service.run_project(manifest, tmp_path / "warm")["error"] is None
+    assert list((tmp_path / "cache").glob("*.json"))
+    assert run_async(mock_amber.run(manifest)) == 0
+    text = capsys.readouterr().out
+    for name in ("extract_requirements", "build_package", "check_submittal", "check_interfaces", "check_changes", "date_consequence"):
+        assert f"{name}:" in text
+    assert "page 1" in text and "no model configured" not in text
