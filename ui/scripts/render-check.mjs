@@ -25,7 +25,7 @@ registerHooks({
 globalThis.window = {}
 globalThis.document = { createElement: () => ({ style: {} }) }
 globalThis.matchMedia = () => ({ matches: false })
-const folder = resolve(process.env.UI_REFERENCE ?? '../../../interlock/tasks/ui_reference')
+const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const steps = Object.fromEntries(readdirSync(folder).filter(name => name.endsWith('.json') && name !== 'summary.json').map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 const run = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
 const { getRun } = await import('../src/api.ts')

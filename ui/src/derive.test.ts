@@ -5,7 +5,7 @@ import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openI
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 
-const folder = resolve(process.env.UI_REFERENCE ?? '../../../interlock/tasks/ui_reference')
+const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const files = readdirSync(folder).filter(name => name.endsWith('.json'))
 const steps = Object.fromEntries(files.filter(name => name !== 'summary.json').map(name =>
   [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
