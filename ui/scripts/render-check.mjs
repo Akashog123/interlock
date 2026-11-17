@@ -201,3 +201,37 @@ assert.match(unreadableHtml, /Retry/)
 assert.doesNotMatch(unreadableHtml, /460 of 460|0 of 0|Not re-verified|No labelled set/)
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
+
+// New interface names must survive transport validation and the actual screen render.
+const quote = { doc: 'ours_ratings.json', page: 1, quote: 'OURS synthetic equipment ratings.', verified: true }
+const newInput = (packageName, name, value, unit) => ({ package: packageName, name, value, unit, cite: quote })
+const screen = { state: 'PASS', result: null, limit: null, margin_pct: null, assumptions: [], needs: [], action: '', confidence: .9 }
+const newRulesRun = {
+  id: 'new-rules', summary: {}, reviews: [], steps: {
+    interfaces: { run: { tool: 'check_interfaces' }, error: null, study_update_request: null, results: [
+      { ...screen, rule: 'generator_ats', from_package: 'generator', to_package: 'transfer', result: 5.01, limit: 42, margin_pct: 88.1, calc: 'FLA = 601.4 A; I = 5.01 kA', inputs: [newInput('generator', 'subtransient_x_pct', 12, '%'), newInput('transfer', 'ampere_a', 800, 'A'), newInput('transfer', 'wcr_ka', 42, 'kA')] },
+      { ...screen, rule: 'ground_fault', from_package: 'transformer', to_package: 'board', result: 1200, limit: 1000, calc: 'Ground-fault protection provided', inputs: [newInput('transformer', 'secondary_ln_v', 277, 'V'), newInput('board', 'gfp', 1, 'bool')] },
+    ] },
+    submittal_transfer: { run: { tool: 'check_submittal' }, error: null, findings: [], counts: {}, needs_human: [], doc: quote.doc, package: { package: 'transfer', type: 'ats', doc: quote.doc, supplier_doc: true, values: {} } },
+  },
+}
+globalThis.fetch = async () => Response.json(newRulesRun)
+let newRules
+try { newRules = (await getRun('new-rules')).data } finally { globalThis.fetch = originalFetch }
+assert.ok(newRules)
+assert.equal(newRules.steps.interfaces.error, null)
+assert.equal(newRules.steps.interfaces.results.length, 2)
+for (const [rule, connection, labels] of [
+  ['generator_ats', 'generator->transfer', ['Generator to transfer switch', 'Continuous rating', 'Withstand and closing rating', 'Subtransient reactance', '5.01', 'kA']],
+  ['ground_fault', 'transformer->board', ['Ground-fault protection', 'Secondary line-to-neutral voltage', '1200']],
+]) {
+  const html = render(Interfaces, { run: newRules, retry() {}, query: new URLSearchParams({ interface: `${rule}:${connection}` }) })
+  for (const text of labels) assert.ok(html.includes(text), `${rule} renders ${text}`)
+  assert.match(html, /transfer switch/)
+  assert.doesNotMatch(html, /undefined|NaN/)
+}
+assert.match(render(Overview, { run: newRules, retry() {} }), /transfer switch/)
+globalThis.matchMedia = () => ({ matches: true })
+assert.match(render(InterfaceMap, { rows: latestInterfaces(newRules), records: [newRules.steps.submittal_transfer.package], select() {} }), /transfer switch/)
+globalThis.matchMedia = () => ({ matches: false })
+console.log('T22 checks passed: both new rules validate and render; transfer switch and all five parameter labels render.')

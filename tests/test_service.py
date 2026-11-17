@@ -203,7 +203,7 @@ def test_impedance_only_reruns_fault_duty(tmp_path):
         [{"id": "impedance", "page": 1, "quote": docs.load(before[0].doc)[0]}], before, after, links, previous)
     assert result.error is None and result.same_document
     assert [r.rule for r in result.rerun] == ["fault_duty"]
-    assert sorted(result.untouched) == ["secondary_protection:source->board", "voltage_match:source->board"]
+    assert sorted(result.untouched) == ["ground_fault:source->board", "secondary_protection:source->board", "voltage_match:source->board"]
     assert result.counts["value"] == 1 and result.counts["stale"] == 1
     assert result.changes[0].affected_interfaces == ["fault_duty:source->board"]
 
@@ -215,7 +215,7 @@ def test_changed_package_without_previous_runs_all_rules(tmp_path):
                        impedance_pct=5.5, phases=3, hz=60)
     after[0].package = "source"
     result = service.check_changes(before[0].doc, after[0].doc, old_packages=before, new_packages=after, links=links)
-    assert {r.rule for r in result.rerun} == {"fault_duty", "voltage_match", "secondary_protection"}
+    assert {r.rule for r in result.rerun} == {"fault_duty", "voltage_match", "secondary_protection", "ground_fault"}
 
 
 def test_audit_hashes_no_credentials_and_one_line(tmp_path, monkeypatch):
@@ -269,6 +269,25 @@ def test_build_spec_side_and_fully_rated_board(tmp_path, monkeypatch):
         values={"series_rated": PackageValue(value=0, unit="bool",
             cite=Cite(doc=board_doc, page=1, quote="fully-rated", verified=True))})
     assert service._packages([board])[0].values["series_rated"].value == 0
+
+
+@pytest.mark.parametrize("name,quote,value", [
+    ("series_rated", "The assembly is fully-rated.", 0),
+    ("gfp", "Ground-fault protection of equipment: provided", 1),
+    ("gfp", "Ground-fault protection of equipment: not provided", 0),
+])
+def test_service_rechecks_all_boolean_ratings(tmp_path, name, quote, value):
+    doc = page_file(tmp_path, "boolean", quote)
+    board = PackageRecord(package="board", type="switchboard", doc=doc, values={
+        name: PackageValue(value=value, unit="bool", cite=Cite(doc=doc, page=1, quote=quote, verified=True))})
+    assert service._packages([board])[0].values[name].value == value
+    board.values[name].value = 1 - value
+    with pytest.raises(service.InputError, match="does not match the quote"):
+        service._packages([board])
+    board.values[name].value = value
+    board.values[name].unit = "A"
+    with pytest.raises(service.InputError, match="unit bool"):
+        service._packages([board])
 
 
 def tiny_project(tmp_path: Path) -> Path:

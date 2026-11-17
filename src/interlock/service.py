@@ -208,11 +208,13 @@ def _packages(items: list[PackageRecord]) -> list[PackageRecord]:
             if value is not None:
                 if resolve_doc(value.cite.doc) != item.doc:
                     raise InputError("package value cites a different document")
-                if name == "series_rated":
+                if PARAMS[item.type].get(name) == "bool":
+                    if value.unit != "bool":
+                        raise InputError("boolean rating needs unit bool")
                     checked = submittal._rating_value(name, submittal.Candidate(
                         page=value.cite.page, quote=value.cite.quote), "bool", item.doc, pages)
                     if checked.value != value.value:
-                        raise InputError("rating basis does not match the quote")
+                        raise InputError("boolean rating does not match the quote")
                     item.values[name] = checked
                     continue
                 unit = value.unit if units.canonical_unit(value.unit) else None

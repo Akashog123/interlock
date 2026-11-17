@@ -18,13 +18,17 @@ function FaultBar({ result, limit }: { result: number; limit: number }) {
 export default function InterfaceMap({ rows, records, selected, select }: { rows: MapResult[]; records: PackageRecord[]; selected?: string; select: (key: string) => void }) {
   const [phone, setPhone] = useState(() => matchMedia('(max-width:640px)').matches)
   useEffect(() => { const mq = matchMedia('(max-width:640px)'); const change = () => setPhone(mq.matches); mq.addEventListener('change', change); return () => mq.removeEventListener('change', change) }, [])
+  const packageType = (name: string) => {
+    const type = records.find(record => record.package === name)?.type
+    return type === 'ats' ? label(type) : type
+  }
   if (phone) {
     const connections = [...new Set(rows.map(row => `${row.from_package}->${row.to_package}`))]
     return <div className="map-list">{connections.map(connection => {
       const rules = rows.filter(row => `${row.from_package}->${row.to_package}` === connection)
       const first = rules[0]
-      const name = (packageName: string) => `${packageName} ${records.find(record => record.package === packageName)?.type ?? ''}`.trim()
-      return <section className="stack" key={connection}><h3>{name(first.from_package)} → {name(first.to_package)}</h3>{rules.map(row => <button className="edge-button map-list-row" key={interfaceKey(row)} aria-pressed={selected === interfaceKey(row)} onClick={() => select(interfaceKey(row))}><span className="inline spread"><span>{label(row.rule)}</span><Pill value={row.state} /></span><span className="muted small">{row.result == null ? 'See calculation and inputs' : `${number(row.result)} / ${number(row.limit)}${row.rule === 'fault_duty' ? ' kA' : ''}`}{row.revision && ` · ${row.revision}`}</span></button>)}</section>
+      const name = (packageName: string) => `${packageName} ${packageType(packageName) ?? ''}`.trim()
+      return <section className="stack" key={connection}><h3>{name(first.from_package)} → {name(first.to_package)}</h3>{rules.map(row => <button className="edge-button map-list-row" key={interfaceKey(row)} aria-pressed={selected === interfaceKey(row)} onClick={() => select(interfaceKey(row))}><span className="inline spread"><span>{label(row.rule)}</span><Pill value={row.state} /></span><span className="muted small">{row.result == null ? 'See calculation and inputs' : `${number(row.result)} / ${number(row.limit)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA' : ''}`}{row.revision && ` · ${row.revision}`}</span></button>)}</section>
     })}<p className="muted small">Screening only · a person decides</p></div>
   }
   const names = [...new Set(rows.flatMap(row => [row.from_package, row.to_package]))]
@@ -59,7 +63,7 @@ export default function InterfaceMap({ rows, records, selected, select }: { rows
             <rect className="edge-hit" x={x - 136} y={y - 34} width={272} height={100} rx={6} />
             <text className="map-label" x={x - 124} y={y - 15}>{label(row.rule)}</text>
             <g className={`map-pill ${row.state}`} transform={`translate(${x + 124 - pillWidth},${y - 30})`}><rect width={pillWidth} height={20} rx={4} /><text x={pillWidth / 2} y={14} textAnchor="middle">{row.state}</text></g>
-            {row.rule === 'fault_duty' && row.result != null && row.limit != null && row.limit > 0 ? <>
+            {['fault_duty', 'generator_ats'].includes(row.rule) && row.result != null && row.limit != null && row.limit > 0 ? <>
               <foreignObject x={x - 124} y={y + 3} width={120} height={24}><FaultBar result={row.result} limit={row.limit} /></foreignObject>
               <text className="map-label" x={x + 12} y={y + 17}>{number(row.result)} / {number(row.limit)} kA</text>
             </> : <text className="map-label" x={x - 124} y={y + 17}>{row.result == null ? 'See calculation and inputs' : `${number(row.result)} / ${number(row.limit)}`}</text>}
@@ -68,7 +72,7 @@ export default function InterfaceMap({ rows, records, selected, select }: { rows
           </g>
         </g>
       })}
-      {names.map(name => { const { x, y } = position(name); return <g key={name}><rect className="map-node" x={x} y={y} width={nodeWidth} height={56} rx={8} /><text className="map-title" x={x + 12} y={y + 23}>{name.length > 18 ? `${name.slice(0, 16)}…` : name}</text><text className="map-type" x={x + 12} y={y + 42}>{records.find(row => row.package === name)?.type ?? 'Type not supplied'}</text><title>{name}</title></g> })}
+      {names.map(name => { const { x, y } = position(name); return <g key={name}><rect className="map-node" x={x} y={y} width={nodeWidth} height={56} rx={8} /><text className="map-title" x={x + 12} y={y + 23}>{name.length > 18 ? `${name.slice(0, 16)}…` : name}</text><text className="map-type" x={x + 12} y={y + 42}>{packageType(name) ?? 'Type not supplied'}</text><title>{name}</title></g> })}
     </svg></div>
     <div className="map-key"><span><i className="key-tick" />Rating</span><span><i className="key-tick key-pass" />90% PASS line</span><span>Screening only · a person decides</span></div>
   </>

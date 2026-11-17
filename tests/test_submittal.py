@@ -388,6 +388,71 @@ def test_series_rating_requires_explicit_basis(monkeypatch, quote, expected) -> 
         assert value.value == expected and value.unit == "bool" and value.cite.verified
 
 
+@pytest.mark.parametrize("value,quote,neutral", [
+    ("480Y/277", "Secondary: 480Y/277 V", 277),
+    ("480", "Secondary: 480Y/277 V", 277),
+    ("480", "Secondary: 480 V delta", None),
+])
+def test_package_derives_neutral_only_from_wye(monkeypatch, value, quote, neutral) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": "secondary_v", **candidate(value, "V", quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", model)
+    assert record.values["secondary_v"].value == 480, notes
+    rating = record.values["secondary_ln_v"]
+    if neutral is None:
+        assert rating is None
+    else:
+        assert rating.value == neutral and rating.unit == "V" and rating.cite.verified
+        assert rating.cite.quote == quote
+        assert not any(note.startswith("secondary_ln_v:") for note in notes)
+
+
+@pytest.mark.parametrize("quote", ["Secondary: 480 V delta, line-to-neutral 277 V", "Primary: 480Y/277 V; secondary: 480 V delta"])
+def test_package_rejects_proposed_neutral_from_delta(monkeypatch, quote) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": "secondary_ln_v", **candidate("277", "V", quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", model)
+    assert record.values["secondary_ln_v"] is None
+    assert any("wye secondary" in note for note in notes)
+
+
+@pytest.mark.parametrize("quote,expected", [
+    ("Ground-fault protection of equipment: provided", 1),
+    ("Ground-fault protection is not provided", 0), ("No ground-fault protection", 0),
+    ("GFP: yes", 1), ("GFP: no", 0), ("GFP: 1", 1), ("GFP: 0", 0),
+    ("Ground-fault protection is optional", None), ("GFP: yes; GFP: no", None),
+    ("Ground-fault protection not required", None), ("Ground-fault protection shall be provided", None),
+])
+def test_package_boolean_quotes_decide_gfp(monkeypatch, quote, expected) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": "gfp", **candidate("0", "bool", quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", "switchboard", model)
+    rating = record.values["gfp"]
+    if expected is None:
+        assert rating is None and any("ambiguous" in note for note in notes)
+    else:
+        assert rating.value == expected and rating.unit == "bool" and rating.cite.verified
+
+
+def test_package_gfp_quote_must_be_on_page(monkeypatch) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: ["Ground-fault protection: not provided" + PADDING])
+    model = FakeLLM(ratings=[{"name": "gfp", **candidate("1", "bool", "GFP: yes")}])
+    record, notes = submittal.build_package("ours", "ours_package", "switchboard", model)
+    assert record.values["gfp"] is None and any("quote not found" in note for note in notes)
+
+
+@pytest.mark.parametrize("proposed_neutral", [False, True])
+def test_package_neutral_cannot_come_from_the_primary(monkeypatch, proposed_neutral) -> None:
+    quote = "Primary: 480Y/277 V; secondary: 208 V"
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    ratings = [{"name": "secondary_v", **candidate("208", "V", quote)}]
+    if proposed_neutral:
+        ratings.append({"name": "secondary_ln_v", **candidate("277", "V", quote)})
+    record, _notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=ratings))
+    assert record.values["secondary_v"].value == 208
+    assert record.values["secondary_ln_v"] is None
+
+
 def test_package_ambiguity_and_lower_tested_impedance(monkeypatch) -> None:
     rows = [candidate("500"), candidate("1500"), candidate("5.75", "%"), candidate("5.5", "%")]
     monkeypatch.setattr(docs, "load", lambda doc: ["\n".join(row["quote"] for row in rows) + PADDING])

@@ -14,6 +14,7 @@ from interlock.changes import (
     same_document,
 )
 from interlock.docs import load, norm, on_page
+from interlock.interfaces import RULE_INPUTS as INTERFACE_INPUTS
 from interlock.schema import Change, Cite, PackageRecord, PackageValue
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -239,6 +240,19 @@ def test_impedance_change_reruns_fault_duty_only():
     rerun, untouched = affected_rules({"source": changed_values(old, new)}, RULE_INPUTS, keys)
     assert rerun == ["fault_duty:source->board"]
     assert untouched == ["voltage_match:source->board", "secondary_protection:source->board"]
+
+
+@pytest.mark.parametrize("kind,name,unit,rule", [
+    ("switchboard", "gfp", "bool", "ground_fault"), ("ats", "wcr_ka", "kA", "generator_ats"),
+])
+def test_new_rating_changes_rerun_only_affected_rule(kind, name, unit, rule):
+    old = PackageRecord(package="board", type=kind, doc="ours", values={name: quantity(1, unit)})
+    new = old.model_copy(deep=True)
+    new.values[name].value = 0 if name == "gfp" else 5
+    keys = [(check, "source", "board") for check in INTERFACE_INPUTS]
+    rerun, untouched = affected_rules({"board": changed_values(old, new)}, INTERFACE_INPUTS, keys)
+    assert rerun == [f"{rule}:source->board"]
+    assert len(untouched) == len(keys) - 1
 
 
 def test_affected_rules_respects_package_and_direction():

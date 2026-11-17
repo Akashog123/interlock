@@ -305,22 +305,41 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
     return findings
 
 
+def _bool_value(name: str, quote: str) -> float:
+    """Read an explicit boolean statement; a model's numeric proposal cannot prove it."""
+    text = docs.norm(quote)
+    patterns = {
+        "series_rated": (r"\bseries[- ]rated\b", r"\bfully[- ]rated\b", r"\b(?:not|no|never)\b"),
+        "gfp": (
+            r"\b(?:ground[- ]fault protection(?: of equipment)?|gfp)\s*:?\s*(?:is\s+)?(?:provided|included|yes|enabled|1)\b",
+            r"\b(?:ground[- ]fault protection(?: of equipment)?|gfp)\s*:?\s*(?:is\s+)?(?:not provided|not included|no|absent|disabled|0)\b|\bno ground[- ]fault protection\b",
+            r"\b(?:unless|optional|option|alternatives|not required|shall|may|never)\b",
+        ),
+    }
+    positive, negative, unclear = patterns.get(name, (r"(?!)", r"(?!)", r"(?!)"))
+    yes, no = bool(re.search(positive, text)), bool(re.search(negative, text))
+    if yes == no or re.search(unclear, text):
+        raise ValueError("boolean rating is ambiguous or not stated")
+    return float(yes)
+
+
 def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
                   pages: list[str]) -> PackageValue:
     """Verify a printed rating before converting to the PARAMS unit, including counts."""
-    if name == "series_rated":
+    if target == "bool":
         cite = _checked(candidate, doc, pages, False)
-        text = docs.norm(candidate.quote)
-        series, fully = bool(re.search(r"\bseries[- ]rated\b", text)), bool(re.search(r"\bfully[- ]rated\b", text))
-        if series == fully or re.search(r"\b(?:not|no|never)\b", text):
-            raise ValueError("rating basis is ambiguous or not stated")
-        number = 1.0 if series else 0.0
+        number = _bool_value(name, candidate.quote)
     else:
         number = _scalar(candidate.value, candidate.unit, target)
         # A slash label proves its printed line voltage, not a computed neutral value.
         value = f"{number:g}" if name == "secondary_v" and "/" in (candidate.value or "") else candidate.value
         unit = target if value != candidate.value else candidate.unit
         cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages)
+        if name == "secondary_ln_v":
+            neutral = {q.extra["line_neutral_v"] for q in units.parse(candidate.quote)
+                       if q.extra.get("wye") and "line_neutral_v" in q.extra}
+            if neutral != {number} or re.search(r"\bdelta\b", docs.norm(candidate.quote)):
+                raise ValueError("line-to-neutral voltage needs an unambiguous wye secondary rating")
         if target == "count" and (number <= 0 or not number.is_integer()):
             raise ValueError("count must be a positive integer")
     return PackageValue(value=number, unit=target, cite=Cite(**cite.model_dump(exclude={"value", "unit"})))
@@ -359,6 +378,11 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
             if not values:
                 notes.append(f"{name}: not found; confirm the parameter")
                 continue
+            secondary = record.values.get("secondary_v")
+            if (name == "secondary_ln_v" and secondary is not None
+                    and any(not any(q.value == secondary.value and q.extra.get("line_neutral_v") == value.value
+                                    for q in units.parse(value.cite.quote)) for value in values)):
+                raise ValueError("line-to-neutral voltage does not match the wye secondary rating")
             different = len({value.value for value in values}) > 1
             if different:
                 alternatives = "; ".join(f"{v.value:g} {v.unit} (page {v.cite.page})" for v in values)
@@ -367,6 +391,13 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
                     continue
                 notes.append(f"{name}: candidates: {alternatives}; lower impedance used because it gives the higher fault current")
             record.values[name] = min(values, key=lambda value: value.value)
+            if name == "secondary_v" and package_type == "transformer":
+                for value in values:
+                    for quantity in units.parse(value.cite.quote):
+                        if quantity.value == value.value and "line_neutral_v" in quantity.extra:
+                            collected["secondary_ln_v"].append(Candidate(
+                                page=value.cite.page, quote=value.cite.quote,
+                                value=f"{quantity.extra['line_neutral_v']:g}", unit="V"))
         except ValueError as exc:
             notes.append(f"{name}: rejected: {exc}")
     notes.extend(f"page {page}: no text layer; confirm package ratings" for page in docs.empty_pages(pages))
