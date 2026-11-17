@@ -1,0 +1,403 @@
+"""Classify supplied text units, then verify and interpret proposals in code."""
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+from itertools import groupby
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from interlock import docs, evidence, units
+from interlock.llm import LLM, NO_MODEL
+from interlock.schema import (
+    Cite,
+    Coverage,
+    ExtractResult,
+    NotRequirement,
+    Operator,
+    Requirement,
+    RunInfo,
+)
+
+
+class ProposedRequirement(BaseModel):
+    """Untrusted model fields; none imply verified evidence."""
+
+    quote: str
+    parameter: str
+    kind: Literal["numeric", "words"]
+    operator: Operator
+    value: str | None = None
+    value_max: str | None = None
+    unit: str | None = None
+    standard: str | None = None
+    package: str = ""
+
+
+class ClassifiedUnit(BaseModel):
+    id: str
+    requirements: list[ProposedRequirement] = Field(default_factory=list)
+    category: Literal["heading", "admin", "definition", "informational", "reference", "other"] | None = None
+
+
+class ExtractionResponse(BaseModel):
+    units: list[ClassifiedUnit]
+
+
+@dataclass
+class TextUnit:
+    id: str
+    page: int
+    text: str
+
+
+def _without_notes(pages: list[str]) -> tuple[list[str], bool]:
+    """Remove paired UFGS note blocks, including blocks spanning pages."""
+    inside = False
+    cleaned = []
+    for page in pages:
+        lines = []
+        for line in page.splitlines():
+            if re.fullmatch(r"\s*\*{20,}\s*", line):
+                inside = not inside
+            elif not inside:
+                lines.append(line)
+        cleaned.append("\n".join(lines))
+    return cleaned, inside
+
+
+def _text_units(pages: list[str], first: int, last: int) -> list[TextUnit]:
+    """Keep page ownership and recover newlines flattened by docs.sentences."""
+    result = []
+    for page in range(first, last + 1):
+        source = docs.dehyphen(pages[page - 1])
+        sentences = []
+        for _, sentence in docs.sentences([source], min_len=1):
+            # docs splits at colons; keep a table label with its following value.
+            if sentences and sentences[-1].endswith(":"):
+                sentences[-1] += " " + sentence
+            else:
+                sentences.append(sentence)
+        for sentence in sentences:
+            pieces = [sentence]
+            if len(sentence) > 300:
+                pattern = re.escape(sentence).replace(r"\ ", r"\s+")
+                match = re.search(pattern, source)
+                if match:
+                    pieces = [line.strip() for line in match[0].splitlines() if line.strip()]
+            for piece in pieces:
+                result.append(TextUnit(f"U{len(result) + 1:03}", page, piece))
+    return result
+
+
+def _batches(items: list[TextUnit]) -> list[list[TextUnit]]:
+    """Aim for forty units, splitting a page only if it exceeds forty itself."""
+    batches: list[list[TextUnit]] = []
+    current: list[TextUnit] = []
+    for _, group in groupby(items, key=lambda item: item.page):
+        page = list(group)
+        if current and len(current) + len(page) > 40:
+            batches.append(current)
+            current = []
+        if len(page) > 40:
+            batches.extend(page[i:i + 40] for i in range(0, len(page), 40))
+        else:
+            current.extend(page)
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
+    """Parse the proposed quantity using the shared unit parser."""
+    text = proposal.value or ""
+    if proposal.value_max is not None:
+        text += f" to {proposal.value_max}"
+    parsed = units.parse(text)
+    if proposal.unit and all(q.dim is None for q in parsed):
+        text = f"{text} {proposal.unit}"
+        parsed = units.parse(text)
+    if len(parsed) == 1:
+        single = units.parse_value(text)
+        if single is not None:
+            return [single]
+    return parsed
+
+
+def _values(quantity: units.Quantity) -> list[float]:
+    """Return explicit scalars or both printed range endpoints for checking."""
+    return [n for n in (quantity.value, quantity.low, quantity.high,
+                        quantity.extra.get("line_neutral_v"),
+                        *quantity.extra.get("hz_set", [])) if n is not None]
+
+
+def _number(value: float) -> str:
+    """Keep full parsed precision without exponent notation in evidence values."""
+    text = format(Decimal(str(value)), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _comparable(quantity: units.Quantity) -> bool:
+    return bool(quantity.unit and units.canonical_unit(quantity.unit) and (
+        quantity.value is not None or
+        (quantity.low is not None and quantity.high is not None)
+    ))
+
+
+def _quote_quantities(quote: str) -> list[units.Quantity]:
+    """Translate a between/and spelling before using the shared range parser."""
+    text = re.sub(r"\bbetween\s+([+-]?[\d.,]+)\s+and\s+([+-]?[\d.,]+)",
+                  r"\1 to \2", quote, flags=re.IGNORECASE)
+    return [q for q in units.parse(text) if _comparable(q)]
+
+
+def _checked_value(cite: Cite, pages: list[str], value: float, unit: str) -> bool:
+    """Verify quantities; between/and needs a separate cite for its bare lower bound."""
+    if evidence.check_cite(cite, pages, value=_number(value), unit=unit).ok:
+        return True
+    match = re.search(r"\bbetween\s+([+-]?[\d.,]+)\s+and\s+[+-]?[\d.,]+", cite.quote, re.IGNORECASE)
+    if match and any(q.unit == unit and q.low == value for q in _quote_quantities(cite.quote)):
+        bound = cite.model_copy(update={"quote": match[1]})
+        return evidence.check_cite(bound, pages, value=match[1]).ok
+    return False
+
+
+def _operator(quote: str, quantity: units.Quantity) -> Operator | None:
+    """Source cues, rather than a model's comparison, set numeric operators."""
+    if quantity.low is not None:
+        return "range" if any(q.unit == quantity.unit and q.low == quantity.low and
+                              q.high == quantity.high for q in _quote_quantities(quote)) else None
+    text = docs.norm(quote)
+    lower = re.search(r"\b(minimum|not less than|at least|or greater)\b|>=|≥", text)
+    upper = re.search(r"\b(maximum|not to exceed|not more than|or less)\b|<=|≤", text)
+    if lower and upper:
+        return None
+    return ">=" if lower else "<=" if upper else "="
+
+
+def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
+                  expand: bool) -> list[tuple[str, units.Quantity]]:
+    """Split printed compound ratings; preserve separate model parameter names."""
+    printed = _quote_quantities(proposal.quote)
+    # A range cue applies only to the quantity with matching units and bounds.
+    for i, q in enumerate(parsed):
+        for source in printed:
+            if source.unit == q.unit and source.low is not None and any(
+                n in _values(source) for n in _values(q)
+            ):
+                parsed[i] = source
+                break
+    if expand and len(printed) > 1 and len(parsed) == 1:
+        parsed = printed
+    rows = []
+    for q in parsed:
+        parameter = proposal.parameter
+        if len(parsed) > 1:
+            if "phases" in q.extra:
+                parameter = "phases"
+            elif "wires" in q.extra:
+                parameter = "wires"
+            elif q.dim == "frequency":
+                parameter = "frequency_hz"
+            elif q.dim != parsed[0].dim:
+                parameter = f"{q.dim}_rating"
+        rows.append((parameter, q))
+        if "line_neutral_v" in q.extra:
+            rows.append((f"{parameter}_line_neutral", units.Quantity(
+                value=q.extra["line_neutral_v"], unit=q.unit, dim=q.dim,
+            )))
+    return rows
+
+
+def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str],
+                  result: ExtractResult, heading: str, expand: bool) -> list[Requirement]:
+    """Reject unsupported proposals and retain only page-verified values."""
+    def reject(reason: str) -> list[Requirement]:
+        result.coverage.rejected_quotes += 1
+        result.needs_human.append(f"{item.id} on page {item.page}: {reason}")
+        return []
+
+    if not docs.on_page(proposal.quote, item.text):
+        return reject("quote is not in its assigned text unit")
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", proposal.parameter):
+        return reject("parameter needs a specific snake_case name")
+    if len(proposal.quote) > 300:
+        return reject("quote exceeds 300 characters")
+    cite = Cite(doc=result.doc, page=item.page, quote=proposal.quote)
+    checked = evidence.check_cite(cite, pages)
+    if not checked.ok or checked.page != item.page:
+        return reject(checked.reason)
+    if proposal.standard and not docs.on_page(proposal.standard, proposal.quote):
+        return reject("quote does not contain the proposed standard")
+
+    numeric = proposal.kind == "numeric"
+    parsed = _quantities(proposal) if numeric else []
+    known = numeric and all(_comparable(q) for q in parsed)
+    if known:
+        if proposal.unit and units.canonical_unit(proposal.unit) is None:
+            known = False
+        elif proposal.unit and any(units.convert(1, q.unit, proposal.unit) is None for q in parsed):
+            return reject("proposed units have different dimensions")
+    if known:
+        for q in parsed:
+            for value in _values(q):
+                if not _checked_value(cite, pages, value, q.unit):
+                    return reject("quote does not contain the value")
+    else:
+        for value in (proposal.value, proposal.value_max):
+            if value is not None and (not docs.on_page(value, proposal.quote) or not re.search(
+                r"(?<![\w.,])" + re.escape(docs.norm(value)) + r"(?!\w|[.,]\d)", docs.norm(proposal.quote)
+            )):
+                return reject("quote does not contain the proposed value")
+
+    base = {"id": "", "doc": result.doc, "page": item.page,
+            "package": (heading or proposal.package).lower(), "heading": heading,
+            "quote": proposal.quote, "parameter": proposal.parameter,
+            "kind": "words", "operator": "text", "value": proposal.value,
+            "value_max": None, "unit": None, "standard": proposal.standard, "verified": True}
+    if not base["package"]:
+        result.needs_human.append(f"{item.id}: equipment package is missing")
+    if numeric and not known:
+        result.needs_human.append(f"{item.id}: quantity or unit cannot be parsed; kept as words")
+    if re.search(r"\bshall\s+not\b", docs.norm(proposal.quote)):
+        return [Requirement(**base)]
+    if re.search(r"\bmodels?\b.*(?:\||\t| {2,})", pages[item.page - 1], re.IGNORECASE):
+        candidates = _quote_quantities(item.text)
+        if len(candidates) > 1 and len({q.dim for q in candidates}) < len(candidates):
+            result.needs_human.append(f"{item.id}: select the model column; candidates: {item.text}")
+            return [Requirement(**base)]
+    if not known:
+        if proposal.operator == "standard" and proposal.standard:
+            base["operator"] = "standard"
+        return [Requirement(**base)]
+
+    output = []
+    for parameter, q in _numeric_rows(proposal, parsed, expand):
+        operator = _operator(proposal.quote, q)
+        if operator is None:
+            result.needs_human.append(f"{item.id}: comparison cues are ambiguous; check the comparison")
+            return [Requirement(**base)]
+        low = q.low if operator == "range" else q.value
+        high = q.high if operator == "range" else None
+        if any(not _checked_value(cite, pages, v, q.unit)
+               for v in (low, high) if v is not None):
+            return reject("quote does not contain the interpreted quantity")
+        output.append(Requirement(**{**base, "parameter": parameter, "kind": "numeric",
+                                    "operator": operator, "value": _number(low),
+                                    "value_max": _number(high) if high is not None else None,
+                                    "unit": units.canonical_unit(q.unit)}))
+    return output
+
+
+def _classify(batch: list[TextUnit], model: LLM, prompt: str) -> tuple[ExtractionResponse | None, str | None]:
+    """Delegate transport and schema retries to the shared client."""
+    payload = json.dumps({"units": [vars(item) for item in batch]}, ensure_ascii=False)
+    try:
+        response, error = model.json(prompt, payload, ExtractionResponse)
+        return (ExtractionResponse.model_validate(response), None) if response is not None else (None, error)
+    except Exception as exc:  # noqa: BLE001 - injected clients cannot escape the tool boundary
+        return None, f"model batch error ({type(exc).__name__})"
+
+
+def extract_requirements(doc: str, first_page: int | None = None,
+                         last_page: int | None = None, llm: LLM | None = None) -> ExtractResult:
+    """Extract verified requirements with explicit coverage, never raising to callers."""
+    started = time.perf_counter()
+    result = ExtractResult(doc=doc if isinstance(doc, str) else "", first_page=1, last_page=1,
+                           coverage=Coverage(units=0, accounted=0),
+                           run=RunInfo(tool="extract_requirements"))
+    model = llm
+    before = None
+    try:
+        if not isinstance(doc, str) or not doc.strip():
+            raise ValueError("document is missing or not a text path")
+        pages = docs.load(doc)
+        if not isinstance(pages, list) or not pages or not all(isinstance(p, str) for p in pages):
+            raise ValueError("document must contain a nonempty list of page strings")
+        first = 1 if first_page is None else first_page
+        last = len(pages) if last_page is None else last_page
+        if type(first) is not int or type(last) is not int:
+            raise ValueError("page range must use integer page numbers")
+        if not 1 <= first <= last <= len(pages):
+            raise ValueError("page range is outside the document or reversed")
+        result.first_page, result.last_page = first, last
+        result.coverage.empty_pages = [n for n in docs.empty_pages(pages) if first <= n <= last]
+        result.needs_human.extend(f"Page {n} has no usable text layer" for n in result.coverage.empty_pages)
+        cleaned, open_note = _without_notes(pages)
+        if open_note:
+            result.needs_human.append("An editor note block has no closing asterisk line")
+        sections = evidence.section_ranges(cleaned)
+        cleaned = docs.strip_running(cleaned, docs.running_keys(cleaned))
+        items = _text_units(cleaned, first, last)
+        result.coverage.units = len(items)
+        if not items:
+            result.needs_human.append("No text units remain in the selected pages")
+            return result
+        prompt = Path(__file__).with_name("prompts").joinpath("extract.md").read_text(encoding="utf-8")
+        model = model if model is not None else LLM()
+        before = model.run_info("extract_requirements")
+        classified: dict[str, ClassifiedUnit] = {}
+        for _ in range(2):
+            pending = [item for item in items if item.id not in classified]
+            for batch in _batches(pending):
+                response, error = _classify(batch, model, prompt)
+                if response is None:
+                    result.needs_human.append(
+                        f"Pages {batch[0].page}-{batch[-1].page}: {error or 'no model response'}"
+                    )
+                    if error == NO_MODEL:
+                        result.error = NO_MODEL
+                    continue
+                expected = {item.id for item in batch}
+                counts: dict[str, int] = {}
+                for entry in response.units:
+                    counts[entry.id] = counts.get(entry.id, 0) + 1
+                for entry in response.units:
+                    if (entry.id in expected and counts[entry.id] == 1 and
+                            bool(entry.requirements) != bool(entry.category)):
+                        classified[entry.id] = entry
+            if result.error == NO_MODEL:
+                break
+        result.coverage.accounted = len(classified)
+        for item in items:
+            entry = classified.get(item.id)
+            if entry is None:
+                result.coverage.unaccounted.append(item.text[:80])
+                result.needs_human.append(f"{item.id} on page {item.page} remains unaccounted: {item.text[:80]}")
+                continue
+            if entry.category:
+                result.not_requirements.append(NotRequirement(page=item.page, text=item.text[:120], category=entry.category))
+            titles = [title for _, title, start, end in sections if start <= item.page <= end]
+            heading = titles[0] if len(titles) == 1 else ""
+            if len(titles) > 1:
+                result.needs_human.append(f"{item.id}: multiple sections share this page: {', '.join(titles)}")
+            proposals = sorted(entry.requirements, key=lambda p: (docs.norm(item.text).find(docs.norm(p.quote)), p.parameter, p.value or ""))
+            seen = set()
+            for proposal in proposals:
+                expand = sum(docs.norm(p.quote) == docs.norm(proposal.quote) for p in proposals) == 1
+                for requirement in _requirements(proposal, item, pages, result, heading, expand):
+                    key = (requirement.quote, requirement.parameter, requirement.kind,
+                           requirement.operator, requirement.value, requirement.value_max, requirement.unit)
+                    if key not in seen:
+                        requirement.id = f"R{len(result.requirements) + 1:03}"
+                        result.requirements.append(requirement)
+                        seen.add(key)
+        result.coverage.requirements = len(result.requirements)
+    except Exception as exc:  # noqa: BLE001 - fatal errors return the tool's structured contract
+        reason = ("document not found" if isinstance(exc, FileNotFoundError) else
+                  str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+        result.error = f"Cannot extract requirements: {reason}"
+        result.needs_human.append(result.error)
+    finally:
+        if model is not None and before is not None:
+            after = model.run_info("extract_requirements")
+            result.run = after.model_copy(update={name: getattr(after, name) - getattr(before, name)
+                                                 for name in ("input_tokens", "output_tokens", "cost_usd", "cache_hits")})
+        result.run.seconds = time.perf_counter() - started
+        result.needs_human = list(dict.fromkeys(result.needs_human))
+    return result
