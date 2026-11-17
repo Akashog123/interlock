@@ -37,7 +37,7 @@ def test_runs_and_run_detail(client):
     runs = client.get("/api/runs").json()
     assert runs[0]["id"] == "demo" and runs[0]["project"] == "ours_spec"
     detail = client.get("/api/runs/demo").json()
-    assert set(detail) == {"id", "summary", "steps", "reviews"} and "extract" in detail["steps"]
+    assert set(detail) == {"id", "summary", "steps", "reviews", "revisions"} and "extract" in detail["steps"]
 
 
 @pytest.mark.parametrize("name", ["..", "../demo", "a/b", "x" * 81, "demo%2F..%2F.."])

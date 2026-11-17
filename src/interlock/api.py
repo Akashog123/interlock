@@ -110,8 +110,9 @@ async def run_detail(request: Request) -> JSONResponse:
     reviews_file = folder / "reviews.jsonl"
     reviews = [json.loads(line) for line in reviews_file.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if reviews_file.exists() else []
-    return JSONResponse({"id": folder.name, "summary": json.loads((folder / "summary.json").read_text(encoding="utf-8")),
-                         "steps": steps, "reviews": reviews})
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    return JSONResponse({"id": folder.name, "summary": summary, "steps": steps, "reviews": reviews,
+                         "revisions": summary.get("revisions", [])})
 
 
 async def start_run(request: Request) -> JSONResponse:
