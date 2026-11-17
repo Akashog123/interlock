@@ -1,0 +1,24 @@
+.venv/
+**/__pycache__/
+*.pyc
+.cache/
+.pytest_cache/
+.ruff_cache/
+logs/
+runs/
+data/raw/
+data/text/
+tasks/
+.git/
+.deja/
+.env
+.env.*
+**/.env
+**/.env.*
+*.xlsx
+**/*.xlsx
+!examples/*.xlsx
+!examples/**/*.xlsx
+# Keep the planner's offline recording in the image.
+!examples/demo/recorded_cache/
+!examples/demo/recorded_cache/**
