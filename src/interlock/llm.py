@@ -11,14 +11,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from openai import APITimeoutError, OpenAI
+from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+from interlock.providers import (
+    ReplyError,
+    RetryableError,
+    UnsupportedSchemaError,
+    anthropic_provider,
+    gemini_provider,
+    openai_provider,
+)
 from interlock.schema import RunInfo
 
 NO_MODEL = (
-    "no model configured: set INTERLOCK_BASE_URL, INTERLOCK_MODEL, "
-    "INTERLOCK_API_KEY (see .env.example)"
+    "no model configured: set INTERLOCK_MODEL, INTERLOCK_API_KEY "
+    "(INTERLOCK_BASE_URL is optional; see .env.example)"
 )
 
 
@@ -30,7 +38,9 @@ def _settings() -> dict[str, str]:
         for line in path.read_text(encoding="utf-8").splitlines():
             name, sep, value = line.strip().partition("=")
             name = name.strip()
-            if sep and name.startswith("INTERLOCK_"):
+            if sep and (name.startswith("INTERLOCK_") or name in (
+                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"
+            )):
                 value = value.strip()
                 if value[:1] in ("'", '"') and value.endswith(value[0]):
                     value = value[1:-1]
@@ -49,26 +59,6 @@ def _price(value: str | None) -> float | None:
         return None
 
 
-def _strict_schema(value: Any) -> Any:
-    """Close model objects and require their fields for strict structured output."""
-    if isinstance(value, list):
-        return [_strict_schema(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    result = {}
-    for key, item in value.items():
-        if key == "default":
-            continue
-        if key in ("properties", "$defs", "definitions", "patternProperties"):
-            result[key] = {name: _strict_schema(child) for name, child in item.items()}
-        else:
-            result[key] = _strict_schema(item)
-    if result.get("type") == "object" and "properties" in result:
-        result["additionalProperties"] = False
-        result["required"] = list(result["properties"])
-    return result
-
-
 def _error(exc: Exception) -> str:
     """Describe errors without echoing provider bodies, prompts or credentials."""
     if isinstance(exc, ValidationError):
@@ -77,12 +67,22 @@ def _error(exc: Exception) -> str:
             for item in exc.errors(include_input=False, include_url=False)
         )
         return f"invalid model JSON or schema: {details}"
-    if isinstance(exc, (APITimeoutError, TimeoutError)):
+    if isinstance(exc, ReplyError):
+        if exc.reason == "declined":
+            # SDK refusal categories are bounded; never echo free-form explanations.
+            category = exc.reply.text if exc.reply.text in (
+                "cyber", "bio", "frontier_llm", "reasoning_extraction", "general_harms"
+            ) else "unknown"
+            return f"model declined: {category}"
+        if exc.reason == "truncated":
+            return "output truncated"
+        return "model returned no complete JSON text"
+    if isinstance(exc, TimeoutError) or getattr(exc, "timed_out", False):
         return "model request timed out"
     if isinstance(exc, ValueError):
         return "model returned no complete JSON text"
-    status = getattr(exc, "status_code", None)
-    if status is not None:
+    status = getattr(exc, "status_code", getattr(exc, "code", None))
+    if isinstance(status, int):
         return f"model request error (HTTP {status})"
     return f"model client error ({type(exc).__name__})"
 
@@ -100,7 +100,18 @@ class LLM:
         except (OSError, UnicodeError) as exc:
             self.settings = dict(os.environ)
             self._config_error = _error(exc)
+        self.provider = self.settings.get("INTERLOCK_PROVIDER") or "openai"
         self.model = model if model is not None else self.settings.get("INTERLOCK_MODEL")
+        if not self.model and self.provider == "anthropic":
+            self.model = "claude-opus-5-5"
+        self.api_key = self.settings.get("INTERLOCK_API_KEY") or self.settings.get(
+            {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(self.provider, "")
+        )
+        self.effort = self.settings.get("INTERLOCK_EFFORT") or "medium"
+        if self.provider not in ("openai", "anthropic", "gemini"):
+            self._config_error = "set INTERLOCK_PROVIDER to openai, anthropic or gemini"
+        elif self.provider == "anthropic" and self.effort not in ("low", "medium", "high", "xhigh", "max"):
+            self._config_error = "set INTERLOCK_EFFORT to low, medium, high, xhigh or max"
         self.cache_dir = Path(
             cache_dir if cache_dir is not None else self.settings.get("INTERLOCK_CACHE", ".cache/llm")
         )
@@ -109,8 +120,9 @@ class LLM:
         self.seconds = 0.0
         self.cache_hits = 0
         self.cost_usd = 0.0
-        self.price_in = _price(self.settings.get("INTERLOCK_PRICE_IN"))
-        self.price_out = _price(self.settings.get("INTERLOCK_PRICE_OUT"))
+        default_prices = self.provider == "anthropic" and self.model == "claude-opus-5-5"
+        self.price_in = _price(self.settings.get("INTERLOCK_PRICE_IN") or ("4.00" if default_prices else None))
+        self.price_out = _price(self.settings.get("INTERLOCK_PRICE_OUT") or ("20.00" if default_prices else None))
         self.cost_known = self.price_in is not None and self.price_out is not None
         self.log_id = uuid.uuid4().hex
 
@@ -132,7 +144,7 @@ class LLM:
         shape = schema.model_json_schema()
         schema_json = json.dumps(shape, sort_keys=True, ensure_ascii=False)
         key = hashlib.sha256(
-            json.dumps([self.model, system, user, schema_json], ensure_ascii=False).encode("utf-8")
+            json.dumps([self.provider, self.model, self.effort, system, user, schema_json], ensure_ascii=False).encode("utf-8")
         ).hexdigest()
         path = self.cache_dir / f"{key}.json"
         try:
@@ -146,41 +158,37 @@ class LLM:
         if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
             return None, NO_MODEL
         if self.client is None:
-            if not self.settings.get("INTERLOCK_API_KEY"):
+            if not self.api_key:
                 return None, NO_MODEL
-            self.client = OpenAI(
-                api_key=self.settings["INTERLOCK_API_KEY"],
-                base_url=self.settings.get("INTERLOCK_BASE_URL") or None,
-                max_retries=0,
-            )
-        messages = [
-            {"role": "system", "content": system + "\nReturn JSON matching this schema:\n" + schema_json},
-            {"role": "user", "content": user},
-        ]
-        response_format = {
-            "type": "json_schema",
-            "json_schema": {"name": "proposal", "schema": _strict_schema(shape), "strict": True},
-        }
+            base_url = self.settings.get("INTERLOCK_BASE_URL") or None
+            if self.provider == "openai":
+                self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0)
+            elif self.provider == "anthropic":
+                from anthropic import Anthropic
+
+                self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0)
+            else:
+                from google import genai
+
+                self.client = genai.Client(api_key=self.api_key, http_options={"retry_options": {"attempts": 1}})
+        complete = {
+            "openai": openai_provider.complete_json,
+            "anthropic": anthropic_provider.complete_json,
+            "gemini": gemini_provider.complete_json,
+        }[self.provider]
         invalid = 0
         transient = 0
         while True:
-            parsed, entry, exc = self._call(messages, response_format, schema)
+            parsed, entry, exc = self._call(complete, system, user, schema)
             if exc is None:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
                 return parsed, None
-            status = getattr(exc, "status_code", None)
-            rejected_format = status in (400, 422) and any(
-                name in str(exc).lower()
-                for name in ("json_schema", "json schema", "response_format", "response format", "strict", "structured output")
-            )
-            if response_format["type"] == "json_schema" and rejected_format:
-                response_format = {"type": "json_object"}
+            if isinstance(exc, UnsupportedSchemaError):
+                complete = openai_provider.complete_json_object
                 transient = 0
                 continue
-            if isinstance(exc, (APITimeoutError, TimeoutError)) or status == 429 or (
-                isinstance(status, int) and 500 <= status < 600
-            ):
+            if isinstance(exc, RetryableError):
                 transient += 1
                 if transient < 3:
                     time.sleep(2 ** (transient - 1))
@@ -188,38 +196,28 @@ class LLM:
             elif isinstance(exc, (ValidationError, ValueError)) and invalid < max(0, retries):
                 invalid += 1
                 transient = 0
-                messages.append({"role": "system", "content": _error(exc) + ". Return corrected JSON."})
+                user += "\n" + _error(exc) + ". Return corrected JSON."
                 continue
             return None, _error(exc)
 
     def _call(
-        self, messages: list[dict[str, str]], response_format: dict[str, Any], schema: type[BaseModel]
+        self, complete: Any, system: str, user: str, schema: type[BaseModel]
     ) -> tuple[BaseModel | None, dict[str, Any] | None, Exception | None]:
         """Make and log exactly one request, including unsuccessful attempts."""
         started = time.perf_counter()
         tokens_in = tokens_out = 0
         parsed = entry = exc = None
         try:
-            response = self.client.chat.completions.create(
-                model=self.model, messages=messages, response_format=response_format
-            )
-            usage = getattr(response, "usage", None)
-            tokens_in = getattr(usage, "prompt_tokens", 0) or 0
-            tokens_out = getattr(usage, "completion_tokens", 0) or 0
-            if not response.choices:
-                raise ValueError("model returned no choices")
-            choice = response.choices[0]
-            text = choice.message.content
-            if (
-                getattr(choice, "finish_reason", "stop") != "stop"
-                or getattr(choice.message, "refusal", None)
-                or not isinstance(text, str)
-            ):
-                raise ValueError("model returned no complete text")
-            parsed = schema.model_validate_json(text)
-            entry = {"text": text, "usage": {"prompt_tokens": tokens_in, "completion_tokens": tokens_out}}
+            reply = complete(self.client, self.model, system, user, schema, self.effort)
+            tokens_in, tokens_out = reply.input_tokens, reply.output_tokens
+            if reply.refused:
+                raise ReplyError("declined", reply)
+            parsed = schema.model_validate_json(reply.text)
+            entry = {"text": reply.text, "usage": {"prompt_tokens": tokens_in, "completion_tokens": tokens_out}}
         except Exception as error:  # noqa: BLE001 - logged and classified by the caller
             exc = error
+            if isinstance(error, ReplyError):
+                tokens_in, tokens_out = error.reply.input_tokens, error.reply.output_tokens
         elapsed = time.perf_counter() - started
         cost = (
             (tokens_in * self.price_in + tokens_out * self.price_out) / 1_000_000
@@ -230,8 +228,8 @@ class LLM:
         self.seconds += elapsed
         self.cost_usd += cost
         record = {
-            "time": datetime.now(UTC).isoformat(), "model": self.model,
-            "prompt_hash": hashlib.sha256(json.dumps(messages).encode("utf-8")).hexdigest(),
+            "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
+            "prompt_hash": hashlib.sha256(json.dumps([system, user]).encode("utf-8")).hexdigest(),
             "input_tokens": tokens_in, "output_tokens": tokens_out, "seconds": elapsed,
             "error": _error(exc) if exc else None,
             "cost_usd": cost, "cost_known": self.cost_known, "log_id": self.log_id,
@@ -239,9 +237,10 @@ class LLM:
         log = Path("logs/llm.jsonl")
         log.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(record, ensure_ascii=False)
-        secret = self.settings.get("INTERLOCK_API_KEY")
-        if secret:
-            line = line.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
+        for name in ("INTERLOCK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+            secret = self.settings.get(name)
+            if secret:
+                line = line.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
         with log.open("a", encoding="utf-8") as stream:
             stream.write(line + "\n")
         return parsed, entry, exc
