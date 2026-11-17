@@ -116,7 +116,8 @@ assert.deepEqual(priceGroups(mixed).groups[0].bids.map(bid => bid.bidder), ['B',
 assert.equal(priceGroups(mixed).groups.length, 2, 'Currencies have separate scales')
 ;(mixed.steps.bids as import('./types.ts').Bid[])[0].price!.cite.verified = false
 assert.equal(priceGroups(mixed).unpriced.length, 1)
-assert.equal(reasonParts(run, steps.level.award.reasons[1]).filter(part => part.cite?.verified).length, 1)
+// Bid B's exclusion cites its price and the excluded finding; both are verified now.
+assert.equal(reasonParts(run, steps.level.award.reasons[1]).filter(part => part.cite?.verified).length, 2)
 assert.equal(reasonParts(run, '(unknown.pdf p1: "invented")')[0].cite?.verified, false)
 const identityRun: RunData = { ...empty, steps: { bids: [{ bidder: 'A', doc: 'one/bid.pdf', price: { value: 1, unit: 'USD', cite: { doc: 'one/bid.pdf', page: 1, quote: 'Offered price is 1 USD', verified: true } }, qualifications: [] }] } }
 assert.equal(reasonParts(identityRun, 'Price (two/bid.pdf p1: "Offered price is 1 USD")')[1].cite?.verified, false)
