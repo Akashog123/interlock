@@ -93,7 +93,9 @@ def _ask(model: LLM, prompt: str, payload: dict, shape: type[BaseModel]) -> tupl
 def _page_groups(pages: list[str]) -> list[list[dict]]:
     """Keep original page numbers when a long document is searched page by page."""
     numbered = [{"page": n, "text": text} for n, text in enumerate(pages, 1)]
-    return [numbered] if len(pages) < 12 else [[page] for page in numbered]
+    # ponytail: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
+    size = 12 if len(pages) < 12 else 10
+    return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
 
 def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True) -> Evidence:
@@ -233,6 +235,9 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
 
 def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) -> Finding:
     """Cap model confidence and require a page quote even for a textual reading."""
+    if items and all(item.judgment == "missing" and not item.quote.strip() for item in items):
+        # Every page group searched and none states it: absence, not an unverifiable quote.
+        return _missing(req, doc, "model")
     supported = [item for item in items if item.judgment != "missing"] or items
     checked = []
     try:

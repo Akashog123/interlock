@@ -308,21 +308,22 @@ def test_long_document_searches_all_pages_and_combines_candidates(monkeypatch) -
     pages = ["Capacity Rating: 500 kVA" + PADDING] + [PADDING] * 10 + ["Capacity Rating: 1500 kVA" + PADDING]
 
     def respond(payload):
-        page = payload["pages"][0]["page"]
-        return [located(**candidate("500" if page == 1 else "1500", page=page))] if page in (1, 12) else [located(found=False, value=None)]
+        group = [p["page"] for p in payload["pages"]]
+        page = 1 if 1 in group else 12 if 12 in group else None
+        return [located(**candidate("500" if page == 1 else "1500", page=page))] if page else [located(found=False, value=None)]
 
     model = FakeLLM(numeric=respond)
     result = screen(monkeypatch, pages, model=model)
     assert result.findings[0].verdict == "needs_human"
     assert "page 12" in result.findings[0].reason
     calls = [c for c in model.calls if c["shape"] == "Locations"]
-    assert len(calls) == 12 and all(len(c["payload"]["pages"]) == 1 for c in calls)
+    assert [len(c["payload"]["pages"]) for c in calls] == [10, 2]  # every page searched, in page groups
 
 
 def test_incomplete_long_search_cannot_certify_a_found_value(monkeypatch) -> None:
     def respond(payload):
-        page = payload["pages"][0]["page"]
-        return (None, "model request timed out") if page == 2 else [located(**candidate("500", page=page))]
+        group = [p["page"] for p in payload["pages"]]
+        return (None, "model request timed out") if 2 in group else [located(**candidate("500", page=group[0]))]
 
     result = screen(monkeypatch, ["Capacity Rating: 500 kVA" + PADDING] * 12,
                     model=FakeLLM(numeric=respond))
@@ -409,8 +410,8 @@ def test_package_partial_search_returns_no_values(monkeypatch) -> None:
     monkeypatch.setattr(docs, "load", lambda doc: ["Capacity Rating: 500 kVA" + PADDING] * 12)
 
     def respond(payload):
-        page = payload["pages"][0]["page"]
-        return (None, "model request timed out") if page == 12 else [{"name": "kva", **candidate("500", page=page)}]
+        group = [p["page"] for p in payload["pages"]]
+        return (None, "model request timed out") if 12 in group else [{"name": "kva", **candidate("500", page=group[0])}]
 
     record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=respond))
     assert all(value is None for value in record.values.values()) and any("not checked" in note for note in notes)
@@ -469,7 +470,8 @@ def test_words_negation_is_preserved_in_prompt_and_handoff() -> None:
 
 def test_long_document_words_conflict_is_handed_to_a_person(monkeypatch) -> None:
     def respond(payload):
-        page = payload["pages"][0]["page"]
+        group = [p["page"] for p in payload["pages"]]
+        page = 12 if 12 in group else group[0]
         return [{"id": "R1", "judgment": "deviates" if page == 12 else "complies",
                  "page": page, "quote": "Windings are copper.", "confidence": .9, "reason": "quoted"}]
 
@@ -553,3 +555,22 @@ def test_real_client_backoff_then_next_batch_continues(monkeypatch, kind) -> Non
                                       FIXTURE, "ours", "transformer", model)
     assert sleeps == [1, 2] and client.calls == 5
     assert result.counts["needs_human"] == 25 and result.findings[-1].verdict == "missing"
+
+
+def test_words_missing_everywhere_is_missing_not_needs_human() -> None:
+    """Planner review: an absent words requirement has no quote to verify; report it missing."""
+    req = requirement(kind="words", operator="text", value=None, unit=None)
+    item = {"id": "R1", "judgment": "missing", "page": None, "quote": "",
+            "confidence": 0.9, "reason": "Not stated in the document."}
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", FakeLLM(words=[item])).findings[0]
+    assert finding.verdict == "missing" and finding.decided_by == "model"
+    assert finding.confidence == CONFIDENCE["missing_searched"]
+
+
+def test_long_submittal_is_searched_in_page_groups() -> None:
+    """Planner review: 25 pages -> 3 calls per batch, not 25."""
+    pages = [f"Page {n} text of a long supplier submittal volume." for n in range(1, 26)]
+    groups = submittal._page_groups(pages)
+    assert [len(g) for g in groups] == [10, 10, 5]
+    assert [p["page"] for g in groups for p in g] == list(range(1, 26))
+    assert len(submittal._page_groups(pages[:11])) == 1
