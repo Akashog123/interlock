@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from threading import Condition, get_ident
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -64,6 +65,7 @@ class FakeLLM:
 @pytest.fixture(autouse=True)
 def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    monkeypatch.setenv("INTERLOCK_CONCURRENCY", "1")
 
 
 def screen(monkeypatch: pytest.MonkeyPatch, pages: list[str], req: Requirement | None = None,
@@ -102,6 +104,7 @@ def test_rejected_numeric_evidence(quote, value, unit, page, reason) -> None:
                                      FakeLLM(numeric=[located(quote=quote, value=value, unit=unit, page=page)]))
     finding = result.findings[0]
     assert finding.verdict == "needs_human" and reason in finding.reason
+    assert finding.confidence == submittal.HANDOFF_CONFIDENCE == 0.95
     assert finding.evidence is None
     assert result.counts["needs_human"] == 1 and result.needs_human
     assert "Fabricated rating" not in finding.reason
@@ -149,6 +152,7 @@ def test_mva_conversion(monkeypatch) -> None:
 ])
 def test_uncomparable_requirement(monkeypatch, changes, reason) -> None:
     result = screen(monkeypatch, ["Capacity Rating: 1500 kVA" + PADDING], requirement(**changes))
+    assert result.findings[0].confidence == submittal.HANDOFF_CONFIDENCE
     assert result.findings[0].verdict == "needs_human"
     assert reason in result.findings[0].reason
 
@@ -198,6 +202,7 @@ def test_invalid_alternative_prevents_selected_value_leaving(monkeypatch) -> Non
                     model=FakeLLM(numeric=[located(**candidate("500"), candidates=[candidate("999")])]))
     finding = result.findings[0]
     assert finding.verdict == "needs_human" and finding.evidence is None
+    assert finding.confidence == submittal.HANDOFF_CONFIDENCE
     assert "999" not in finding.reason
 
 
@@ -270,6 +275,7 @@ def test_scanned_page_never_silently_disappears(monkeypatch, kind) -> None:
     result = screen(monkeypatch, [PADDING, ""], req, model)
     assert result.findings[0].verdict == "needs_human"
     assert "no text layer" in result.findings[0].reason
+    assert result.findings[0].confidence == submittal.HANDOFF_CONFIDENCE
     assert any("page 2" in note for note in result.needs_human)
 
 
@@ -281,6 +287,7 @@ def test_missing_invalid_or_duplicate_batch_outcomes(monkeypatch, numeric) -> No
     assert result.error is None
     assert result.findings[0].verdict == "needs_human"
     assert result.findings[0].reason.startswith("not checked:")
+    assert result.findings[0].confidence == submittal.HANDOFF_CONFIDENCE
 
 
 @pytest.mark.parametrize("kind,count,size", [("numeric", 26, 25), ("words", 16, 15)])
@@ -479,6 +486,7 @@ def test_long_document_words_conflict_is_handed_to_a_person(monkeypatch) -> None
     result = screen(monkeypatch, ["Windings are copper." + PADDING] * 12, req, FakeLLM(words=respond))
     assert result.findings[0].verdict == "needs_human"
     assert "conflicting" in result.findings[0].reason
+    assert result.findings[0].confidence == submittal.HANDOFF_CONFIDENCE
 
 
 class SDKClient:
@@ -508,6 +516,7 @@ def real_model(monkeypatch, outcomes) -> tuple[model_client.LLM, SDKClient]:
             monkeypatch.delenv(name)
     monkeypatch.setenv("INTERLOCK_MODEL", "ours_fake")
     monkeypatch.setenv("INTERLOCK_API_KEY", "ours_fake_key")
+    monkeypatch.setenv("INTERLOCK_CONCURRENCY", "1")
     client = SDKClient(outcomes)
     return model_client.LLM(client=client), client
 
@@ -574,3 +583,78 @@ def test_long_submittal_is_searched_in_page_groups() -> None:
     assert [len(g) for g in groups] == [10, 10, 5]
     assert [p["page"] for g in groups for p in g] == list(range(1, 26))
     assert len(submittal._page_groups(pages[:11])) == 1
+
+
+@pytest.mark.parametrize("tool", ["check_submittal", "build_package"])
+@pytest.mark.parametrize("batch_error", [False, True])
+def test_parallel_calls_preserve_sequential_results(monkeypatch, tool, batch_error) -> None:
+    """Reverse completion across batches/groups without changing findings or notes."""
+    pages = [PADDING] * 12
+    pages[0] += "\nCapacity Rating: 500 kVA\nImpedance: 5.75 %\nWindings are copper."
+    pages[10] += "\nCapacity Rating: 750 kVA\nImpedance: 5.5 %\nWindings are aluminum."
+    monkeypatch.setattr(docs, "load", lambda doc: pages)
+    reqs = [requirement(id=f"R{n}") for n in range(26)] + [
+        requirement(id=f"W{n}", kind="words", operator="text") for n in range(16)]
+
+    def respond(payload):
+        page = payload["pages"][0]["page"]
+        if batch_error and ("requirements" not in payload or
+                            payload["requirements"][0]["id"] in {"R25", "W15"}):
+            return None, f"model request timed out on page {page}"
+        capacity = candidate("500" if page == 1 else "750", page=page)
+        if "requirements" not in payload:
+            impedance = candidate("5.75" if page == 1 else "5.5", "%",
+                                  f"Impedance: {'5.75' if page == 1 else '5.5'} %", page)
+            return [{"name": "kva", **capacity}, {"name": "impedance_pct", **impedance}]
+        return [located(id=req["id"], **capacity) if req["kind"] == "numeric" else {
+            "id": req["id"], "judgment": "complies" if page == 1 else "deviates",
+            "page": page, "quote": f"Windings are {'copper' if page == 1 else 'aluminum'}.",
+            "confidence": .8, "reason": "quoted",
+        } for req in payload["requirements"]]
+
+    class ThreadedLLM(FakeLLM):
+        def __init__(self, concurrency: int) -> None:
+            super().__init__(numeric=respond, words=respond, ratings=respond)
+            self.concurrency = concurrency
+            self.condition = Condition()
+            self.remaining = {"Locations": 4, "Judgments": 4, "Ratings": 2}
+            self.threads = {shape: set() for shape in self.remaining}
+            self.completed = {shape: [] for shape in self.remaining}
+
+        def json(self, system: str, user: str, schema: type, **kwargs: Any) -> tuple:
+            response = super().json(system, user, schema, **kwargs)
+            payload = json.loads(user)
+            index = int(payload["pages"][0]["page"] != 1)
+            if "requirements" in payload:
+                index += 2 * int(payload["requirements"][0]["id"] in {"R25", "W15"})
+            shape = schema.__name__
+            with self.condition:
+                self.threads[shape].add(get_ident())
+                if self.concurrency > 1:
+                    assert self.condition.wait_for(lambda: index == self.remaining[shape] - 1, timeout=5)
+                    self.remaining[shape] -= 1
+                self.completed[shape].append(index)
+                self.condition.notify_all()
+            return response
+
+    def run(model):
+        if tool == "check_submittal":
+            return submittal.check_submittal(reqs, "ours", "ours_package", "transformer", model)
+        return submittal.build_package("ours", "ours_package", "transformer", model)
+
+    sequential, parallel = ThreadedLLM(1), ThreadedLLM(4)
+    expected, actual = run(sequential), run(parallel)
+    assert actual == expected
+    if tool == "check_submittal":
+        assert actual.error is None and len(actual.findings) == len(reqs)
+        assert [f.requirement_id for f in actual.findings] == [req.id for req in reqs]
+        if batch_error:
+            assert "page 1; model request timed out on page 11" in actual.findings[25].reason
+        else:
+            assert "500 kVA (page 1); 750 kVA (page 11)" in actual.findings[0].reason
+    for shape in parallel.threads:
+        if not parallel.threads[shape]:
+            continue
+        assert len(sequential.threads[shape]) == 1
+        assert len(parallel.threads[shape]) > 1
+        assert parallel.completed[shape] == list(reversed(sequential.completed[shape]))

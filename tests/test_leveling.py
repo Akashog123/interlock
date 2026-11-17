@@ -5,6 +5,7 @@ import pytest
 
 from interlock.leveling import level_bids, to_table
 from interlock.schema import Bid, Cite, Evidence, Finding, PackageValue, Requirement
+from interlock.submittal import HANDOFF_CONFIDENCE
 
 
 def requirement(id: str = "R1") -> Requirement:
@@ -34,7 +35,7 @@ def checked(bids: list[Bid]) -> dict[str, list[Finding]]:
 def human(award) -> None:
     assert award.state == "needs_human"
     assert award.bidder is None
-    assert award.confidence == 0.95
+    assert award.confidence == HANDOFF_CONFIDENCE == 0.95
 
 
 def test_three_bids_share_an_unchecked_item():
@@ -178,6 +179,20 @@ def test_confidence_is_minimum_of_winners_findings_with_a_cap():
     assert award.bidder == "a" and award.confidence == 0.72
 
 
+def test_words_handoff_keeps_reading_confidence_in_the_table():
+    bids = [bid("a", 100), bid("b", 200)]
+    findings = checked(bids)
+    reading = findings["a"][0].model_copy(update={
+        "verdict": "needs_human", "confidence": 0.69, "decided_by": "model",
+        "reason": "model reading needs review",
+    })
+    findings["a"] = [reading]
+    findings["b"] = [reading.model_copy(update={"doc": "b", "evidence": None})]
+    rows, award = level_bids([requirement()], bids, findings)
+    assert all(cell.finding.confidence == 0.69 for cell in rows[0].cells)
+    human(award)
+
+
 @pytest.mark.parametrize("verdict", ["deviates", "missing", "needs_human"])
 def test_every_blocking_verdict_excludes_a_bid(verdict):
     bids = [bid("a", 100), bid("b", 200)]
@@ -205,6 +220,7 @@ def test_ambiguous_or_unverified_findings_are_scrubbed(problem):
     rows, award = level_bids([requirement()], bids, findings)
     assert award.bidder == "b"
     assert rows[0].cells[0].finding.verdict == "needs_human"
+    assert rows[0].cells[0].finding.confidence == HANDOFF_CONFIDENCE
     assert rows[0].cells[0].finding.evidence is None
     assert to_table(rows, bids)[1][1] == "needs_human"
 
