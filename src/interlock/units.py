@@ -174,6 +174,11 @@ def parse(text: str) -> list[Quantity]:
     source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
                     lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
                     norm(text))
+    # "65,000 rms symmetrical amperes": the qualifier sits between number and unit. Symmetrical rms
+    # is how short-circuit ratings are stated, so it is dropped. "Asymmetrical" is a different
+    # quantity and is left in place, so it does not parse and goes to a person.
+    source = re.sub(r"(\d)\s+(?:rms\s+)?(?:symmetrical|sym\.?)?\s*(?:rms\s+)?(?=(?:amperes|ampere|amps|amp|kaic|ka|a)\b)",
+                    r"\1 ", source)
     quantities = []
     previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):

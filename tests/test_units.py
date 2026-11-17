@@ -114,3 +114,16 @@ def test_unresolved(text):
 def test_nonfinite():
     assert to_canonical(float("inf"), "V") is None
     assert convert(float("nan"), "V", "V") is None
+
+
+@pytest.mark.parametrize("text", ["65,000 rms symmetrical amperes", "65,000 symmetrical amperes",
+                                  "65,000 rms amperes", "65 kA rms symmetrical", "65,000 amperes rms symmetrical"])
+def test_short_circuit_qualifier_between_number_and_unit(text):
+    """Planner review (EBMUD p98): 'fully rated for a short circuit current of 65,000 rms
+    symmetrical amperes' must parse as 65 kA; it is the input of the fault-duty screen."""
+    q = parse_value(text, "current")
+    assert q is not None and q.value == 65 and q.unit == "kA"
+
+
+def test_asymmetrical_is_not_treated_as_symmetrical():
+    assert parse_value("65,000 asymmetrical amperes", "current") is None
