@@ -544,3 +544,15 @@ def test_standalone_standard_stays_a_requirement() -> None:
     result = run(proposed(quote, parameter="design_standard", kind="words", operator="standard",
                           value=None, unit=None, standard="IEEE C57.12.00"))
     assert [(r.operator, r.standard) for r in result.requirements] == [("standard", "IEEE C57.12.00")]
+
+
+@pytest.mark.parametrize("quote, value, unit, expected", [
+    ("The switchboards shall be fully rated for a short circuit current of 65,000 rms symmetrical amperes.",
+     "65,000", "A", ">="),
+    ("Breakers shall have an interrupting rating of 22,000 AIC.", "22,000", "AIC", ">="),
+    ("Capacity Rating: 500 kVA", "500", "kVA", "="),
+])
+def test_withstand_ratings_are_minimums(quote, value, unit, expected) -> None:
+    """Planner review (EBMUD p98): a 100 kA board meets a 65 kA requirement; '=' would flag it."""
+    result = run(proposed(quote, value=value, unit=unit))
+    assert [(r.kind, r.operator) for r in result.requirements] == [("numeric", expected)]

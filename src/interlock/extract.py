@@ -190,6 +190,11 @@ def _operator(quote: str, quantity: units.Quantity) -> Operator | None:
     upper = re.search(r"\b(maximum|not to exceed|not more than|or less)\b|<=|≤", text)
     if lower and upper:
         return None
+    # A short-circuit, interrupting or withstand rating is a minimum: equipment rated higher
+    # meets it (UL 891 / UL 489 ratings are "at least" values). Capacity stays "=".
+    if not upper and quantity.dim == "current" and re.search(
+            r"short[- ]circuit|\bsccr\b|\baic\b|\bkaic\b|interrupting|withstand|braced|bracing|fully rated", text):
+        return ">="
     return ">=" if lower else "<=" if upper else "="
 
 
