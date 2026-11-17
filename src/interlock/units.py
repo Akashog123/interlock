@@ -40,6 +40,19 @@ _UNITS = {
     "db": (1, "dB", "sound"),
     # 1 in = 25.4 mm exactly (international yard and pound agreement, 1959).
     "inch": (1, "in", "length"), "mm": (1 / 25.4, "in", "length"), "ft": (12, "in", "length"),
+    "mil": (0.001, "in", "length"), "micron": (1 / 25400, "in", "length"),
+    # Pressure in kPa. 1 psi = 0.45359237 kg x 9.80665 m/s2 / 0.0254**2 m2 = 6.894757293168 kPa
+    # (exact by definition). "bar" and bare "Pa" are left out: "No. 5 bar" is reinforcing bar.
+    # Gauge (psig) and unstated pressures are treated
+    # alike, as specs state working pressure as gauge; absolute (psia) stays unrecognised.
+    "kpa": (1, "kPa", "pressure"), "mpa": (1000, "kPa", "pressure"),
+    "psi": (6.894757293168, "kPa", "pressure"),
+    # Flow in L/s. US gallon = 3.785411784 L; cubic foot = 28.316846592 L (both exact).
+    "l/s": (1, "L/s", "flow"), "gpm": (3.785411784 / 60, "L/s", "flow"),
+    "cfm": (28.316846592 / 60, "L/s", "flow"),
+    "rpm": (1, "rpm", "rotational_speed"),
+    # Mechanical horsepower = 550 ft-lbf/s = 0.745699872 kW (exact); brake horsepower is the same unit.
+    "hp": (0.745699872, "kW", "real_power"),
 }
 _ALIASES = {
     "volts": "v", "volt": "v", "amps": "a", "amp": "a",
@@ -54,10 +67,15 @@ _ALIASES = {
     "days": "day", "weeks": "week", "wk": "week", "wks": "week",
     "months": "month", "years": "year", "yr": "year", "yrs": "year",
     "hours": "hour", "hr": "hour", "hrs": "hour", "minutes": "minute", "seconds": "second", "sec": "second",
+    "mils": "mil", "microns": "micron", "µm": "micron",
+    "psig": "psi", "pounds per square inch": "psi", "lps": "l/s", "r/min": "rpm", "bhp": "hp",
 }
 # Canonical names resolve to themselves ("in" is how inches are stored), but are not added to the
 # text pattern: a bare "in" in prose is the preposition ("3 in series").
 _CANONICAL = {norm(c): (1.0, c, d) for _, c, d in _UNITS.values()}
+# Words that make "X per <word>" a compound unit when <word> is not itself in the table.
+_DENOMINATORS = {"ton", "square", "sq", "cubic", "linear", "lb", "lbs", "pound", "pounds", "kg",
+                 "gallon", "gallons", "foot", "feet", "meter", "metre", "liter", "litre"}
 _NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
 _UNIT = "(?:" + "|".join(
     re.escape(u).replace(r"\ ", r"\s+")
@@ -116,6 +134,14 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
     a = _number(match["a"])
     unit = match["u2"] or match["u1"]
     q = Quantity(text=match.group().strip())
+    after = re.match(r"\s*(?:per\s+|/\s*)([a-z]+)", text[match.end():], re.IGNORECASE)
+    per = _unit(after[1]) if after else None
+    # A count ("per phase", "per pole") qualifies; a measure ("per mil", "per ton") divides.
+    if unit is not None and after and ((per and per[2] != "count") or after[1].lower() in _DENOMINATORS):
+        # "4,000 volts per mil" is a dielectric strength, not 4000 V: a compound unit is never
+        # read as its first word. "125 kA per mode" is a qualifier and keeps its unit.
+        q.unit, q.reason = unit, "compound unit not supported"
+        return q
     if unit is None:
         suffix = re.match(r"\s*([a-z°%]+)\b", text[match.end():])
         q.unit = suffix[1] if suffix else None

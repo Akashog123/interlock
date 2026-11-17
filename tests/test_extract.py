@@ -582,3 +582,28 @@ def test_model_unit_in_means_inches() -> None:
     quote = "Letters shall be not less than 1-in high, 1/4-in stroke."
     result = run(proposed(quote, parameter="sign_letter_stroke", operator=">=", value="1/4", unit="in"))
     assert [(r.kind, r.operator, r.unit) for r in result.requirements] == [("numeric", ">=", "in")], result.needs_human
+
+
+@pytest.mark.parametrize("value, unit, row", [("75", "mm", "Suction connection size: 75 (3)"),
+                                             ("67", "ft", "Pump head at the design flow: 200 (67)")])
+def test_millimetres_and_feet_are_not_read_as_inches(value: str, unit: str, row: str) -> None:
+    # Winnipeg 45-2012 p.3 pump schedule: "75 (3)" under "Suction mm (in.)" became 1905 mm, and
+    # "200 (67)" under "Head kPa (ft)" became 5.58 ft: mm and ft were rewritten as inches.
+    text = "Pump schedule. Suction mm (in.) Discharge mm (in.) Head kPa (ft).\n" + row
+    result = run(proposed(row, parameter="pump_value", value=value, unit=unit), text=text)
+    assert [(r.value, r.unit) for r in result.requirements] == [(value, unit)], result.needs_human
+
+
+def test_quote_printed_more_than_once_on_its_page_asks_which_row() -> None:
+    # Winnipeg 45-2012 p.3: identical schedule rows for PU-1 and PU-2 print "75 (3)" twice.
+    text = "Pump schedule. Suction mm (in.)\nPU-1 Suction connection size: 75 (3)\nPU-2 Suction connection size: 75 (3)"
+    result = run(proposed("Suction connection size: 75 (3)", parameter="suction_size", value="75", unit="mm"), text=text)
+    assert any("appears 2 times on the page" in note for note in result.needs_human), result.needs_human
+
+
+def test_long_sentence_repeated_on_a_page_is_not_a_row_question() -> None:
+    # Winnipeg p.3-4: one valve paragraph printed for flanged and grooved bodies; identical text applies to both.
+    sentence = "Valve shall be heavy-duty cast iron rated for 1207 kPa working pressure."
+    result = run(proposed(sentence, parameter="working_pressure", value="1207", unit="kPa"),
+                 text=f"Flanged valve. {sentence}\nGrooved valve. {sentence}")
+    assert not any("times on the page" in note for note in result.needs_human), result.needs_human

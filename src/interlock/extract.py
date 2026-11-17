@@ -121,8 +121,10 @@ def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
         text += f" to {proposal.value_max}"
     parsed = units.parse(text)
     if proposal.unit and all(q.dim is None for q in parsed):
-        # In prose a bare "in" is the preposition, so the parser ignores it; in a unit field it is inches.
-        text = f"{text} {'inch' if units.canonical_unit(proposal.unit) == 'in' else proposal.unit}"
+        # In prose a bare "in" is the preposition, so the parser ignores it; in a unit field it is
+        # inches. Only the literal spelling: mm and ft are also stored in inches, and must keep theirs.
+        bare_in = docs.norm(proposal.unit).rstrip(".") == "in"
+        text = f"{text} {'inch' if bare_in else proposal.unit}"
         parsed = units.parse(text)
     elif not proposal.unit and len(parsed) == 1 and parsed[0].dim is None and "number" in parsed[0].extra:
         # No unit from the model: use the quote's own printing of that exact number, if unique.
@@ -170,8 +172,15 @@ def _quote_quantities(quote: str) -> list[units.Quantity]:
     return [q for q in units.parse(text) if _comparable(q)]
 
 
-def _checked_value(cite: Cite, pages: list[str], value: float, unit: str) -> bool:
-    """Verify quantities; between/and needs a separate cite for its bare lower bound."""
+def _checked_value(cite: Cite, pages: list[str], value: float, unit: str, shown: str | None = None) -> bool:
+    """Verify quantities; between/and needs a separate cite for its bare lower bound.
+
+    The value is checked in the unit it was printed in (`shown`, the proposal's own unit): a bare
+    table cell "75" under a "mm" header is 75 mm, never 75 of the internal canonical unit."""
+    if shown:
+        converted = units.convert(value, unit, shown)
+        if converted is not None:
+            value, unit = round(converted, 9), shown
     if evidence.check_cite(cite, pages, value=_number(value), unit=unit).ok:
         return True
     match = re.search(r"\bbetween\s+([+-]?[\d.,]+)\s+and\s+[+-]?[\d.,]+", cite.quote, re.IGNORECASE)
@@ -273,6 +282,12 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         return reject(checked.reason)
     if proposal.standard and not docs.on_page(proposal.standard, proposal.quote):
         return reject("quote does not contain the proposed standard")
+    # A table cell repeated on its page (identical schedule rows) cannot say which row it is.
+    repeats = docs.norm(page_text).count(docs.norm(proposal.quote))
+    # ponytail: 40 characters marks a table cell; a repeated sentence applies the same everywhere.
+    if repeats > 1 and len(docs.norm(proposal.quote)) <= 40:
+        result.needs_human.append(f"{item.id} on page {item.page}: quote appears {repeats} times on the page; "
+                                  "confirm which row or item it belongs to")
 
     numeric = proposal.kind == "numeric"
     parsed = _quantities(proposal) if numeric else []
@@ -285,7 +300,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     if known:
         for q in parsed:
             for value in _values(q):
-                if not _checked_value(cite, pages, value, q.unit):
+                if not _checked_value(cite, pages, value, q.unit, _leading_unit(proposal.unit)):
                     return reject("quote does not contain the value")
     else:
         for value in (proposal.value, proposal.value_max):
@@ -323,7 +338,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
             return [Requirement(**base)]
         low = q.low if operator == "range" else q.value
         high = q.high if operator == "range" else None
-        if any(not _checked_value(cite, pages, v, q.unit)
+        if any(not _checked_value(cite, pages, v, q.unit, _leading_unit(proposal.unit))
                for v in (low, high) if v is not None):
             return reject("quote does not contain the interpreted quantity")
         # Verified in canonical units above; stored in the spec's own unit when the model named one

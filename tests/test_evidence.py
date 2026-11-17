@@ -62,7 +62,7 @@ def test_missing_value():
     ("Rated 0.5 MVA.", "500", "kVA"), ("Rated 500 kVA.", "0.5", "MVA"),
     ("Rated 65,000 amperes.", "65", "kA"), ("Rated 4.16 kV.", "4160", "V"),
     ("Rated 5,75 percent.", "5.75", "%"), ("Rated 500 kVA.", "0.5 MVA", None),
-    ("Rated 500.", "500", "kVA"), ("Rated 500.", "500", None),
+    ("Rated 500.", "500", None),  # a bare number with a claimed unit needs that unit on the page: see below
     ("Rated 480Y/277 V.", "277", "V"), ("Frequency 50/60 Hz.", "60", "Hz"),
     ("Rated 5.750001 %.", "5.75", "%"), ("Rated 65 kA.", "65", None),
     ("Range 380-415 V.", "415", None),
@@ -161,3 +161,14 @@ def test_rejected_verification_clears_flag():
 def test_corrected_page_must_have_text_layer():
     result = check_cite(cite("Rated 500 kVA."), [page("Other text"), "Rated 500 kVA."])
     assert not result.ok and result.needs_human
+
+
+def test_bare_table_number_needs_its_unit_printed_on_the_page() -> None:
+    # A table cell "75 (3)" carries its unit in the column header. The claimed unit must be on the page.
+    row = "Suction connection size: 75 (3)"
+    with_header = ["Pump schedule. Suction mm (in.) Discharge mm (in.).\n" + row]
+    without = ["Pump schedule for the hot water system pumps listed below.\n" + row]
+    cite = Cite(doc="ours_table", page=1, quote=row)
+    assert check_cite(cite, with_header, value="75", unit="mm").ok
+    assert not check_cite(cite, without, value="75", unit="mm").ok
+    assert not check_cite(cite, with_header, value="75", unit="ft").ok

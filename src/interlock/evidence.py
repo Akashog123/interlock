@@ -25,8 +25,21 @@ def _numbers(q: units.Quantity) -> list[float]:
             if v is not None]
 
 
-def _contains(quote: str, value: str, unit: str | None) -> bool:
-    """Compare complete numeric tokens, with compatible units when supplied."""
+def _unit_printed(unit: str, text: str) -> bool:
+    """True when this exact unit (any spelling of it) is printed in the text, e.g. a column header."""
+    for token in re.findall(r"[A-Za-z°%]+\.?", text):
+        bare = token.rstrip(".")
+        if bare.lower() == "in" and not token.endswith("."):
+            continue  # the preposition, not inches
+        factor = units.convert(1, bare, unit)
+        if factor is not None and math.isclose(factor, 1, rel_tol=1e-9):
+            return True
+    return docs.norm(unit) in docs.norm(text)
+
+
+def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None) -> bool:
+    """Compare complete numeric tokens, with compatible units when supplied. A bare number in the
+    quote (a table cell) takes the claimed unit only if that unit is printed on the page."""
     wanted = units.parse(value)
     if len(wanted) != 1:
         return False
@@ -60,7 +73,7 @@ def _contains(quote: str, value: str, unit: str | None) -> bool:
     for q in quantities:
         if q.unit is None and q.reason == "unit is missing":
             # A bare value is usable only when no other printed unit conflicts.
-            if conflicting:
+            if conflicting or not _unit_printed(target_unit, page_text if page_text is not None else quote):
                 continue
             actual = units.to_canonical(q.extra["number"], target_unit)[0]
             if math.isclose(actual, expected, rel_tol=1e-6, abs_tol=0):
@@ -101,7 +114,7 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
         page, corrected = found[0], True
         if page in empty:
             return reject("page has no text layer", page)
-    if value is not None and not _contains(cite.quote, value, unit):
+    if value is not None and not _contains(cite.quote, value, unit, pages[page - 1]):
         return reject("quote does not contain the value", page)
     if section is not None and not section[0] <= page <= section[1]:
         return reject("outside the section for this package", page)

@@ -156,3 +156,41 @@ def test_voltage_and_alternatives_keep_their_slash_meaning():
 def test_hours_minutes_seconds(text, days):
     q = units.parse(text)[0]
     assert q.dim == "time" and abs(q.value - days) < 1e-12
+
+
+@pytest.mark.parametrize("text, value, unit, dim", [
+    ("1207 kPa", 1207, "kPa", "pressure"), ("175 psig", 175 * 6.894757293168, "kPa", "pressure"),
+    ("50,000 pounds per square inch", 50000 * 6.894757293168, "kPa", "pressure"), ("30 MPa", 30000, "kPa", "pressure"),
+    ("14.7 L/s", 14.7, "L/s", "flow"), ("233 gpm", 233 * 3.785411784 / 60, "L/s", "flow"),
+    ("1000 cfm", 1000 * 28.316846592 / 60, "L/s", "flow"),
+    ("1750 RPM", 1750, "rpm", "rotational_speed"), ("1750 r/min", 1750, "rpm", "rotational_speed"),
+    ("7.5 HP", 7.5 * 0.745699872, "kW", "real_power"), ("5.2 BHP", 5.2 * 0.745699872, "kW", "real_power"),
+    ("10 mil", 0.01, "in", "length"), ("5 microns", 5 / 25400, "in", "length"),
+])
+def test_mechanical_units(text, value, unit, dim):
+    # Winnipeg 45-2012 pump schedule and EBMUD 05 05 19 anchoring: units a pump or civil spec prints.
+    q = units.parse(text)[0]
+    assert (q.unit, q.dim) == (unit, dim) and q.value == pytest.approx(value, rel=1e-9)
+
+
+@pytest.mark.parametrize("text", ["4,000 volts per mil", "450 V/mil", "10 kW per ton"])
+def test_compound_units_are_not_read_as_their_first_word(text):
+    # EBMUD p.74: "4,000 volts per mil" is a dielectric strength, not 4000 V.
+    q = units.parse(text)[0]
+    assert q.value is None and q.dim is None and "compound" in q.reason
+
+
+def test_fahrenheit_is_left_for_a_person():
+    # Needs an offset, not a factor; never converted with the wrong rule.
+    assert units.parse("350 degrees Fahrenheit")[0].dim is None
+
+
+def test_reinforcing_bar_is_not_a_pressure():
+    assert units.parse("Use No. 5 bar at 12 inches")[0].dim is None
+
+
+@pytest.mark.parametrize("text, value", [("125 kA per mode", 125), ("250 kA per phase", 250), ("2 A per pole", 0.002)])
+def test_per_followed_by_a_qualifier_keeps_the_unit(text, value):
+    # EBMUD p.102: "125 kA per mode/250 kA per phase" is a current rating; only "per <unit>" is compound.
+    q = units.parse(text)[0]
+    assert q.value == pytest.approx(value) and q.reason is None
