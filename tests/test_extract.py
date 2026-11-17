@@ -159,7 +159,7 @@ def test_operator_cues_override_model(cue: str, expected: str) -> None:
     ("Voltage shall be 380 to 415 V.", "380", None, "V", "380", "415"),
     ("Voltage shall be 380-415 V.", "380-415", None, "V", "380", "415"),
     ("Tolerance shall be ±7.5%.", "7.5", None, "%", "-7.5", "7.5"),
-    ("Capacity shall be 0.5 to 0.75 MVA.", "0.5", "0.75", "MVA", "500", "750"),
+    ("Capacity shall be 0.5 to 0.75 MVA.", "0.5", "0.75", "MVA", "0.5", "0.75"),  # kept in the printed unit
 ])
 def test_ranges_override_model(quote: str, value: str, value_max: str | None,
                               unit: str, low: str, high: str) -> None:
@@ -169,14 +169,19 @@ def test_ranges_override_model(quote: str, value: str, value_max: str | None,
     assert (r.operator, r.value, r.value_max) == ("range", low, high)
 
 
-@pytest.mark.parametrize("quote, value, unit, expected, canonical", [
-    ("Capacity Rating: 0.5 MVA", "0.5", "MVA", "500", "kVA"),
-    ("Primary voltage shall be 4.16 kV.", "4.16 kV", "kV", "4160", "V"),
-    ("Main current rating shall be 1,000 A.", "1,000", "A", "1", "kA"),
+@pytest.mark.parametrize("quote, value, unit, expected, shown", [
+    ("Capacity Rating: 0.5 MVA", "0.5", "MVA", "0.5", "MVA"),
+    ("Primary voltage shall be 4.16 kV.", "4.16 kV", "kV", "4.16", "kV"),
+    ("Main current rating shall be 1,000 A.", "1,000", "A", "1000", "A"),
+    ("Short-Circuit Rating: 65,000 A rms symmetrical, fully rated", "65,000", "A rms symmetrical", "65", "kA"),
+    ("Core and coil warranty shall be 5 years minimum.", "5", "years", "5", "years"),
+    ("Capacity Rating: 500 kVA", "500", None, "500", "kVA"),
 ])
-def test_canonical_conversion(quote: str, value: str, unit: str, expected: str, canonical: str) -> None:
+def test_value_kept_in_printed_unit(quote: str, value: str, unit: str | None, expected: str, shown: str) -> None:
+    """Verified in canonical units, stored as printed (planner review: 200 A showed as 0.2 kA,
+    5 years as 1826 days; "A rms symmetrical" made the short-circuit rating unreadable)."""
     result = run(proposed(quote, value=value, unit=unit))
-    assert (result.requirements[0].value, result.requirements[0].unit) == (expected, canonical)
+    assert (result.requirements[0].kind, result.requirements[0].value, result.requirements[0].unit) == ("numeric", expected, shown)
 
 
 @pytest.mark.parametrize("value", ["1000000", "5.123456789"])
@@ -233,10 +238,10 @@ def test_multi_value_split(value: str) -> None:
     result = run(proposed(quote, parameter="secondary_voltage", value=value, unit="V" if value == "480" else None))
     assert result.coverage.rejected_quotes == 0
     assert [(r.value, r.unit) for r in result.requirements] == [
-        ("480", "V"), ("277", "V"), ("3", "count"), ("4", "count"), ("60", "Hz")
+        ("480", "V"), ("3", "count"), ("4", "count"), ("60", "Hz")  # 480Y/277 is one rating (LABELS.md)
     ]
     assert len({r.quote for r in result.requirements}) == 1
-    assert [r.id for r in result.requirements] == ["R001", "R002", "R003", "R004", "R005"]
+    assert [r.id for r in result.requirements] == ["R001", "R002", "R003", "R004"]
 
 
 def test_model_already_split_values_are_not_duplicated() -> None:
@@ -508,8 +513,8 @@ def test_list_markers_are_not_text_units() -> None:
 
 
 @pytest.mark.parametrize("parameter,value,expected", [
-    ("secondary_bil", "30", [("secondary_bil", "30000")]),
-    ("primary_bil", "45", [("primary_bil", "45000")]),
+    ("secondary_bil", "30", [("secondary_bil", "30")]),
+    ("primary_bil", "45", [("primary_bil", "45")]),
 ])
 def test_same_dimension_values_are_not_split_into_one_parameter(parameter, value, expected) -> None:
     """Planner review (real run on EBMUD p88): 'Primary: 45 kV b) Secondary: 30 kV' must not

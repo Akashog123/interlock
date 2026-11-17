@@ -16,3 +16,5 @@ Output: {"id":"U002","requirements":[{"quote":"Provide copper windings.","parame
 
 Input: {"id":"U003","text":"The supplier shall not substitute aluminum unless approved in writing."}
 Output: {"id":"U003","requirements":[{"quote":"The supplier shall not substitute aluminum unless approved in writing.","parameter":"substitution_approval","kind":"words","operator":"text","value":null,"value_max":null,"unit":null,"standard":null,"package":""}],"category":null}
+
+A requirement concerns the equipment or what the supplier must deliver with it. Bid and submittal procedure (how or when to send documents, meetings, contacts, due dates) is category admin, not a requirement.

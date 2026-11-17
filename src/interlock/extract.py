@@ -123,6 +123,18 @@ def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
     if proposal.unit and all(q.dim is None for q in parsed):
         text = f"{text} {proposal.unit}"
         parsed = units.parse(text)
+    elif not proposal.unit and len(parsed) == 1 and parsed[0].dim is None and "number" in parsed[0].extra:
+        # No unit from the model: use the quote's own printing of that exact number, if unique.
+        number = parsed[0].extra["number"]
+
+        def printed_number(q: units.Quantity) -> float | None:
+            m = re.match(r"[+-]?\d[\d.,]*|\.\d+", q.text)
+            return units.parse(m[0])[0].extra.get("number") if m else None
+
+        printed = [q for q in units.parse(proposal.quote)
+                   if q.dim and q.value is not None and printed_number(q) == number]
+        if len(printed) == 1:
+            return printed
     if len(parsed) == 1:
         single = units.parse_value(text)
         if single is not None:
@@ -220,10 +232,8 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
             elif q.dim != parsed[0].dim:
                 parameter = f"{q.dim}_rating"
         rows.append((parameter, q))
-        if "line_neutral_v" in q.extra:
-            rows.append((f"{parameter}_line_neutral", units.Quantity(
-                value=q.extra["line_neutral_v"], unit=q.unit, dim=q.dim,
-            )))
+        # "480Y/277 V" is one rating (eval/LABELS.md): the line-to-neutral 277 V follows from the
+        # wye line-line value, so it is not emitted as a requirement of its own.
     return rows
 
 
@@ -252,9 +262,9 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     parsed = _quantities(proposal) if numeric else []
     known = numeric and all(_comparable(q) for q in parsed)
     if known:
-        if proposal.unit and units.canonical_unit(proposal.unit) is None:
+        if proposal.unit and not _leading_unit(proposal.unit):
             known = False
-        elif proposal.unit and any(units.convert(1, q.unit, proposal.unit) is None for q in parsed):
+        elif proposal.unit and any(units.convert(1, q.unit, _leading_unit(proposal.unit)) is None for q in parsed):
             return reject("proposed units have different dimensions")
     if known:
         for q in parsed:
@@ -300,11 +310,30 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         if any(not _checked_value(cite, pages, v, q.unit)
                for v in (low, high) if v is not None):
             return reject("quote does not contain the interpreted quantity")
+        # Verified in canonical units above; stored in the spec's own unit when the model named one
+        # ("5 years", "200 A"), so people read the value as printed. Comparisons convert later.
+        shown = _leading_unit(proposal.unit)
+        if not shown or units.convert(1, q.unit, shown) is None:
+            shown = units.canonical_unit(q.unit)
+
+        def as_shown(v: float | None, q: units.Quantity = q, shown: str = shown) -> str | None:
+            return None if v is None else _number(round(units.convert(v, q.unit, shown), 9))
+
         output.append(Requirement(**{**base, "parameter": parameter, "kind": "numeric",
-                                    "operator": operator, "value": _number(low),
-                                    "value_max": _number(high) if high is not None else None,
-                                    "unit": units.canonical_unit(q.unit)}))
+                                    "operator": operator, "value": as_shown(low),
+                                    "value_max": as_shown(high), "unit": shown}))
     return output
+
+
+def _leading_unit(unit: str | None) -> str | None:
+    """The comparable unit in a proposed unit string, or None. Models often add qualifiers
+    ("A rms symmetrical", "kV class"); the leading unit decides if it has a known dimension."""
+    if not unit:
+        return None
+    if units.canonical_unit(unit):
+        return unit
+    q = units.parse_value(f"1 {unit}")
+    return q.unit if q and q.dim and q.unit and units.canonical_unit(q.unit) else None
 
 
 def _attach_qualifying_standards(items: list[Requirement]) -> list[Requirement]:

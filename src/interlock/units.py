@@ -32,6 +32,10 @@ _UNITS = {
     "kw": (1, "kW", "real_power"), "mw": (1000, "kW", "real_power"),
     "degc": (1, "degC", "temperature"),
     "count": (1, "count", "count"),
+    # Time in days. Gregorian mean year 365.2425 d, month = year/12; exact enough for warranty
+    # and lead-time comparisons, and "5 years" vs "60 months" compare equal.
+    "day": (1, "day", "time"), "week": (7, "day", "time"),
+    "month": (365.2425 / 12, "day", "time"), "year": (365.2425, "day", "time"),
     "db": (1, "dB", "sound"),
     # 1 in = 25.4 mm exactly (international yard and pound agreement, 1959).
     "inch": (1, "in", "length"), "mm": (1 / 25.4, "in", "length"), "ft": (12, "in", "length"),
@@ -46,6 +50,8 @@ _ALIASES = {
     "ø": "count", "φ": "count", "wire": "count", "wires": "count",
     "hertz": "hz", "vac": "v", "kvac": "kv", "dba": "db",
     "inches": "inch", "feet": "ft", "foot": "ft",
+    "days": "day", "weeks": "week", "wk": "week", "wks": "week",
+    "months": "month", "years": "year", "yr": "year", "yrs": "year",
 }
 _NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
 _UNIT = "(?:" + "|".join(
