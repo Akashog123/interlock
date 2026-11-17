@@ -1,27 +1,59 @@
 [
-  {"id": "ebmud_rfq_2406", "sha256": "75bc5a6bad61483c0a0a8665ce404ec6d95a14e4966b592e1817481a8d2e89df",
-   "url": "https://www.ebmud.com/application/files/6017/1467/6324/RFQ_2406_-_Medium_Voltage_Electrical_Equipment_for_Water_Infrastructure_FINAL_v.2_Redacted.pdf",
-   "publisher": "East Bay Municipal Utility District", "what": "RFQ 2406, medium-voltage electrical equipment (v.2, redacted). Transformer spec 26 12 19 on pp. 85-93, switchboard spec 26 24 13 on pp. 94-103",
-   "used_for": "requirement extraction; 'before' version for the change check"},
-  {"id": "ebmud_rfq_2406a", "sha256": "a84a587af03798e909fb47d75b978e1882c9bd5a5906a805996401b397529e1d",
-   "url": "https://www.ebmud.com/application/files/1617/1823/3502/RFQ_2406A_-__Electrical_Equipment_for_Water_Infrastructure_FINAL.pdf",
-   "publisher": "East Bay Municipal Utility District", "what": "RFQ 2406A, the reissue of RFQ 2406",
-   "used_for": "'after' version for the change check"},
-  {"id": "xenerpower_1500kva_datasheet", "sha256": "0b763d7d0105a16da674f86a23fbe245a729b6582ecc981c1b39f08d5f184817",
-   "url": "https://www.xenerpower.com/wp-content/uploads/2026/10/xenerpower-pad-mounted-transformer-3-phase-1500kva-datasheet-2026.pdf",
-   "publisher": "Xenerpower", "what": "Data sheet, 1,500 kVA three-phase pad-mounted transformer",
-   "used_for": "stand-in supplier submittal against the EBMUD 500 kVA spec (deviations expected)"},
-  {"id": "rockford_bid_part8", "sha256": "40fc5303f90e4782307db83fcbbe2da632797d725ed134cd558dd8c1940f598f",
-   "url": "https://core-docs.s3.us-east-1.amazonaws.com/documents/asset/uploaded_file/4629/rps/4073208/22-23_Bid_Part_Eight.pdf",
-   "publisher": "Rockford Public Schools", "what": "2022-23 bid set, part eight (electrical drawings and schedules). 1,500 kVA 4160:480/277 V utility transformer (p. 26); engineer's fault current 28.71 kA at a 65 kA switchboard (pp. 24, 27)",
-   "used_for": "calibration of the fault-duty screen against a real engineer's study"},
-  {"id": "eaton_padmount_ca202003en", "sha256": "917d488efb7f78a9057ac74bf405bbdc68e3752b1ef7117b6debb08e06c466cd",
-   "url": "https://www.eaton.com/content/dam/eaton/products/medium-voltage-power-distribution-control-systems/cooper-power-series-transformers/three-phase-pad-mounted-compartmental-type-transformer-ca202003en.pdf",
-   "publisher": "Eaton", "what": "Catalog CA202003EN, three-phase pad-mounted compartmental transformers, 45 to 10,000 kVA. Impedance table by rating and voltage class with the note 'The standard tolerance is ±7.5%'",
-   "used_for": "real manufacturer document: a multi-rating catalog the submittal check must hand to a person rather than pick a row; source for the 7.5% impedance tolerance",
-   "note": "the publisher's server refuses scripted downloads; fetch it in a browser if fetch_data.py fails"},
-  {"id": "atlantic_city_study", "sha256": "ad0e858a69dc73a9cd1bf6037f3493d941f78c04f7070e40da716b83501205fb",
-   "url": "https://www.nj.gov/bpu/pdf/energy/Atlantic%20City%20Feasibility%20Study%20%2B%20Attachments.pdf",
-   "publisher": "New Jersey Board of Public Utilities", "what": "Atlantic City microgrid feasibility study with attachments, 104 pages, 27 without a text layer",
-   "used_for": "real scanned pages: every tool must hand them to a person. Its transformer and switchboard ratings are NOT in the text layer and are unverified"}
+  {
+    "id": "ebmud_rfq_2406",
+    "sha256": "75bc5a6bad61483c0a0a8665ce404ec6d95a14e4966b592e1817481a8d2e89df",
+    "url": "https://www.ebmud.com/application/files/6017/1467/6324/RFQ_2406_-_Medium_Voltage_Electrical_Equipment_for_Water_Infrastructure_FINAL_v.2_Redacted.pdf",
+    "publisher": "East Bay Municipal Utility District",
+    "what": "RFQ 2406, medium-voltage electrical equipment (v.2, redacted). Transformer spec 26 12 19 on pp. 85-93, switchboard spec 26 24 13 on pp. 94-103",
+    "used_for": "requirement extraction; 'before' version for the change check"
+  },
+  {
+    "id": "ebmud_rfq_2406a",
+    "sha256": "a84a587af03798e909fb47d75b978e1882c9bd5a5906a805996401b397529e1d",
+    "url": "https://www.ebmud.com/application/files/1617/1823/3502/RFQ_2406A_-__Electrical_Equipment_for_Water_Infrastructure_FINAL.pdf",
+    "publisher": "East Bay Municipal Utility District",
+    "what": "RFQ 2406A, the reissue of RFQ 2406",
+    "used_for": "'after' version for the change check"
+  },
+  {
+    "id": "xenerpower_1500kva_datasheet",
+    "sha256": "0b763d7d0105a16da674f86a23fbe245a729b6582ecc981c1b39f08d5f184817",
+    "url": "https://www.xenerpower.com/wp-content/uploads/2026/10/xenerpower-pad-mounted-transformer-3-phase-1500kva-datasheet-2026.pdf",
+    "publisher": "Xenerpower",
+    "what": "Data sheet, 1,500 kVA three-phase pad-mounted transformer",
+    "used_for": "stand-in supplier submittal against the EBMUD 500 kVA spec (deviations expected)"
+  },
+  {
+    "id": "rockford_bid_part8",
+    "sha256": "40fc5303f90e4782307db83fcbbe2da632797d725ed134cd558dd8c1940f598f",
+    "url": "https://core-docs.s3.us-east-1.amazonaws.com/documents/asset/uploaded_file/4629/rps/4073208/22-23_Bid_Part_Eight.pdf",
+    "publisher": "Rockford Public Schools",
+    "what": "2022-23 bid set, part eight (electrical drawings and schedules). 1,500 kVA 4160:480/277 V utility transformer (p. 26); engineer's fault current 28.71 kA at a 65 kA switchboard (pp. 24, 27)",
+    "used_for": "calibration of the fault-duty screen against a real engineer's study"
+  },
+  {
+    "id": "eaton_padmount_ca202003en",
+    "sha256": "917d488efb7f78a9057ac74bf405bbdc68e3752b1ef7117b6debb08e06c466cd",
+    "url": "https://www.eaton.com/content/dam/eaton/products/medium-voltage-power-distribution-control-systems/cooper-power-series-transformers/three-phase-pad-mounted-compartmental-type-transformer-ca202003en.pdf",
+    "publisher": "Eaton",
+    "what": "Catalog CA202003EN, three-phase pad-mounted compartmental transformers, 45 to 10,000 kVA. Impedance table by rating and voltage class with the note 'The standard tolerance is \u00b17.5%'",
+    "used_for": "real manufacturer document: a multi-rating catalog the submittal check must hand to a person rather than pick a row; source for the 7.5% impedance tolerance",
+    "note": "the publisher's server refuses scripted downloads; fetch it in a browser if fetch_data.py fails"
+  },
+  {
+    "id": "atlantic_city_study",
+    "sha256": "ad0e858a69dc73a9cd1bf6037f3493d941f78c04f7070e40da716b83501205fb",
+    "url": "https://www.nj.gov/bpu/pdf/energy/Atlantic%20City%20Feasibility%20Study%20%2B%20Attachments.pdf",
+    "publisher": "New Jersey Board of Public Utilities",
+    "what": "Atlantic City microgrid feasibility study with attachments, 104 pages, 27 without a text layer",
+    "used_for": "real scanned pages: every tool must hand them to a person. Its transformer and switchboard ratings are NOT in the text layer and are unverified"
+  },
+  {
+    "id": "winnipeg_45-2012_232123",
+    "sha256": "038624bef54daf9ffae4bce5c758516d8894051ff339d07577f446a5f137d583",
+    "url": "https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2012/45-2012/45-2012_Specification_232123.pdf",
+    "publisher": "City of Winnipeg",
+    "what": "Bid Opportunity 45-2012, Section 23 21 23 Hydronic Pumps (6 pages, metric with imperial in brackets, pump schedule table)",
+    "used_for": "breadth test: requirement extraction outside electrical equipment"
+  }
 ]

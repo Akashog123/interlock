@@ -14,6 +14,7 @@ Every document Interlock is tested on, where it came from, and how it is used. N
 | rockford_bid_part8 | Rockford Public Schools | 2022-23 bid set, electrical drawings: 1,500 kVA 4160:480/277 V transformer, engineer's fault current 28.71 kA at a 65 kA switchboard | Calibrating the fault-duty screen against a real engineer's figure |
 | eaton_padmount_ca202003en | Eaton | Pad-mounted transformer catalog, 45 to 10,000 kVA, impedance table with "The standard tolerance is ±7.5%" | A real multi-rating catalog that must go to a person instead of a guessed row; source for the 7.5% tolerance. The server refuses scripted downloads, so fetch it in a browser if needed |
 | atlantic_city_study | New Jersey Board of Public Utilities | Microgrid feasibility study, 104 pages, 27 of them scans with no text layer | Real scanned pages, which every tool must hand to a person |
+| winnipeg_45-2012_232123 | City of Winnipeg | Bid Opportunity 45-2012, Section 23 21 23 Hydronic Pumps: metric values with imperial in brackets and a pump schedule whose units sit in the column headers | Breadth test outside electrical equipment |
 
 URLs and hashes: `data/sources.json`. Reuse terms of each source: not yet checked (to do before the repository goes public).
 

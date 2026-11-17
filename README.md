@@ -114,7 +114,17 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units and returned 295 requirements (59 numeric); every one of the 295 quotes was found again on its page by an independent check. It handed 14 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units and returned 295 requirements (60 numeric, counted with the current code on the same model answers); every one of the 295 quotes was found again on its page by an independent check. It handed 13 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+
+
+**Beyond electrical equipment.** The document agents (requirements, compliance, changes, bids, dates) know nothing about transformers; the interface rules do, on purpose. To see how far the rest carries, we ran the extractor live on two non-electrical specs:
+
+| Document | Text units | Requirements (numeric) | Quotes re-found | Handed to a person | Cost, time |
+|---|---|---|---|---|---|
+| EBMUD RFQ 2406 pp. 48-84: seismic qualification, seismic design, epoxy-bonded rebar, anchoring to concrete | 707 of 707 | 380 (21) | 380 of 380 | 35 | $0.238, 192 s |
+| City of Winnipeg 45-2012, Section 23 21 23 Hydronic Pumps (metric, imperial in brackets, a pump schedule table) | 226 of 226 | 191 (33) | 191 of 191 | 41 | $0.098, 141 s |
+
+The first pass found two ways a value could come out confidently wrong, both now fixed with tests: millimetres and feet in a model's unit field were read as inches (a regression from our own change that day), and "4,000 volts per mil" was read as 4,000 V. A bare number in a table cell is now checked in the unit printed in its column header, and is rejected if that unit is not on the page. Most of what still goes to a person is a quantity in words, a unit we deliberately do not convert (degrees Fahrenheit, which needs an offset), or a schedule cell printed identically on two rows, where only a person can say which row it is. Interface screens exist only for electrical packages.
 
 The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 27); our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. That is the intended direction: an upper bound.
 
