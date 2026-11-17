@@ -22,3 +22,5 @@ tasks/
 # Keep the planner's offline recording in the image.
 !examples/demo/recorded_cache/
 !examples/demo/recorded_cache/**
+ui/node_modules/
+ui/dist/

@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_docker_installs_frozen_and_runs_as_non_root() -> None:
     text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert text.startswith("FROM python:3.12-slim\n")
+    stages = re.findall(r"^FROM\s+(\S+)", text, re.MULTILINE)
+    assert stages[-1] == "python:3.12-slim"  # the runtime image; earlier stages only build the UI
     assert re.search(r"COPY --from=ghcr.io/astral-sh/uv:\d+\.\d+\.\d+ /uv ", text)
     assert "RUN uv sync --frozen --no-dev" in text
     users = re.findall(r"^USER\s+(\S+)", text, re.MULTILINE)
@@ -29,7 +30,8 @@ def test_docker_installs_frozen_and_runs_as_non_root() -> None:
 
 def test_docker_copies_only_allowed_inputs() -> None:
     allowed = {"src/", "examples/", "eval/", "scripts/", "pyproject.toml", "uv.lock",
-               "README.md", "DATA.md", "mock_amber.py"}
+               "README.md", "DATA.md", "mock_amber.py",
+               "ui/", "ui/package.json", "ui/package-lock.json"}  # UI build stage only
     sources = set()
     for line in (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines():
         if line.startswith("COPY ") and "--from=" not in line:
@@ -61,6 +63,14 @@ def test_compose_binds_locally_and_demo_is_offline() -> None:
     assert 'INTERLOCK_OFFLINE: "1"' in demo
     assert "INTERLOCK_CACHE: /app/examples/demo/recorded_cache" in demo
     assert "ports:" not in demo
+    ui = service.split("\n  ui:\n")[1]
+    assert 'command: ["ui", "--host", "0.0.0.0", "--port", "8770"]' in ui and '"127.0.0.1:8770:8770"' in ui
+
+
+def test_image_carries_the_built_ui() -> None:
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM node:" in text and "npm ci" in text and "npm run build" in text
+    assert "COPY --from=ui --chown=interlock:interlock /ui/dist ./ui/dist" in text
 
 
 def test_ci_checks_and_replays_without_secrets() -> None:

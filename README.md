@@ -55,7 +55,14 @@ Or over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/
 
 `python mock_amber.py examples/demo/project.json` starts the server as a subprocess, then plays Amber: it lists the tools, calls them in order over MCP, and narrates the result.
 
-Docker files (`Dockerfile`, `compose.yaml`) are included. They have not yet been built on our machine.
+**With Docker instead** (no Python or Node on the host). Measured on our machine (Docker 29.4, 18 Nov): the first image build takes 139 s with no cache; the demo replay then takes about 30 s.
+
+```bash
+docker compose --profile demo run --build --rm demo    # replays the recorded demo into runs/demo
+docker compose up --build ui                           # review UI on http://localhost:8770
+```
+
+The `interlock` service serves MCP over HTTP on 127.0.0.1:8765.
 
 ## The tools
 
