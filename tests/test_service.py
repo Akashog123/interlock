@@ -1,0 +1,329 @@
+"""Service trust boundaries, orchestration and the BUILD_PLAN server edge matrix."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from interlock import docs, service
+from interlock.schema import (
+    PARAMS,
+    Bid,
+    Cite,
+    DateItem,
+    Link,
+    PackageRecord,
+    PackageValue,
+)
+
+PADDING = " OURS synthetic equipment document; ratings are for software testing only."
+
+
+@pytest.fixture
+def tmp_path():
+    """Use the repo's scratch convention; restricted Windows ACLs reject pytest temp dirs."""
+    path = Path(__file__).resolve().parents[1] / ".cache" / "service-tests" / uuid4().hex
+    path.mkdir(parents=True)
+    return path
+
+
+def page_file(folder: Path, name: str, text: str) -> str:
+    """Write only synthetic page arrays, with an explicit ours_ filename."""
+    path = folder / f"ours_{name}.json"
+    path.write_text(json.dumps([text + PADDING]), encoding="utf-8")
+    return str(path)
+
+
+def package(folder: Path, name: str, kind: str, **values: float) -> PackageRecord:
+    """Build independently quoted canonical values for boundary tests."""
+    quotes = {key: f"{key}: {value:g} {PARAMS[kind][key]}" for key, value in values.items()}
+    doc = page_file(folder, name, "; ".join(quotes.values()))
+    return PackageRecord(package=name, type=kind, doc=doc, values={
+        key: PackageValue(value=value, unit=PARAMS[kind][key],
+                          cite=Cite(doc=doc, page=1, quote=quotes[key], verified=True))
+        for key, value in values.items()})
+
+
+def demo(folder: Path) -> tuple[list[PackageRecord], list[Link]]:
+    """SPEC section 5 demo values, with real synthetic page quotes."""
+    source = package(folder, "source", "transformer", kva=3000, secondary_v=480,
+                     impedance_pct=5.75, phases=3, hz=60)
+    board = package(folder, "board", "switchboard", sccr_ka=65, voltage_v=480,
+                    phases=3, hz=60, main_breaker_a=600)
+    return [source, board], [Link(from_package="source", to_package="board", source="caller")]
+
+
+def fake_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub only the parallel T13 boundary, keeping its exact planned signatures."""
+    def to_xlsx(path: Path, *, extract=None, submittals=(), interfaces=None, changes=None, level=None) -> Path:
+        from openpyxl import Workbook
+        assert changes is None or isinstance(changes, service.ChangeResult)
+        workbook = Workbook()
+        workbook.active.append(["OURS export boundary test", len(submittals)])
+        workbook.save(path)
+        return Path(path)
+    monkeypatch.setitem(sys.modules, "interlock.export", SimpleNamespace(
+        study_update_request=lambda results, project="": "Have an engineer update the fault study.", to_xlsx=to_xlsx))
+
+
+class FakeLLM:
+    """Exercise the actual extractor/submittal code with deterministic model proposals."""
+
+    concurrency = 1
+
+    def json(self, system, user, schema, **kwargs):
+        payload = json.loads(user)
+        if schema.__name__ == "ExtractionResponse":
+            return {"units": [{"id": unit["id"], "requirements": [{
+                "quote": "Capacity Rating: 500 kVA", "parameter": "kva", "kind": "numeric",
+                "operator": "=", "value": "500", "unit": "kVA", "package": "transformer",
+            }] if "Capacity Rating: 500 kVA" in unit["text"] else [],
+                "category": None if "Capacity Rating: 500 kVA" in unit["text"] else "informational"}
+                for unit in payload["units"]]}, None
+        if schema.__name__ == "Locations":
+            return {"items": [{"id": req["id"], "found": True, "page": 1,
+                               "quote": "Capacity Rating: 500 kVA", "value": "500", "unit": "kVA"}
+                              for req in payload["requirements"]]}, None
+        if schema.__name__ == "Ratings":
+            return {"values": [{"name": "kva", "page": 1, "quote": "Capacity Rating: 500 kVA",
+                                "value": "500", "unit": "kVA"}]}, None
+        return {"items": []}, None
+
+    def run_info(self, tool):
+        return service.RunInfo(tool=tool, model="ours_fake", cache_hits=1)
+
+
+@pytest.fixture(autouse=True)
+def offline(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(docs, "DATA", tmp_path / "data")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    fake_export(monkeypatch)
+
+
+@pytest.mark.parametrize("bad", ["missing", "../x.pdf", "C:/ours_elsewhere/x.pdf"])
+@pytest.mark.parametrize("tool", ["extract", "check_submittal", "build_package", "check_changes",
+                                   "check_interfaces", "level_bids", "date_consequence"])
+def test_bad_documents_are_structured(tmp_path, bad, tool):
+    source = PackageRecord(package="source", type="transformer", doc=bad)
+    cite = Cite(doc=bad, page=1, quote="Capacity Rating: 500 kVA")
+    calls = {
+        "extract": lambda: service.extract(bad),
+        "check_submittal": lambda: service.check_submittal([], bad, "source", "transformer"),
+        "build_package": lambda: service.build_package(bad, "source", "transformer"),
+        "check_changes": lambda: service.check_changes(bad, bad),
+        "check_interfaces": lambda: service.check_interfaces([source], []),
+        "level_bids": lambda: service.level_bids([], [Bid(bidder="ours", doc=bad)], {}),
+        "date_consequence": lambda: service.date_consequence([DateItem(item="source", required_on_site=date(2027, 3, 15),
+            lead_time_weeks_min=1, lead_time_weeks_max=2, cite=cite)]),
+    }
+    result = calls[tool]()
+    error = result[1][0] if tool == "build_package" else result.error
+    assert error == ("document not found" if bad == "missing" else "document outside allowed folders")
+    if tool != "build_package":
+        assert result.run.log_id and result.run.seconds >= 0
+    assert len(Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.parametrize("first,last", [(0, 1), (2, 1), (1, 2), (-1, 1), (1.5, 1)])
+def test_bad_page_range(tmp_path, first, last):
+    doc = page_file(tmp_path, "range", "The supplier shall provide the required equipment.")
+    assert "page range" in service.extract(doc, first, last).error
+
+
+def test_manifest_folder_allowlist_and_parent_escape(tmp_path, monkeypatch):
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    doc = page_file(inside, "inside", "Capacity Rating: 500 kVA")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+    token = service._folder.set(inside)
+    try:
+        assert service.resolve_doc(Path(doc).name) == doc
+        assert service.resolve_doc("bare_id") == "bare_id"
+        with pytest.raises(service.InputError, match="outside allowed"):
+            service.resolve_doc("../outside.pdf")
+    finally:
+        service._folder.reset(token)
+
+
+def test_data_root_and_extra_roots(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    doc = page_file(data, "data", "Capacity Rating: 500 kVA")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", os_pathsep(tmp_path / "extra", tmp_path / "second"))
+    assert service.resolve_doc(doc) == doc
+    assert service.resolve_doc(data / "sub" / ".." / Path(doc).name) == doc
+    assert service.resolve_doc(tmp_path / "second" / "ours_more.pdf").endswith("ours_more.pdf")
+
+
+def os_pathsep(*paths):
+    import os
+    return os.pathsep.join(map(str, paths))
+
+
+@pytest.mark.parametrize("kind,reason", [("addendum", "addendum written as instructions"),
+                                         ("unrelated", "not versions of the same document"),
+                                         ("empty", "no text layer")])
+def test_changes_stops(tmp_path, monkeypatch, kind, reason):
+    old = page_file(tmp_path, "old", "The transformer shall have copper windings and a grounded enclosure.")
+    text = {"addendum": "Addendum: change 5.75% to 5.5%.", "unrelated": "A garden picnic with lemon cake.", "empty": ""}[kind]
+    new = page_file(tmp_path, "new", text)
+    if kind == "unrelated":
+        Path(new).write_text(json.dumps(["A garden picnic has lemon cake, sandwiches, games and music for all invited guests."]), encoding="utf-8")
+        Path(old).write_text(json.dumps(["The transformer shall have copper windings and a grounded enclosure."]), encoding="utf-8")
+    if kind == "empty":
+        Path(new).write_text('[""]', encoding="utf-8")
+    def no_diff(*args):
+        pytest.fail("stopped inputs must not reach the diff")
+    monkeypatch.setattr(service.changes, "diff_versions", no_diff)
+    result = service.check_changes(old, new)
+    assert result.error is None and reason in result.needs_human[0]
+    assert result.addendum_like == (kind == "addendum")
+
+
+def test_impedance_only_reruns_fault_duty(tmp_path):
+    before, links = demo(tmp_path)
+    previous = service.check_interfaces(before, links).results
+    after = [p.model_copy(deep=True) for p in before]
+    after[0] = package(tmp_path, "replacement", "transformer", kva=3000, secondary_v=480,
+                       impedance_pct=5.5, phases=3, hz=60)
+    after[0].package = "source"
+    result = service.check_changes(before[0].doc, after[0].doc,
+        [{"id": "impedance", "page": 1, "quote": docs.load(before[0].doc)[0]}], before, after, links, previous)
+    assert result.error is None and result.same_document
+    assert [r.rule for r in result.rerun] == ["fault_duty"]
+    assert sorted(result.untouched) == ["secondary_protection:source->board", "voltage_match:source->board"]
+    assert result.counts["value"] == 1 and result.counts["stale"] == 1
+    assert result.changes[0].affected_interfaces == ["fault_duty:source->board"]
+
+
+def test_changed_package_without_previous_runs_all_rules(tmp_path):
+    before, links = demo(tmp_path)
+    after = [p.model_copy(deep=True) for p in before]
+    after[0] = package(tmp_path, "replacement", "transformer", kva=3000, secondary_v=480,
+                       impedance_pct=5.5, phases=3, hz=60)
+    after[0].package = "source"
+    result = service.check_changes(before[0].doc, after[0].doc, old_packages=before, new_packages=after, links=links)
+    assert {r.rule for r in result.rerun} == {"fault_duty", "voltage_match", "secondary_protection"}
+
+
+def test_audit_hashes_no_credentials_and_one_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTERLOCK_API_KEY", "ours_secret_do_not_log")
+    output = service.date_consequence([])
+    text = Path("logs/calls.jsonl").read_text(encoding="utf-8")
+    line = json.loads(text)
+    assert "ours_secret_do_not_log" not in text and "INTERLOCK_API_KEY" not in text
+    assert line["output_sha256"] == hashlib.sha256(service._json(output).encode("utf-8")).hexdigest()
+    assert line["input_sha256"] == hashlib.sha256(service._json({"items": [], "today": None}).encode("utf-8")).hexdigest()
+    assert line["run_id"] == output.run.log_id and line["seconds"] == output.run.seconds
+    assert len(text.splitlines()) == 1 and line["time"] and line["cost_usd"] == 0
+
+
+def test_arbitrary_exception_is_contained_and_redacted(tmp_path, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("ours_secret_do_not_log")
+    monkeypatch.setenv("INTERLOCK_API_KEY", "ours_secret_do_not_log")
+    monkeypatch.setattr(service.dates, "date_consequence", broken)
+    result = service.date_consequence([])
+    assert result.error == "tool error (RuntimeError)"
+    assert "ours_secret_do_not_log" not in Path("logs/calls.jsonl").read_text(encoding="utf-8")
+
+
+def test_invalid_date_range():
+    item = DateItem(item="ours", required_on_site=date(2027, 3, 15), lead_time_weeks_min=2, lead_time_weeks_max=1)
+    assert service.date_consequence([item]).error == "invalid lead-time range or order-by date"
+
+
+def test_forged_package_flag_and_price_are_rejected(tmp_path):
+    packages, links = demo(tmp_path)
+    packages[0].values["kva"].cite.quote = "Not printed on the page"
+    assert service.check_interfaces(packages, links).error == "quote not found on page 1"
+    doc = page_file(tmp_path, "bid", "Our total is 100 USD.")
+    bid = Bid(bidder="ours", doc=doc, price=PackageValue(value=200, unit="USD",
+        cite=Cite(doc=doc, page=1, quote="Our total is 100 USD.", verified=True)))
+    assert service.level_bids([], [bid], {}).error == "quote does not contain the value"
+    bid.price.value = 100
+    bid.price.unit = "EUR"
+    assert service.level_bids([], [bid], {}).error == "price currency does not match the quote"
+
+
+def test_build_spec_side_and_fully_rated_board(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "LLM", FakeLLM)
+    doc = page_file(tmp_path, "spec", "Capacity Rating: 500 kVA")
+    record, _notes = service.build_package(doc, "source", "transformer", supplier_doc=False)
+    assert not record.supplier_doc and record.values["kva"].value == 500
+    assert record.values["kva"].cite.verified
+    board_doc = page_file(tmp_path, "fully", "The switchboard shall be fully-rated.")
+    board = PackageRecord(package="board", type="switchboard", doc=board_doc,
+        values={"series_rated": PackageValue(value=0, unit="bool",
+            cite=Cite(doc=board_doc, page=1, quote="fully-rated", verified=True))})
+    assert service._packages([board])[0].values["series_rated"].value == 0
+
+
+def tiny_project(tmp_path: Path) -> Path:
+    """A whole synthetic manifest, including substitutions, bids and dates."""
+    text = "SECTION 26 12 19 - TRANSFORMER\nCapacity Rating: 500 kVA\nEND OF SECTION"
+    spec = page_file(tmp_path, "spec", text)
+    supplier = page_file(tmp_path, "supplier", "Capacity Rating: 500 kVA. Total price: 182000 USD.")
+    replacement = page_file(tmp_path, "replacement", "Capacity Rating: 500 kVA. Total price: 183000 USD.")
+    config = {"project": "ours", "spec": {"doc": Path(spec).name},
+              "packages": [{"name": "source", "type": "transformer", "spec_section": "transformer",
+                            "submittal": Path(supplier).name}], "links": [],
+              "changes": [{"old": Path(supplier).name, "new": Path(replacement).name, "package": "source"}],
+              "bids": {"package": "source", "bids": [{"bidder": "ours", "doc": Path(supplier).name,
+                       "price": 182000, "currency": "USD", "price_page": 1, "price_quote": "Total price: 182000 USD."}]},
+              "dates": [{"item": "source", "required_on_site": "2027-03-15", "lead_time_weeks_min": 1,
+                         "lead_time_weeks_max": 2, "review_days": 3}]}
+    path = tmp_path / "ours_project.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "LLM", FakeLLM)
+    monkeypatch.setattr(service.extraction, "LLM", FakeLLM)
+    monkeypatch.setattr(service.submittal, "LLM", FakeLLM)
+    calls = []
+    check_changes = service.check_changes
+    def track_changes(*args, **kwargs):
+        calls.append(args)
+        return check_changes(*args, **kwargs)
+    monkeypatch.setattr(service, "check_changes", track_changes)
+    manifest = tiny_project(tmp_path)
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+    result = service.run_project(manifest, tmp_path / "out")
+    assert result["error"] is None
+    expected = {"extract.json", "package_0.json", "submittal_0.json", "interfaces.json", "replacement_0.json",
+                "changes_0.json", "bid_0.json", "level.json", "dates.json", "interlock_report.xlsx", "summary.json"}
+    assert {Path(p).name for p in result["paths"]} == expected
+    assert all(Path(p).is_file() for p in result["paths"])
+    assert json.loads((tmp_path / "out" / "summary.json").read_text(encoding="utf-8")) == result
+    assert result["cost_usd"] == 0 and result["seconds"] >= 0
+    requirements = json.loads((tmp_path / "out" / "extract.json").read_text(encoding="utf-8"))["requirements"]
+    assert len(requirements) == 1 and requirements[0]["verified"]
+    assert service._folder.get() is None
+    assert calls[0][3][0].package == calls[0][4][0].package == "source"
+    assert calls[0][3][0].doc != calls[0][4][0].doc
+    logs = [json.loads(s) for s in Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(logs) == 10 and logs[-1]["tool"] == "run_project"
+    assert logs[-1]["seconds"] == result["seconds"]
+    assert logs[-1]["output_sha256"] == hashlib.sha256(service._json(result).encode("utf-8")).hexdigest()
+
+
+def test_project_bad_document_saves_structured_summary(tmp_path):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["spec"]["doc"] = "../x.pdf"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    result = service.run_project(manifest, tmp_path / "out")
+    assert result["error"] == "document outside allowed folders"
+    assert (tmp_path / "out" / "extract.json").is_file()
+    assert (tmp_path / "out" / "summary.json").is_file()

@@ -1,0 +1,489 @@
+"""Shared, audited tool wiring for MCP, CLI and future HTTP callers.
+
+Project manifests use this format (document paths are relative to the manifest):
+{"project": "name", "spec": {"doc": "path or id", "first_page": 1, "last_page": 9},
+ "packages": [{"name": "t1", "type": "transformer", "spec_section": "transformer", "submittal": "path"},
+              {"name": "msb1", "type": "switchboard", "spec_section": "switchboard", "submittal": "path"}],
+ "links": [{"from": "t1", "to": "msb1"}],
+ "series_forbidden": true, "changes": [{"old": "path", "new": "path", "package": "t1"}],
+ "bids": {"package": "t1", "bids": [{"bidder": "A", "doc": "path", "price": 182000,
+          "currency": "USD", "price_page": 1, "price_quote": "..."}]},
+ "dates": [{"item": "t1", "required_on_site": "2027-03-15", "lead_time_weeks_min": 30,
+            "lead_time_weeks_max": 40, "review_days": 14}]}
+
+build_package preserves the requested (record, notes) service API. Its MCP
+adapter uses build_package_result to expose the existing SubmittalResult envelope.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import time
+from collections import Counter
+from collections.abc import Callable
+from contextvars import ContextVar
+from datetime import UTC, date, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from pydantic import BaseModel
+
+from interlock import (
+    changes,
+    dates,
+    docs,
+    evidence,
+    interfaces,
+    leveling,
+    submittal,
+    units,
+)
+from interlock import extract as extraction
+from interlock.llm import LLM
+from interlock.schema import (
+    PARAMS,
+    Bid,
+    ChangeResult,
+    Cite,
+    Coverage,
+    DateItem,
+    DateRun,
+    ExtractResult,
+    Finding,
+    InterfaceResult,
+    InterfaceRun,
+    LevelResult,
+    Link,
+    PackageRecord,
+    PackageValue,
+    Requirement,
+    RunInfo,
+    SubmittalResult,
+)
+
+_folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
+
+
+class InputError(ValueError):
+    """An intentionally plain input error that can be returned to callers."""
+
+
+def _json(value: object) -> str:
+    """Serialize models and ordinary tool inputs consistently for hashes and files."""
+    def default(item: object) -> object:
+        if isinstance(item, BaseModel):
+            return item.model_dump(mode="json", by_alias=True)
+        if isinstance(item, (Path, date)):
+            return str(item)
+        raise TypeError("unsupported JSON input")
+    return json.dumps(value, default=default, sort_keys=True, ensure_ascii=False)
+
+
+def _plain(text: str) -> str:
+    """Remove configured credentials and verdict words from operational messages."""
+    for name, value in os.environ.items():
+        if value and name.endswith(("KEY", "TOKEN", "SECRET")):
+            text = text.replace(value, "[redacted]")
+    return re.sub(r"\b(unsafe|fails|violation|non-compliant)\b", "requires review", text, flags=re.IGNORECASE)
+
+
+def _call[T: BaseModel](tool: str, inputs: dict, output: T, action: Callable[[], T]) -> T:
+    """Contain tool exceptions and write one metadata-only audit line per call."""
+    started = time.perf_counter()
+    run_id = uuid4().hex
+    try:
+        output = action()
+    except Exception as exc:  # noqa: BLE001 - the public contract contains every tool exception
+        output.error = str(exc) if isinstance(exc, InputError) else f"tool error ({type(exc).__name__})"
+        if hasattr(output, "needs_human"):
+            output.needs_human.append(output.error)
+    output.error = _plain(output.error) if output.error else None
+    output.run.tool, output.run.log_id = tool, run_id
+    output.run.seconds = time.perf_counter() - started
+    try:
+        _audit(tool, inputs, output, run_id, output.run.cost_usd, output.run.seconds, output.error)
+    except Exception:  # noqa: BLE001 - audit storage must not crash a tool caller
+        output.error = "call audit could not be written"
+    return output
+
+
+def _audit(tool: str, inputs: dict, output: object, run_id: str,
+           cost: float, seconds: float, error: str | None) -> None:
+    """Hash the actual public output, including dict-valued project summaries."""
+    line = {"time": datetime.now(UTC).isoformat(), "run_id": run_id, "tool": tool,
+            "input_sha256": hashlib.sha256(_json(inputs).encode("utf-8")).hexdigest(),
+            "output_sha256": hashlib.sha256(_json(output).encode("utf-8")).hexdigest(),
+            "cost_usd": cost, "seconds": seconds, "error": error}
+    path = Path("logs/calls.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(_json(line) + "\n")
+
+
+def resolve_doc(doc: str | Path) -> str:
+    """Allow bare ids or resolved paths inside the configured and manifest roots."""
+    if not isinstance(doc, (str, Path)) or not str(doc).strip():
+        raise InputError("document is missing")
+    path = Path(doc)
+    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
+    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
+    if _folder.get() is not None:
+        roots.append(_folder.get())
+    if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
+        return str(path)
+    # Resolve before checking containment, including symlinks and parent segments.
+    resolved = (path if path.is_absolute() else (_folder.get() or Path.cwd()) / path).resolve()
+    if not any(resolved.is_relative_to(root) for root in roots):
+        raise InputError("document outside allowed folders")
+    if path.suffix.lower() not in (".pdf", ".json"):
+        raise InputError("document must be a PDF, page JSON, or bare id")
+    return str(resolved)
+
+
+def _load(doc: str | Path) -> tuple[str, list[str]]:
+    """Resolve documents once and reject malformed page caches before tool code."""
+    resolved = resolve_doc(doc)
+    try:
+        pages = docs.load(resolved)
+    except FileNotFoundError:
+        raise InputError("document not found") from None
+    if not isinstance(pages, list) or not pages or not all(isinstance(p, str) for p in pages):
+        raise InputError("document must contain a nonempty list of page strings")
+    return resolved, pages
+
+
+def _cite(cite: Cite, value: str | None = None, unit: str | None = None) -> Cite:
+    """Recheck evidence at the service boundary; never trust a supplied flag."""
+    doc, pages = _load(cite.doc)
+    check = evidence.check_cite(cite, pages, value, unit)
+    if not check.ok:
+        raise InputError(check.reason)
+    return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
+
+
+def _price_cite(cite: Cite, value: float, currency: str) -> Cite:
+    """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
+    checked = _cite(cite)
+    matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
+    if not matches:
+        raise InputError("quote does not contain the value")
+    if not any(q.unit is None or q.unit.upper() == currency.upper() for q in matches):
+        raise InputError("price currency does not match the quote")
+    return checked
+
+
+def _requirements(items: list[Requirement]) -> list[Requirement]:
+    """Check source quotes before passing requirements to another tool."""
+    result = []
+    for raw in items:
+        item = Requirement.model_validate(raw)
+        cite = Cite(doc=item.doc, page=item.page, quote=item.quote)
+        checked = _cite(cite, item.value if item.kind == "numeric" else None, item.unit)
+        if item.value_max is not None:
+            _cite(cite, item.value_max, item.unit)
+        result.append(item.model_copy(update={"doc": checked.doc, "page": checked.page, "verified": True}))
+    return result
+
+
+def _packages(items: list[PackageRecord]) -> list[PackageRecord]:
+    """Recheck package evidence while leaving missing ratings for rule needs lists."""
+    result = []
+    for raw in items:
+        item = PackageRecord.model_validate(raw).model_copy(deep=True)
+        item.doc, pages = _load(item.doc)
+        for name, value in item.values.items():
+            if value is not None:
+                if resolve_doc(value.cite.doc) != item.doc:
+                    raise InputError("package value cites a different document")
+                if name == "series_rated":
+                    checked = submittal._rating_value(name, submittal.Candidate(
+                        page=value.cite.page, quote=value.cite.quote), "bool", item.doc, pages)
+                    if checked.value != value.value:
+                        raise InputError("rating basis does not match the quote")
+                    item.values[name] = checked
+                    continue
+                unit = value.unit if units.canonical_unit(value.unit) else None
+                value.cite = _cite(value.cite, str(value.value), unit)
+        result.append(item)
+    return result
+
+
+def _links(items: list[Link]) -> list[Link]:
+    """Document links need evidence; caller links explicitly declare their source."""
+    result = [Link.model_validate(item).model_copy(deep=True) for item in items]
+    for item in result:
+        if item.source == "document":
+            if item.cite is None:
+                raise InputError("document link needs a quote")
+            item.cite = _cite(item.cite)
+    return result
+
+
+def extract(doc: str, first_page: int | None = None, last_page: int | None = None) -> ExtractResult:
+    """Extract a bounded spec range with structured errors and call accounting."""
+    empty = ExtractResult(doc=str(doc), first_page=1, last_page=1,
+                          coverage=Coverage(units=0, accounted=0), run=RunInfo(tool="extract_requirements"))
+    def action() -> ExtractResult:
+        resolved, pages = _load(doc)
+        first, last = first_page if first_page is not None else 1, last_page if last_page is not None else len(pages)
+        if type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(pages):
+            raise InputError("page range is outside the document or reversed")
+        return extraction.extract_requirements(resolved, first, last)
+    return _call("extract_requirements", {"doc": doc, "first_page": first_page, "last_page": last_page}, empty, action)
+
+
+def check_submittal(requirements: list[Requirement], doc: str, package: str, package_type: str) -> SubmittalResult:
+    """Check supplier evidence against verified requirements."""
+    inputs = {"requirements": requirements, "doc": doc, "package": package, "package_type": package_type}
+    def action() -> SubmittalResult:
+        resolved, _ = _load(doc)
+        return submittal.check_submittal(_requirements(requirements), resolved, package, package_type)
+    return _call("check_submittal", inputs, SubmittalResult(doc=str(doc), run=RunInfo(tool="check_submittal")), action)
+
+
+def build_package_result(doc: str, package: str, package_type: str, supplier_doc: bool = True) -> SubmittalResult:
+    """Expose the tuple builder in an existing schema envelope for MCP and reports."""
+    inputs = {"doc": doc, "package": package, "package_type": package_type, "supplier_doc": supplier_doc}
+    def action() -> SubmittalResult:
+        resolved, _ = _load(doc)
+        if not package.strip() or package_type not in PARAMS:
+            raise InputError("package name or type is missing or unknown")
+        model = LLM()
+        record, notes = submittal.build_package(resolved, package, package_type, llm=model, supplier_doc=supplier_doc)
+        return SubmittalResult(doc=resolved, package=record, needs_human=notes, run=model.run_info("build_package"))
+    return _call("build_package", inputs, SubmittalResult(doc=str(doc), run=RunInfo(tool="build_package")), action)
+
+
+def build_package(doc: str, package: str, package_type: str, supplier_doc: bool = True) -> tuple[PackageRecord, list[str]]:
+    """Return the requested tuple; fatal errors are notes because the contract is frozen."""
+    result = build_package_result(doc, package, package_type, supplier_doc)
+    record = result.package or PackageRecord(package=package, type=package_type if package_type in PARAMS else "other",
+                                              doc=str(doc), supplier_doc=supplier_doc)
+    return record, [*result.needs_human, *([result.error] if result.error and result.error not in result.needs_human else [])]
+
+
+def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: PackageRecord | None = None,
+                     series_forbidden: bool = False, iec: bool = False, project: str = "") -> InterfaceRun:
+    """Screen cited connected packages and draft a study request when investigation is needed."""
+    inputs = {"packages": packages, "links": links, "utility": utility, "series_forbidden": series_forbidden, "iec": iec, "project": project}
+    def action() -> InterfaceRun:
+        results = interfaces.check_interfaces(_packages(packages), _links(links),
+                                             _packages([utility])[0] if utility else None, series_forbidden, iec)
+        output = InterfaceRun(results=results, run=RunInfo(tool="check_interfaces"))
+        if any(item.state == "INVESTIGATE" for item in results):
+            from interlock.export import study_update_request
+            output.study_update_request = study_update_request(results, project)
+        return output
+    return _call("check_interfaces", inputs, InterfaceRun(run=RunInfo(tool="check_interfaces")), action)
+
+
+def _key(result: InterfaceResult) -> str:
+    """Use the shared change-rule key format."""
+    return f"{result.rule}:{result.from_package}->{result.to_package}"
+
+
+def _change_report(results: list[ChangeResult]) -> ChangeResult | None:
+    """Combine multiple revisions into the single changes envelope expected by Excel."""
+    if not results:
+        return None
+    return ChangeResult(
+        same_document=all(r.same_document for r in results), addendum_like=any(r.addendum_like for r in results),
+        changes=[c for r in results for c in r.changes], repointed=[p for r in results for p in r.repointed],
+        rerun=[i for r in results for i in r.rerun], untouched=[k for r in results for k in r.untouched],
+        counts=dict(sum((Counter(r.counts) for r in results), Counter())),
+        needs_human=[n for r in results for n in r.needs_human],
+        run=RunInfo(tool="check_changes", seconds=sum(r.run.seconds for r in results),
+                    cost_usd=sum(r.run.cost_usd for r in results)))
+
+
+def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None,
+                  old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
+                  links: list[Link] | None = None, previous: list[InterfaceResult] | None = None) -> ChangeResult:
+    """Stop at instruction addenda; otherwise repoint findings and rerun touched rules."""
+    inputs = {"old_doc": old_doc, "new_doc": new_doc, "findings": findings, "old_packages": old_packages,
+                  "new_packages": new_packages, "links": links, "previous": previous}
+    empty = ChangeResult(same_document=False, run=RunInfo(tool="check_changes"))
+    def action() -> ChangeResult:
+        _, old = _load(old_doc)
+        _, new = _load(new_doc)
+        output = empty.model_copy(deep=True)
+        if changes.addendum_like(new):
+            output.addendum_like = True
+            output.needs_human.append("addendum written as instructions: apply it by hand (Round 1 limit)")
+            return output
+        if docs.empty_pages(old) or docs.empty_pages(new):
+            output.needs_human.append("page has no text layer; confirm document changes by hand")
+            return output
+        output.same_document = changes.same_document(old, new)
+        if not output.same_document:
+            output.needs_human.append("not versions of the same document")
+            return output
+        items = findings or []
+        output.changes = changes.link_findings(changes.diff_versions(old, new), items)
+        output.repointed = changes.repoint(items, old, new)
+        if (old_packages is None) != (new_packages is None):
+            raise InputError("both old and new package snapshots are required")
+        if old_packages and new_packages:
+            before = {p.package: p for p in _packages(old_packages)}
+            after = _packages(new_packages)
+            changed = {p.package: changes.changed_values(before[p.package], p) if p.package in before else set(p.values)
+                       for p in after}
+            changed.update({name: set(p.values) for name, p in before.items() if name not in {p.package for p in after}})
+            keys = [(r.rule, r.from_package, r.to_package) for r in previous or []]
+            rerun, output.untouched = changes.affected_rules(changed, interfaces.RULE_INPUTS, keys)
+            candidates = interfaces.check_interfaces(after, _links(links or []))
+            known = {name for _, frm, to in keys for name in (frm, to)}
+            output.rerun = [r for r in candidates if _key(r) in rerun or
+                            any(changed.get(name) and name not in known for name in (r.from_package, r.to_package))]
+            for change in output.changes:
+                if change.class_ != "layout":
+                    change.affected_interfaces = [_key(r) for r in output.rerun]
+        output.counts = dict(Counter(c.class_ for c in output.changes) + Counter(r.status for r in output.repointed))
+        return output
+    return _call("check_changes", inputs, empty, action)
+
+
+def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]]) -> LevelResult:
+    """Level verified bid prices and findings, preserving a human award handoff."""
+    inputs = {"requirements": requirements, "bids": bids, "findings_by_bidder": findings_by_bidder}
+    def action() -> LevelResult:
+        checked = [Bid.model_validate(bid).model_copy(deep=True) for bid in bids]
+        for bid in checked:
+            bid.doc, _ = _load(bid.doc)
+            if bid.price:
+                if resolve_doc(bid.price.cite.doc) != bid.doc:
+                    raise InputError("price cites a different bid document")
+                bid.price.cite = _price_cite(bid.price.cite, bid.price.value, bid.price.unit)
+            bid.qualifications = [_cite(cite) for cite in bid.qualifications]
+        found = {}
+        for bidder, items in findings_by_bidder.items():
+            found[bidder] = []
+            for raw in items:
+                item = Finding.model_validate(raw).model_copy(deep=True)
+                item.doc, _ = _load(item.doc)
+                if item.evidence:
+                    item.evidence = item.evidence.model_copy(update=_cite(
+                        item.evidence, item.evidence.value, item.evidence.unit).model_dump())
+                found[bidder].append(item)
+        rows, award = leveling.level_bids(_requirements(requirements), checked, found)
+        return LevelResult(rows=rows, award=award, run=RunInfo(tool="level_bids"))
+    return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
+
+
+def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
+    """Calculate calendar ranges, returning invalid ranges as structured errors."""
+    def action() -> DateRun:
+        checked = [DateItem.model_validate(item).model_copy(deep=True) for item in items]
+        for item in checked:
+            if item.cite:
+                item.cite = _cite(item.cite)
+        try:
+            results = dates.date_consequence(checked, today or date.today())
+        except ValueError:
+            raise InputError("invalid lead-time range or order-by date") from None
+        return DateRun(results=results, run=RunInfo(tool="date_consequence"))
+    return _call("date_consequence", {"items": items, "today": today}, DateRun(run=RunInfo(tool="date_consequence")), action)
+
+
+def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
+    """Save each project step, a workbook and an audited summary without raising."""
+    started = time.perf_counter()
+    summary = {"paths": [], "counts": {}, "cost_usd": 0.0, "seconds": 0.0, "error": None}
+    token = None
+    outputs: list[BaseModel] = []
+    try:
+        manifest = Path(manifest_path).resolve()
+        config = json.loads(manifest.read_text(encoding="utf-8"))
+        token = _folder.set(manifest.parent)
+        dest = Path(out_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+
+        def save(name: str, result: BaseModel) -> BaseModel:
+            path = dest / f"{name}.json"
+            path.write_text(_json(result), encoding="utf-8")
+            summary["paths"].append(str(path))
+            outputs.append(result)
+            if result.error:
+                raise InputError(result.error)
+            return result
+
+        spec = config["spec"]
+        extracted = save("extract", extract(spec["doc"], spec.get("first_page"), spec.get("last_page")))
+        definitions = {p["name"]: p for p in config.get("packages", [])}
+        if len(definitions) != len(config.get("packages", [])):
+            raise InputError("duplicate package names")
+        requirements = {name: [r for r in extracted.requirements if docs.norm(p["spec_section"]) and
+                              docs.norm(p["spec_section"]) in docs.norm(r.package)] for name, p in definitions.items()}
+        packages, checked = [], []
+        for index, (name, entry) in enumerate(definitions.items()):
+            baseline = save(f"package_{index}", build_package_result(spec["doc"], name, entry["type"], False))
+            record = baseline.package
+            if entry.get("submittal"):
+                result = save(f"submittal_{index}", check_submittal(requirements[name], entry["submittal"], name, entry["type"]))
+                checked.append(result)
+                record = result.package
+            if record is None:
+                raise InputError("package record is missing")
+            packages.append(record)
+        links = [Link(from_package=p["from"], to_package=p["to"], source="caller") for p in config.get("links", [])]
+        interface_run = save("interfaces", check_interfaces(packages, links, series_forbidden=config.get("series_forbidden", False),
+                                                           iec=config.get("iec", False), project=config.get("project", "")))
+        revisions = []
+        previous = interface_run.results
+        for index, entry in enumerate(config.get("changes", [])):
+            after = None
+            if entry.get("package"):
+                name = entry["package"]
+                built = save(f"replacement_{index}", build_package_result(entry["new"], name, definitions[name]["type"]))
+                after = [built.package if p.package == name else p for p in packages]
+            findings = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
+                        for result in checked if resolve_doc(result.doc) == resolve_doc(entry["old"])
+                        for f in result.findings if f.evidence]
+            revision = save(f"changes_{index}", check_changes(entry["old"], entry["new"], findings,
+                            packages if after else None, after, links, previous))
+            revisions.append(revision)
+            if after and revision.same_document and not revision.addendum_like:
+                packages = after
+                previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
+        level = None
+        if config.get("bids"):
+            bidding = config["bids"]
+            name = bidding["package"]
+            bids, found = [], {}
+            for index, entry in enumerate(bidding["bids"]):
+                result = save(f"bid_{index}", check_submittal(requirements[name], entry["doc"], name, definitions[name]["type"]))
+                price = None
+                if entry.get("price") is not None:
+                    cite = _price_cite(Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"]),
+                                       entry["price"], entry["currency"])
+                    price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
+                bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
+                found[entry["bidder"]] = result.findings
+            level = save("level", level_bids(requirements[name], bids, found))
+        if config.get("dates"):
+            save("dates", date_consequence([DateItem.model_validate(p) for p in config["dates"]]))
+        from interlock.export import to_xlsx
+        workbook = to_xlsx(dest / "interlock_report.xlsx", extract=extracted, submittals=checked,
+                           interfaces=interface_run, changes=_change_report(revisions), level=level)
+        summary["paths"].append(str(workbook))
+    except Exception as exc:  # noqa: BLE001 - manifest errors use the summary error field
+        summary["error"] = _plain(str(exc)) if isinstance(exc, InputError) else f"project error ({type(exc).__name__})"
+    finally:
+        if token is not None:
+            _folder.reset(token)
+    summary["counts"] = dict(Counter(type(p).__name__ for p in outputs))
+    summary["cost_usd"] = sum(p.run.cost_usd for p in outputs)
+    summary["seconds"] = time.perf_counter() - started
+    try:
+        dest = Path(out_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        path = dest / "summary.json"
+        summary["paths"].append(str(path))
+        _audit("run_project", {"manifest_path": manifest_path, "out_dir": out_dir}, summary,
+               uuid4().hex, summary["cost_usd"], summary["seconds"], summary["error"])
+        path.write_text(_json(summary), encoding="utf-8")
+    except Exception:  # noqa: BLE001 - report storage must not crash a tool caller
+        summary["error"] = "project summary could not be written"
+    return summary
