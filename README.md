@@ -147,7 +147,7 @@ tests/           934 tests covering the edge cases listed in the build plan
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
 
-CI (`.github/workflows/ci.yml`) is set up to run lint, the tests and the offline demo replay with its scorecard on every push, with no secrets. It has not run yet: the repository is not published.
+CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. It has not run yet: the repository is not published.
 
 ## License
 

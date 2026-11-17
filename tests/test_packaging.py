@@ -71,11 +71,10 @@ def test_ci_checks_and_replays_without_secrets() -> None:
     actions = [line.strip().split("uses: ", 1)[1] for line in text.splitlines() if "uses: " in line]
     assert actions and any("astral-sh/setup-uv@" in action for action in actions)
     for action in actions:
-        assert re.search(r"@[a-f0-9]{40}(?:\s|$)", action) or (
-            "@v4 # pin to SHA before publishing" in action
-        )
+        assert re.search(r"@[a-f0-9]{40}(?:\s|$)", action), f"pin {action} to a commit SHA"
     commands = ["uv sync --frozen", "uv run ruff check src tests eval examples mock_amber.py",
-                "uv run pytest -q", "uv run python scripts/replay_demo.py"]
+                "uv run pytest -q", "uv run python scripts/replay_demo.py",
+                "npm ci", "npm run lint", "npm run build", "npm run check"]
     positions = [text.index(command) for command in commands]
     assert positions == sorted(positions)
 
