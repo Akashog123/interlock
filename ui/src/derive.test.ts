@@ -106,7 +106,9 @@ assert.equal(reviewItems(resolvedRun).find(item => item.key === all[0].key)?.rev
 assert.equal(openItems({ ...resolvedRun, reviews: [...resolvedRun.reviews, { ...resolvedRun.reviews[0], decision: 'reopen', time: '2026-11-20' }] }).length, all.length)
 assert.equal(bidMatrix(run).rows.length, steps.level.rows.length)
 assert.equal(bidMatrix(run).rows.filter(row => row.difference).length, 2)
-assert.equal(priceGroups(run).unpriced.length, 3, 'Reference prices have unverified quotes')
+// bids.json now carries prices verified by the service; an unverified one is covered by the cases below.
+assert.equal(priceGroups(run).unpriced.length, 0, 'Reference prices are verified')
+assert.deepEqual(priceGroups(run).groups[0].bids.map(bid => bid.bidder), ['B', 'C', 'A'])
 const mixed = structuredClone(run)
 for (const bid of mixed.steps.bids as import('./types.ts').Bid[]) bid.price!.cite.verified = true
 assert.deepEqual(priceGroups(mixed).groups[0].bids.map(bid => bid.bidder), ['B', 'C', 'A'])
