@@ -441,7 +441,7 @@ def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: dict) 
                     sys.path.append(str(root))
                 from eval.scorecard import score_set
 
-                report = score_set(gold, dest)
+                report = score_set(gold, dest, summary.get("revisions"))
                 if any(issue.startswith("gold labels could not be read") for issue in report["issues"]):
                     step["skipped"] = "labelled set could not be read"
                 else:

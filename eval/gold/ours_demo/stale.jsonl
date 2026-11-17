@@ -1,0 +1,3 @@
+{"old_doc": "ours_spec", "new_doc": "ours_spec_rev1", "contains": "Sound level shall be 64 dB maximum.", "why": "the revision lowers the limit to 62 dB, so every finding against 64 dB is out of date"}
+{"old_doc": "ours_t1_submittal_rev0", "new_doc": "ours_t1_submittal_rev1_substitution", "contains": "Guaranteed minimum impedance 6.25 percent", "why": "the substitution drops the guaranteed minimum; the impedance finding cited this line"}
+{"old_doc": "ours_t1_submittal_rev0", "new_doc": "ours_t1_submittal_rev1_substitution", "contains": "Windings shall be copper.", "why": "the substitution changes the windings to aluminum"}

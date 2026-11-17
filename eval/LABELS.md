@@ -55,6 +55,14 @@ A set marked `"blind": true` in its `set.json` is never used for tuning. It is s
 
 `old_contains` / `new_contains`: a short piece of text unique to the old and new sentence. Leave one empty for a pure addition or removal.
 
+## stale.jsonl: earlier findings a revision invalidates (scores A6, stale-finding recall)
+
+```json
+{"old_doc": "ours_spec", "new_doc": "ours_spec_rev1", "contains": "Sound level shall be 64 dB maximum.", "why": "the limit is now 62 dB"}
+```
+
+`contains`: text from the earlier quote that the revision makes out of date. For a spec revision that is the requirement's quote; for a supplier document it is the finding's evidence quote. Decide from the two documents, not from Interlock's output. A row counts as caught when Interlock marks it `stale` or `removed`. Target: 100%.
+
 ## bids.json: one bid-levelling case (scores A7)
 
 ```json

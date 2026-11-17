@@ -324,3 +324,34 @@ def test_gold_streams_are_small_and_marked_ours() -> None:
     assert "not person-checked" in reverify.read_json(GOLD / "set.json")["notes"]
     for name in ("requirements", "findings", "interfaces", "changes", "adversarial"):
         assert 5 <= len(scorecard.labels(GOLD, name)) <= 10
+
+
+def _demo_copy(tmp_path: Path) -> Path:
+    pred = tmp_path / "demo_run"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "ui/fixtures/demo_run", pred)
+    return pred
+
+
+def test_stale_findings_caught_on_the_demo(tmp_path: Path) -> None:
+    gold = Path(__file__).resolve().parents[1] / "eval/gold/ours_demo"
+    a6 = scorecard.score_set(gold, _demo_copy(tmp_path))["metrics"]["A6"]
+    assert (a6["stale_finding_recall"], a6["stale_precision"], a6["status"]) == (1.0, 1.0, "PASS")
+
+
+def test_unflagged_stale_finding_lowers_recall_and_is_named(tmp_path: Path) -> None:
+    # The copper winding finding is left "unchanged" although the substitution says aluminum.
+    pred = _demo_copy(tmp_path)
+    path = pred / "changes_1.json"
+    change = json.loads(path.read_text(encoding="utf-8"))
+    for row in change["repointed"]:
+        if row["status"] == "stale":
+            row["status"] = "unchanged"
+    path.write_text(json.dumps(change), encoding="utf-8")
+    gold = Path(__file__).resolve().parents[1] / "eval/gold/ours_demo"
+    a6 = scorecard.score_set(gold, pred)["metrics"]["A6"]
+    assert a6["stale_finding_recall"] == pytest.approx(2 / 3) and a6["status"] == "FAIL"
+    assert a6["stale_missed"] == ["Windings shall be copper."]
+
+
+def test_set_without_stale_labels_says_so(tmp_path: Path) -> None:
+    assert scorecard.stale_findings([], tmp_path, {})["reason"] == "no stale-finding labels in this set"

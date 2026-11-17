@@ -40,7 +40,7 @@ METRICS = {
     "A3": ("Verdict accuracy", ">= 90%"),
     "A4": ("Dangerous errors", "0"),
     "A5": ("Interface state and arithmetic", "100%; result within 0.1"),
-    "A6": ("Change precision / recall", ">= 90% each"),
+    "A6": ("Change precision / recall", ">= 90% each; stale findings 100%"),
     "A7": ("Award state and bidder", "100%"),
     "T1": ("Quotes re-found", "all; 0 failures"),
     "T2": ("Confidence reliability", "within 10 points, or uncalibrated"),
@@ -187,6 +187,48 @@ def reliability(observations: list[tuple[float, bool]]) -> dict:
     return {"count": len(observations), "uncalibrated": len(observations) < 100, "buckets": buckets}
 
 
+def stale_findings(gold: list[dict], pred: Path, outputs: dict, revisions: list[dict] | None = None) -> dict:
+    """A6 part 2: of the earlier findings a revision really invalidates, how many are flagged.
+
+    Labels name the affected text (a requirement quote for a spec, a finding's evidence quote for a
+    supplier document), so they hold across runs whose ids differ. A flag counts when its row is
+    "stale" or "removed": both tell the reader not to rely on the earlier finding."""
+    result = {"recall": None, "precision": None, "missed": [], "reason": ""}
+    if not gold:
+        result["reason"] = "no stale-finding labels in this set"
+        return result
+    if revisions is None:  # a saved run; a run being scored before its summary is written passes them
+        try:
+            revisions = read_json(pred / "summary.json").get("revisions") or []
+        except (OSError, ValueError, AttributeError):
+            revisions = []
+    extract = outputs.get("extract.json") or {}
+    spec = _id(extract.get("doc", ""))
+    flagged = []  # (old stem, new stem, text)
+    for index, revision in enumerate(revisions):
+        try:
+            change = read_json(pred / f"changes_{index}.json")
+        except (OSError, ValueError):
+            continue
+        old, new = _id(revision.get("old", "")), _id(revision.get("new", ""))
+        if old == spec:
+            texts = {r["id"]: r["quote"] for r in extract.get("requirements", [])}
+        else:
+            findings = (outputs.get(f"submittal_{old}.json") or {}).get("findings", [])
+            texts = {f["requirement_id"]: (f.get("evidence") or {}).get("quote", "") for f in findings}
+        for row in change.get("repointed", []):
+            if row.get("status") in ("stale", "removed"):
+                flagged.append((old, new, docs.norm(texts.get(row["id"], ""))))
+    hit = [any(o == g["old_doc"] and n == g["new_doc"] and docs.norm(g["contains"]) in t for o, n, t in flagged)
+           for g in gold]
+    useful = [any(o == g["old_doc"] and n == g["new_doc"] and docs.norm(g["contains"]) in t for g in gold)
+              for o, n, t in flagged]
+    result["recall"] = sum(hit) / len(gold)
+    result["precision"] = sum(useful) / len(flagged) if flagged else None
+    result["missed"] = [g["contains"] for g, ok in zip(gold, hit) if not ok]
+    return result
+
+
 def drift(table: dict) -> str:
     """Name the worst band and its direction: under-confidence is the safe way to miss."""
     worst = max((b for b in table["buckets"] if b["count"]),
@@ -221,7 +263,7 @@ def adversarial_case(case: dict, payload: dict, gold: Path) -> bool:
     raise ValueError(f"unknown adversarial expectation: {expect}")
 
 
-def score_set(gold: Path, pred: Path) -> dict:
+def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> dict:
     """Grade one set, retaining counts and reasons behind every displayed metric."""
     metrics = {key: {"id": key, "outcome": outcome, "value": None, "target": target,
                      "status": "not run", "reason": "missing labels or prediction file"}
@@ -340,8 +382,12 @@ def score_set(gold: Path, pred: Path) -> dict:
             change_matches = greedy(gold_changes, changes["changes"], change_score)
             recall = len(change_matches) / len(gold_changes)
             precision = len(change_matches) / len(changes["changes"]) if changes["changes"] else 0.0
-            record("A6", {"precision": precision, "recall": recall}, min(precision, recall) >= 0.9,
-                   stale_finding_recall=None, stale_reason="gold format has no stale-finding labels")
+            stale = stale_findings(labels(gold, "stale"), pred, outputs, revisions)
+            passed = min(precision, recall) >= 0.9 and (stale["recall"] in (None, 1.0))
+            record("A6", {"precision": precision, "recall": recall, **({"stale recall": stale["recall"]}
+                          if stale["recall"] is not None else {})}, passed,
+                   stale_finding_recall=stale["recall"], stale_precision=stale["precision"],
+                   stale_reason=stale["reason"], stale_missed=stale["missed"])
         if (gold / "bids.json").exists() and usable("level.json"):
             bid_gold = read_json(gold / "bids.json")
             award = usable("level.json")["award"]
@@ -408,7 +454,13 @@ def markdown(report: dict) -> str:
             lines.append(f"- {case['id']}: {case.get('reason', 'result differs from gold')}")
     for issue in report["issues"]:
         lines.append(f"- Check with a person: {issue}")
-    lines.append("\nA6 stale-finding recall: not run; gold format has no stale-finding labels.")
+    a6 = report["metrics"]["A6"]
+    if a6.get("stale_finding_recall") is None:
+        lines.append(f"\nA6 stale-finding recall: not run; {a6.get('stale_reason') or 'no change output'}.")
+    else:
+        lines.append(f"\nA6 stale-finding recall: {display(a6['stale_finding_recall'])}; "
+                     f"flags that match a label: {display(a6['stale_precision'])}.")
+        lines += [f"- A6 missed: {text}" for text in a6["stale_missed"]]
     return "\n".join(lines)
 
 

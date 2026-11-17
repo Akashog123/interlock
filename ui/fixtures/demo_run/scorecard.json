@@ -5,129 +5,132 @@
  "metrics": {
   "A1": {
    "id": "A1",
-   "outcome": "Requirement recall",
-   "value": 1.0,
-   "target": ">= 95%",
-   "status": "PASS",
-   "reason": "",
    "matched": 56,
-   "total": 56
+   "outcome": "Requirement recall",
+   "reason": "",
+   "status": "PASS",
+   "target": ">= 95%",
+   "total": 56,
+   "value": 1.0
   },
   "A2": {
    "id": "A2",
-   "outcome": "Requirement precision",
-   "value": 0.9180327868852459,
-   "target": ">= 90%",
-   "status": "PASS",
-   "reason": "",
    "matched": 56,
-   "total": 61
+   "outcome": "Requirement precision",
+   "reason": "",
+   "status": "PASS",
+   "target": ">= 90%",
+   "total": 61,
+   "value": 0.9180327868852459
   },
   "A3": {
+   "count": 196,
    "id": "A3",
    "outcome": "Verdict accuracy",
-   "value": 1.0,
-   "target": ">= 90%",
-   "status": "PASS",
    "reason": "",
-   "count": 196
+   "status": "PASS",
+   "target": ">= 90%",
+   "value": 1.0
   },
   "A4": {
    "id": "A4",
    "outcome": "Dangerous errors",
-   "value": 0,
-   "target": "0",
+   "reason": "",
    "status": "PASS",
-   "reason": ""
+   "target": "0",
+   "value": 0
   },
   "A5": {
    "id": "A5",
    "outcome": "Interface state and arithmetic",
-   "value": 1.0,
-   "target": "100%; result within 0.1",
+   "reason": "",
    "status": "PASS",
-   "reason": ""
+   "target": "100%; result within 0.1",
+   "value": 1.0
   },
   "A6": {
    "id": "A6",
    "outcome": "Change precision / recall",
+   "reason": "",
+   "stale_finding_recall": 1.0,
+   "stale_missed": [],
+   "stale_precision": 1.0,
+   "stale_reason": "",
+   "status": "PASS",
+   "target": ">= 90% each; stale findings 100%",
    "value": {
     "precision": 1.0,
-    "recall": 1.0
-   },
-   "target": ">= 90% each",
-   "status": "PASS",
-   "reason": "",
-   "stale_finding_recall": null,
-   "stale_reason": "gold format has no stale-finding labels"
+    "recall": 1.0,
+    "stale recall": 1.0
+   }
   },
   "A7": {
    "id": "A7",
    "outcome": "Award state and bidder",
-   "value": 1.0,
-   "target": "100%",
-   "status": "PASS",
-   "reason": ""
-  },
-  "T1": {
-   "id": "T1",
-   "outcome": "Quotes re-found",
-   "value": "460 of 460 quotes re-found",
-   "target": "all; 0 failures",
-   "status": "PASS",
    "reason": "",
-   "total": 460,
-   "found": 460
-  },
-  "T2": {
-   "id": "T2",
-   "outcome": "Confidence reliability",
-   "value": "under-confident: 100% correct where it states 80% (140 findings)",
-   "target": "within 10 points, or uncalibrated",
-   "status": "FAIL",
-   "reason": ""
-  },
-  "T3": {
-   "id": "T3",
-   "outcome": "Adversarial expectations",
-   "value": 1.0,
-   "target": "100%",
    "status": "PASS",
-   "reason": ""
+   "target": "100%",
+   "value": 1.0
   },
   "B2": {
    "id": "B2",
    "outcome": "Cost and seconds per tool",
+   "reason": "",
+   "status": "PASS",
+   "target": "measured",
    "value": {
     "check_changes": {
+     "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.05703090000315569,
-     "calls": 1
-    },
-    "extract_requirements": {
-     "cost_usd": 0.0,
-     "seconds": 0.020607499998732237,
-     "calls": 1
+     "seconds": 0.05718609999894397
     },
     "check_interfaces": {
+     "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.010397400001238566,
-     "calls": 1
-    },
-    "level_bids": {
-     "cost_usd": 0.0,
-     "seconds": 0.11870930000077351,
-     "calls": 1
+     "seconds": 0.010726399999839487
     },
     "check_submittal": {
+     "calls": 6,
      "cost_usd": 0.0,
-     "seconds": 0.3405577999983507,
-     "calls": 6
+     "seconds": 0.33719140000175685
+    },
+    "extract_requirements": {
+     "calls": 1,
+     "cost_usd": 0.0,
+     "seconds": 0.019978699998318916
+    },
+    "level_bids": {
+     "calls": 1,
+     "cost_usd": 0.0,
+     "seconds": 0.11698819999946863
     }
-   },
-   "target": "measured",
+   }
+  },
+  "T1": {
+   "found": 460,
+   "id": "T1",
+   "outcome": "Quotes re-found",
+   "reason": "",
    "status": "PASS",
-   "reason": ""
+   "target": "all; 0 failures",
+   "total": 460,
+   "value": "460 of 460 quotes re-found"
+  },
+  "T2": {
+   "id": "T2",
+   "outcome": "Confidence reliability",
+   "reason": "",
+   "status": "FAIL",
+   "target": "within 10 points, or uncalibrated",
+   "value": "under-confident: 100% correct where it states 80% (140 findings)"
+  },
+  "T3": {
+   "id": "T3",
+   "outcome": "Adversarial expectations",
+   "reason": "",
+   "status": "PASS",
+   "target": "100%",
+   "value": 1.0
   }
  },
  "issues": [],

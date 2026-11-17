@@ -107,8 +107,9 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Deviations marked "complies" | **0** | 0 |
 | Interface results vs hand calculation | 100% | 100% |
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
+| Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 457 of 457 | all |
+| Quotes re-found on their page | 460 of 460 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
