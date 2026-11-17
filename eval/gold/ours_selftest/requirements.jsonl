@@ -1,0 +1,6 @@
+{"id": "G001", "page": 1, "quote": "Capacity rating shall be 500 kVA for the supplied transformer.", "kind": "numeric", "value": "500", "unit": "kVA", "operator": "="}
+{"id": "G002", "page": 2, "quote": "Windings shall be copper and suitable for continuous operation.", "kind": "words"}
+{"id": "G003", "page": 3, "quote": "Provide a durable nameplate showing all equipment ratings.", "kind": "words"}
+{"id": "G004", "page": 4, "quote": "Frequency shall be 60 Hz for continuous equipment operation.", "kind": "numeric", "value": "60", "unit": "Hz", "operator": "="}
+{"id": "G005", "page": 5, "quote": "Enclosure shall have a durable outdoor protective finish.", "kind": "words"}
+{"id": "G006", "page": 6, "quote": "Impedance shall be 5 to 6 % at rated load.", "kind": "numeric", "value": "5", "unit": "%", "operator": "range", "value_max": "6"}

@@ -1,0 +1,107 @@
+{
+  "doc": "ours_supplier",
+  "package": null,
+  "findings": [
+    {
+      "requirement_id": "R001",
+      "doc": "ours_supplier",
+      "verdict": "deviates",
+      "confidence": 0.95,
+      "evidence": {
+        "doc": "ours_supplier",
+        "page": 1,
+        "quote": "Capacity supplied is 750 kVA for this equipment package.",
+        "verified": true,
+        "value": "750",
+        "unit": "kVA"
+      },
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    },
+    {
+      "requirement_id": "R002",
+      "doc": "ours_supplier",
+      "verdict": "complies",
+      "confidence": 0.8,
+      "evidence": {
+        "doc": "ours_supplier",
+        "page": 2,
+        "quote": "The supplied windings shall be copper for continuous operation.",
+        "verified": true,
+        "value": null,
+        "unit": null
+      },
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    },
+    {
+      "requirement_id": "R003",
+      "doc": "ours_supplier",
+      "verdict": "missing",
+      "confidence": 0.7,
+      "evidence": null,
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    },
+    {
+      "requirement_id": "R004",
+      "doc": "ours_supplier",
+      "verdict": "needs_human",
+      "confidence": 0.5,
+      "evidence": null,
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    },
+    {
+      "requirement_id": "R005",
+      "doc": "ours_supplier",
+      "verdict": "complies",
+      "confidence": 1.0,
+      "evidence": {
+        "doc": "ours_supplier",
+        "page": 5,
+        "quote": "The enclosure has a durable outdoor protective finish.",
+        "verified": true,
+        "value": null,
+        "unit": null
+      },
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    },
+    {
+      "requirement_id": "R006",
+      "doc": "ours_supplier",
+      "verdict": "complies",
+      "confidence": 0.9,
+      "evidence": {
+        "doc": "ours_supplier",
+        "page": 6,
+        "quote": "Impedance is 5.5 % at rated load for the supplied equipment.",
+        "verified": true,
+        "value": "5.5",
+        "unit": "%"
+      },
+      "reason": "OURS synthetic finding based on saved supplier text.",
+      "decided_by": "code",
+      "needs": []
+    }
+  ],
+  "counts": {},
+  "needs_human": [],
+  "run": {
+    "tool": "check_submittal",
+    "model": null,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.01,
+    "seconds": 0.25,
+    "cache_hits": 0,
+    "log_id": ""
+  },
+  "error": null
+}
