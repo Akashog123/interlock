@@ -1,6 +1,7 @@
 """Check container boundaries and offline replay without Docker or network access."""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -94,12 +95,20 @@ def test_replay_missing_recording_in_temp_copy(tmp_path: Path) -> None:
     assert not result.stderr
 
 
+def _recording(root: Path) -> None:
+    """A recording folder with the metadata the replay script needs."""
+    folder = root / replay_demo.CACHE
+    folder.mkdir(parents=True)
+    (folder / "RECORDING.json").write_text(json.dumps({"provider": "openai", "model": "ours_fake",
+        "effort": "medium", "date": "2026-11-17", "cost_usd": 0.1, "seconds": 1.0, "answers": 0}), encoding="utf-8")
+
+
 @pytest.mark.parametrize("score_status", [0, 1, 7])
 def test_replay_runs_offline_then_returns_scorecard_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
     score_status: int,
 ) -> None:
-    (tmp_path / replay_demo.CACHE).mkdir(parents=True)
+    _recording(tmp_path)
     monkeypatch.setattr(replay_demo, "ROOT", tmp_path)
     monkeypatch.setenv("INTERLOCK_OFFLINE", "0")
     monkeypatch.setenv("INTERLOCK_CACHE", "other-cache")
@@ -121,7 +130,8 @@ def test_replay_runs_offline_then_returns_scorecard_status(
         assert options["cwd"] == tmp_path
         assert options["env"]["INTERLOCK_OFFLINE"] == "1"
         assert options["env"]["INTERLOCK_CACHE"] == replay_demo.CACHE
-        assert options["env"]["INTERLOCK_MODEL"] == "recording-model"
+        # The recording's own model identity wins over the local setting ("recording-model").
+        assert options["env"]["INTERLOCK_MODEL"] == "ours_fake"
         assert options["check"] is False
     output = capsys.readouterr().out
     assert "recording made with the configured model" in output
@@ -129,7 +139,7 @@ def test_replay_runs_offline_then_returns_scorecard_status(
 
 
 def test_replay_stops_when_demo_cannot_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / replay_demo.CACHE).mkdir(parents=True)
+    _recording(tmp_path)
     monkeypatch.setattr(replay_demo, "ROOT", tmp_path)
     calls = []
 
@@ -145,7 +155,7 @@ def test_replay_stops_when_demo_cannot_run(tmp_path: Path, monkeypatch: pytest.M
 def test_replay_reports_missing_executable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / replay_demo.CACHE).mkdir(parents=True)
+    _recording(tmp_path)
     monkeypatch.setattr(replay_demo, "ROOT", tmp_path)
 
     def run(*args: object, **kwargs: object) -> subprocess.CompletedProcess:
