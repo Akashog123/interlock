@@ -24,7 +24,7 @@ export default function InterfaceMap({ rows, records, selected, select }: { rows
       const rules = rows.filter(row => `${row.from_package}->${row.to_package}` === connection)
       const first = rules[0]
       const name = (packageName: string) => `${packageName} ${records.find(record => record.package === packageName)?.type ?? ''}`.trim()
-      return <section className="stack" key={connection}><h3>{name(first.from_package)} → {name(first.to_package)}</h3>{rules.map(row => <button className="edge-button map-list-row" key={interfaceKey(row)} aria-pressed={selected === interfaceKey(row)} onClick={() => select(interfaceKey(row))}><span className="inline spread"><span>{label(row.rule)}</span><Pill value={row.state} /></span><span className="muted small">{number(row.result)} / {number(row.limit)}{row.rule === 'fault_duty' && ' kA'}{row.revision && ` · ${row.revision}`}</span></button>)}</section>
+      return <section className="stack" key={connection}><h3>{name(first.from_package)} → {name(first.to_package)}</h3>{rules.map(row => <button className="edge-button map-list-row" key={interfaceKey(row)} aria-pressed={selected === interfaceKey(row)} onClick={() => select(interfaceKey(row))}><span className="inline spread"><span>{label(row.rule)}</span><Pill value={row.state} /></span><span className="muted small">{row.result == null ? 'See calculation and inputs' : `${number(row.result)} / ${number(row.limit)}${row.rule === 'fault_duty' ? ' kA' : ''}`}{row.revision && ` · ${row.revision}`}</span></button>)}</section>
     })}<p className="muted small">Screening only · a person decides</p></div>
   }
   const names = [...new Set(rows.flatMap(row => [row.from_package, row.to_package]))]
