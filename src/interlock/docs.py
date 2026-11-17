@@ -1,0 +1,131 @@
+"""Documents: PDF to page text, normalising, sentence splitting, running headers.
+
+No AI model is called here. Every tool reads documents through `load`.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+DATA = Path(os.environ.get("INTERLOCK_DATA", "data"))
+EMPTY_PAGE_CHARS = 50  # fewer characters than this = scanned or blank page
+
+
+def dehyphen(s: str) -> str:
+    """Rejoin a word broken at a line end: 'trans-' + newline + 'former' -> 'transformer'."""
+    return re.sub(r"(\w)-[ \t]*\n\s*([a-z])", r"\1\2", s)
+
+
+def norm(s: str) -> str:
+    """Lowercase, unify quotes/dashes, rejoin hyphenated line breaks, collapse whitespace."""
+    s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    s = s.replace(" ", " ").replace("ﬁ", "fi").replace("ﬂ", "fl")
+    s = re.sub(r"[‐-―−]", "-", s)
+    s = dehyphen(s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def doc_id(path: str | Path) -> str:
+    return Path(path).stem
+
+
+def sha256(path: str | Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def load(doc: str | Path) -> list[str]:
+    """Page texts for a doc id or a PDF/JSON path. Caches PDF text in data/text."""
+    p = Path(doc)
+    if p.suffix.lower() == ".json":
+        return json.loads(p.read_text(encoding="utf-8"))
+    if p.suffix.lower() != ".pdf":
+        cached = DATA / "text" / f"{p.name}.pages.json"
+        if cached.exists():
+            return json.loads(cached.read_text(encoding="utf-8"))
+        p = DATA / "raw" / f"{p.name}.pdf"
+    if not p.exists():
+        raise FileNotFoundError(f"no document {doc!r} (looked for {p})")
+    cached = DATA / "text" / f"{p.stem}.pages.json"
+    if cached.exists() and cached.stat().st_mtime >= p.stat().st_mtime:
+        return json.loads(cached.read_text(encoding="utf-8"))
+    import pymupdf
+
+    with pymupdf.open(p) as pdf:
+        pages = [pg.get_text() for pg in pdf]
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_text(json.dumps(pages, ensure_ascii=False), encoding="utf-8")
+    return pages
+
+
+def empty_pages(pages: list[str]) -> list[int]:
+    """1-based numbers of pages with no usable text layer."""
+    return [n for n, t in enumerate(pages, 1) if len(t.strip()) < EMPTY_PAGE_CHARS]
+
+
+def _line_key(line: str) -> str:
+    return re.sub(r"\d+", "#", norm(line))
+
+
+def running_keys(pages: list[str], min_pages: int = 3) -> set[str]:
+    """Headers/footers: short lines that recur (digits masked) on min_pages or more pages.
+    PDF text order does not keep them at the page edge, so position is not used."""
+    count: dict[str, int] = {}
+    for p in pages:
+        for k in {_line_key(l) for l in p.splitlines() if 3 < len(l.strip()) < 100}:
+            count[k] = count.get(k, 0) + 1
+    # ponytail: fixed floor of 3 pages, tuned on one document pair
+    return {k for k, n in count.items() if n >= min_pages}
+
+
+def strip_running(pages: list[str], keys: set[str]) -> list[str]:
+    return ["\n".join(l for l in p.splitlines() if _line_key(l) not in keys) for p in pages]
+
+
+_SPLIT = re.compile(r"(?<=[.;:])\s+(?=[A-Z0-9\[(])|\n\s*(?=(?:[A-Z]\.|\d+\.|[a-z]\.|\(\w\)|[-•▪])\s)")
+
+
+def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
+    """[(page, sentence)] over the whole document, so a sentence that straddles a
+    page break is one sentence. Also splits at list items ("A. ", "1. ", "(a) ", bullets)."""
+    text, starts = "", []
+    for n, p in enumerate(pages, 1):
+        starts.append((len(text), n))
+        text += dehyphen(p.rstrip()) + "\n"
+    out, pos = [], 0
+    for m in _SPLIT.finditer(text):
+        out.append((pos, text[pos:m.start()]))
+        pos = m.end()
+    out.append((pos, text[pos:]))
+
+    def page_of(offset: int) -> int:
+        return max(n for start, n in starts if start <= offset)
+
+    res = []
+    for o, s in out:
+        lead = len(s) - len(s.lstrip())
+        s = re.sub(r"\s+", " ", s).strip()
+        if len(s) >= min_len:
+            res.append((page_of(o + lead), s))
+    return res
+
+
+def on_page(quote: str, page_text: str) -> bool:
+    q = norm(quote)
+    return bool(q) and q in norm(page_text)
+
+
+if __name__ == "__main__":
+    pg = ["Spec 26 12 19 - 1\nThe transformer shall be rated 500 kVA. Imped-\nance shall be 5.75 %.\nA. Provide a nameplate.",
+          "Spec 26 12 19 - 2\nB. Windings shall be copper and the\n", "Spec 26 12 19 - 3\ntemperature rise 80 C. End of section here."]
+    keys = running_keys(pg)
+    body = strip_running(pg, keys)
+    s = sentences(body)
+    assert any("impedance shall be 5.75" in norm(x) for _, x in s), s
+    assert (1, "Provide a nameplate.") in s, s
+    assert any(p == 2 and "temperature rise 80 c" in norm(x) for p, x in s), s  # straddles page break
+    assert on_page("Impedance shall be 5.75 %", pg[0]) and not on_page("rated 750 kVA", pg[0])
+    assert empty_pages(["", "x" * 60]) == [1]
+    print("docs self-check ok")

@@ -1,0 +1,28 @@
+[project]
+name = "interlock"
+version = "0.1.0"
+description = "Specialist procurement agents for Amber: spec compliance, cross-package interface checks, change impact, bid leveling, date consequence. MCP server."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.3.0",
+    "openai>=3.52.0",
+    "openpyxl>=3.1.5",
+    "pydantic>=2.14.3",
+    "pymupdf>=2.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.26,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[project.scripts]
+interlock = "interlock.server:cli"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

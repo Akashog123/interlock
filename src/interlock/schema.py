@@ -1,0 +1,231 @@
+"""The shared data contract. Every tool reads and writes these models, so one
+tool's output feeds the next tool's input without glue code.
+
+Change this file only through the planner. Tools must not add fields locally.
+
+Conventions
+- Pages are 1-based. A doc id is the PDF file stem (data/raw/<doc>.pdf).
+- A Cite is evidence: an exact quote from one page. `verified` is set only by
+  interlock.evidence, never by a model.
+- Quantities in PackageRecord and InterfaceInput are canonical units:
+  kVA, V, A, kA, %, Hz, MVA, count (phases, wires). Conversion happens before
+  a value enters a PackageRecord.
+- Confidence is 0..1 and means "chance this verdict/state is right".
+  Policy (see CONFIDENCE below); anything under NEEDS_HUMAN_BELOW is handed off.
+- There is no FAIL state for interfaces: the tool screens, a person decides.
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Verdict = Literal["complies", "deviates", "missing", "needs_human"]
+State = Literal["PASS", "INVESTIGATE", "INDETERMINATE"]
+Operator = Literal["=", ">=", "<=", "range", "standard", "text"]
+DecidedBy = Literal["code", "model", "none"]
+
+# Confidence policy. Starting points, replaced by the reliability table from
+# hand labels once eval/scorecard.py has enough labels (target 100+).
+CONFIDENCE = {
+    "code_exact": 0.95,      # numeric, quote verified, same unit, compared in code
+    "code_converted": 0.90,  # numeric, quote verified, unit converted in code
+    "model_words_max": 0.80,  # words requirement judged by the model: model score capped here
+    "missing_searched": 0.70,  # value not found anywhere in the document
+}
+NEEDS_HUMAN_BELOW = 0.70
+
+PackageType = Literal[
+    "transformer", "switchboard", "switchgear", "ups", "chiller", "feeder",
+    "generator", "utility", "panelboard", "other",
+]
+
+# Canonical value names a PackageRecord may carry, per package type. Interface
+# rules read only these names. Unit after the colon.
+PARAMS: dict[str, dict[str, str]] = {
+    "transformer": {"kva": "kVA", "primary_v": "V", "secondary_v": "V", "phases": "count",
+                    "hz": "Hz", "impedance_pct": "%", "impedance_min_pct": "%"},
+    "switchboard": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
+                    "main_breaker_a": "A", "series_rated": "bool"},
+    "switchgear": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
+                   "main_breaker_a": "A", "series_rated": "bool"},
+    "panelboard": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
+                   "main_breaker_a": "A", "series_rated": "bool"},
+    "ups": {"bypass_v_min": "V", "bypass_v_max": "V", "bypass_hz_min": "Hz",
+            "bypass_hz_max": "Hz", "phases": "count", "wires": "count"},
+    "chiller": {"voltage_v": "V", "phases": "count", "hz": "Hz", "mca_a": "A", "mocp_a": "A",
+                "voltage_tol_pct": "%"},
+    "feeder": {"ampacity_a": "A", "ocpd_a": "A"},
+    "generator": {"kva": "kVA", "voltage_v": "V", "phases": "count", "hz": "Hz",
+                  "subtransient_x_pct": "%"},
+    "utility": {"fault_mva": "MVA", "voltage_v": "V"},
+    "other": {"voltage_v": "V", "phases": "count", "hz": "Hz", "voltage_tol_pct": "%"},
+}
+
+
+class Cite(BaseModel):
+    doc: str
+    page: int = Field(ge=1)
+    quote: str = Field(max_length=300, description="Exact text copied from the page.")
+    verified: bool = Field(False, description="Set by evidence.check_cite only.")
+
+
+class Requirement(BaseModel):
+    id: str = Field(description="Stable id, e.g. R065. Unique within one spec.")
+    doc: str
+    page: int = Field(ge=1)
+    package: str = Field(description="Equipment the requirement belongs to, from the section heading.")
+    heading: str = Field("", description="Spec section heading the quote sits under.")
+    quote: str = Field(max_length=300)
+    parameter: str = Field(description="Short snake_case name, e.g. impedance_pct, capacity.")
+    kind: Literal["numeric", "words"]
+    operator: Operator
+    value: str | None = None
+    value_max: str | None = Field(None, description="Upper bound when operator is range.")
+    unit: str | None = None
+    standard: str | None = Field(None, description="Named standard, e.g. IEEE C57.12.00.")
+    verified: bool = False
+
+
+class Evidence(Cite):
+    value: str | None = None
+    unit: str | None = None
+
+
+class Finding(BaseModel):
+    requirement_id: str
+    doc: str = Field(description="Supplier document checked.")
+    verdict: Verdict
+    confidence: float = Field(ge=0, le=1)
+    evidence: Evidence | None = None
+    reason: str
+    decided_by: DecidedBy
+    needs: list[str] = Field(default_factory=list, description="What a person must check.")
+
+
+class PackageValue(BaseModel):
+    value: float
+    unit: str
+    cite: Cite
+
+
+class PackageRecord(BaseModel):
+    package: str = Field(description="Package name in this project, e.g. transformer_t1.")
+    type: PackageType
+    doc: str
+    supplier_doc: bool = True
+    values: dict[str, PackageValue | None] = Field(default_factory=dict)
+
+
+class Link(BaseModel):
+    from_package: str
+    to_package: str
+    cite: Cite | None = None
+    source: Literal["document", "caller"]
+
+
+class InterfaceInput(BaseModel):
+    package: str
+    name: str
+    value: float
+    unit: str
+    cite: Cite
+
+
+class InterfaceResult(BaseModel):
+    rule: Literal["fault_duty", "voltage_match", "secondary_protection", "ups_bypass", "chiller_feeder"]
+    from_package: str
+    to_package: str
+    state: State
+    inputs: list[InterfaceInput] = Field(default_factory=list)
+    calc: str = ""
+    result: float | None = None
+    limit: float | None = None
+    margin_pct: float | None = Field(None, description="(limit - result) / limit * 100. Negative = over.")
+    assumptions: list[str] = Field(default_factory=list)
+    action: str = ""
+    needs: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+
+
+class PageText(BaseModel):
+    page: int
+    text: str
+
+
+class Repoint(BaseModel):
+    id: str = Field(description="Finding or requirement id from the old version.")
+    old_page: int
+    new_page: int | None
+    status: Literal["unchanged", "moved", "stale", "removed"]
+
+
+class Change(BaseModel):
+    type: Literal["modified", "added", "removed"]
+    class_: Literal["layout", "value", "wording"] = Field(alias="class")
+    requirement: bool
+    old: PageText | None = None
+    new: PageText | None = None
+    removed_words: str = ""
+    added_words: str = ""
+    affected_findings: list[str] = Field(default_factory=list)
+    affected_interfaces: list[str] = Field(default_factory=list, description="'rule:from->to' keys.")
+
+    model_config = {"populate_by_name": True}
+
+
+class Bid(BaseModel):
+    bidder: str
+    doc: str
+    price: PackageValue | None = None
+    qualifications: list[Cite] = Field(default_factory=list, description="Exclusions, clarifications, alternates.")
+
+
+class LevelCell(BaseModel):
+    bidder: str
+    finding: Finding
+
+
+class LevelRow(BaseModel):
+    requirement_id: str
+    cells: list[LevelCell]
+    shared_gap: bool = Field(description="True when no bid complies.")
+
+
+class Award(BaseModel):
+    state: Literal["recommend", "needs_human"]
+    bidder: str | None = None
+    reasons: list[str] = Field(default_factory=list)
+    open_items: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+
+
+class DateItem(BaseModel):
+    item: str
+    required_on_site: date
+    lead_time_weeks_min: float = Field(ge=0)
+    lead_time_weeks_max: float = Field(ge=0)
+    review_days: int = Field(0, ge=0, description="Resubmittal and review cycle days added by rework.")
+    cite: Cite | None = None
+
+
+class DateResult(BaseModel):
+    item: str
+    order_by_earliest: date = Field(description="Order-by date if lead time is at its max.")
+    order_by_latest: date = Field(description="Order-by date if lead time is at its min.")
+    spare_days_min: int
+    spare_days_max: int
+    state: Literal["on_track", "at_risk", "past_order_by"]
+    calc: str
+
+
+class RunInfo(BaseModel):
+    tool: str
+    model: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    seconds: float = 0.0
+    cache_hits: int = 0
+    log_id: str = ""
