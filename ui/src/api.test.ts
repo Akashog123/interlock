@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { getConfig, getRun, getRuns, getPage, request, saveReview, startDemo, getRunStatus, pollRun } from './api.ts'
+import { stepError } from './derive.ts'
 
 const original = globalThis.fetch
 try {
@@ -77,6 +79,64 @@ try {
   assert.ok((await getRuns()).error)
   globalThis.fetch = async (_url, init) => Response.json(init ? { id: 'some-other-run', state: 'running' } : [])
   assert.ok((await startDemo('ours')).error)
+  const proof = Object.fromEntries(['reverify', 'scorecard'].map(key => [key, JSON.parse(readFileSync(new URL(`../fixtures/demo_run/${key}.json`, import.meta.url), 'utf8'))]))
+  globalThis.fetch = async () => Response.json({ summary: {}, steps: proof, reviews: [] })
+  assert.deepEqual((await getRun('ours')).data?.steps, proof, 'Both proof fixtures are accepted unchanged')
+  const invalidProof: [string, (value: typeof proof[string]) => void][] = [
+    ['reverify', value => { value.total = -1 }],
+    ['reverify', value => { value.found = 1.5 }],
+    ['reverify', value => { value.found = value.total + 1 }],
+    ['reverify', value => { value.total = '460' }],
+    ['reverify', value => { delete value.summary }],
+    ['reverify', value => { value.failures = [null] }],
+    ['reverify', value => { value.failures = [{ file: 'ours.json', location: '$', reason: 1 }] }],
+    ['reverify', value => { value.failures = [{ file: 'ours.json', location: '$', reason: 'Check page', page: '1' }] }],
+    ['scorecard', value => { value.set = null }],
+    ['scorecard', value => { value.synthetic = 'true' }],
+    ['scorecard', value => { value.metrics = [] }],
+    ['scorecard', value => { value.metrics.A1 = null }],
+    ['scorecard', value => { value.metrics.A1.id = 'A2' }],
+    ['scorecard', value => { value.metrics.A1.status = 'UNKNOWN' }],
+    ['scorecard', value => { delete value.metrics.A1.reason }],
+    ['scorecard', value => { value.metrics.A1.value = true }],
+    ['scorecard', value => { value.metrics.A6.value.precision = '1' }],
+    ['scorecard', value => { value.metrics.A6.value.precision = { value: 1 } }],
+    ['scorecard', value => { value.metrics.B2.value.check_changes.seconds = '0' }],
+    ['scorecard', value => { value.reliability.buckets = [null] }],
+    ['scorecard', value => { value.reliability.buckets[0].count = -1 }],
+    ['scorecard', value => { value.reliability.buckets[0].accuracy = 1.1 }],
+    ['scorecard', value => { value.reliability.buckets[0].mean_confidence = '0.8' }],
+    ['scorecard', value => { value.reliability.buckets[0].within_target = 'yes' }],
+  ]
+  for (const [key, breakValue] of invalidProof) {
+    const value = structuredClone(proof[key])
+    breakValue(value)
+    globalThis.fetch = async () => Response.json({ summary: {}, steps: { ...proof, [key]: value }, reviews: [] })
+    const result = await getRun('ours')
+    assert.ok(result.data, 'Unreadable proof does not discard the run')
+    assert.ok(stepError(result.data.steps[key]), `Malformed ${key} stays a local error`)
+    assert.equal(stepError(result.data.steps[key === 'reverify' ? 'scorecard' : 'reverify']), null)
+  }
+  for (const value of [null, [], 'unreadable', { error: 'Proof could not be saved.' }]) {
+    globalThis.fetch = async () => Response.json({ summary: {}, steps: { reverify: value, scorecard: value }, reviews: [] })
+    const result = await getRun('ours')
+    assert.ok(stepError(result.data?.steps.reverify))
+    assert.ok(stepError(result.data?.steps.scorecard))
+  }
+  const partial = structuredClone(proof)
+  partial.reverify = { total: 0, found: 0, failures: [{ file: 'ours.json', location: '$', reason: 'File could not be read' }], summary: '0 of 0 quotes re-found' }
+  partial.scorecard.metrics.A1.value = null
+  partial.scorecard.metrics.A1.status = 'not run'
+  partial.scorecard.reliability.buckets = []
+  delete partial.scorecard.synthetic
+  globalThis.fetch = async () => Response.json({ summary: {}, steps: partial, reviews: [] })
+  assert.deepEqual((await getRun('ours')).data?.steps, partial, 'Empty reliability, null metrics and file errors without pages are valid')
+  delete partial.scorecard.reliability
+  globalThis.fetch = async () => Response.json({ summary: {}, steps: partial, reviews: [] })
+  assert.equal(stepError((await getRun('ours')).data?.steps.scorecard), null, 'Early scorecards may have no reliability results')
+  globalThis.fetch = async () => Response.json({ summary: {}, steps: {}, reviews: [] })
+  assert.deepEqual((await getRun('ours')).data?.steps, {}, 'Older runs keep proof absent instead of inserting zeros')
+  console.log('T21 API checks passed: proof fixtures, malformed blocks, partial checks and older runs.')
   console.log('API checks passed: network, HTTP, JSON, malformed blocks and highlight states.')
 } finally { globalThis.fetch = original }
 

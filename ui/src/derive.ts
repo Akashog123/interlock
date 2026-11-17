@@ -1,4 +1,4 @@
-import type { Bid, Change, ChangeResult, Cite, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, Verdict } from './types.ts'
+import type { Bid, Change, ChangeResult, Cite, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict } from './types.ts'
 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
@@ -20,7 +20,12 @@ export const words = (value: string) => value.replaceAll('_', ' ')
 export const number = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(value)
 export const signed = (value: number | null | undefined) => value == null ? '—' : `${value < 0 ? '−' : '+'}${number(Math.abs(value))}`
 export const interfaceKey = (row: InterfaceResult) => `${row.rule}:${row.from_package}->${row.to_package}`
-export const stepError = (step: Step | undefined) => step && !Array.isArray(step) ? step.error : null
+export const stepError = (step: Step | undefined) => step && 'error' in step ? step.error : null
+const isTool = (key: string) => key !== 'reverify' && key !== 'scorecard'
+/** Proof files describe the run; they are not additional tool calls or diagnostics. */
+export function toolSteps(steps: RunData['steps']): [string, ToolStep][] {
+  return Object.entries(steps).filter(([key]) => isTool(key)) as [string, ToolStep][]
+}
 export const findingKey = (step: string, id: string) => step.startsWith('level:') ? `${step}:${id}` : `finding:${step}:${id}`
 const sameFinding = (a: Finding, b: Finding) => JSON.stringify(a) === JSON.stringify(b)
 export const latestReview = (reviews: Review[], key: string) => reviews.filter(review => review.key === key).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1)
@@ -32,7 +37,7 @@ export function verdictCounts(rows: Finding[]): Record<Verdict, number> {
   return counts
 }
 export function submittals(run: RunData) {
-  return Object.entries(run.steps).filter(([key]) => key.startsWith('submittal_')).map(([step, value]) => ({ step, data: value as SubmittalResult }))
+  return toolSteps(run.steps).filter(([key]) => key.startsWith('submittal_')).map(([step, value]) => ({ step, data: value as SubmittalResult }))
 }
 function documentRows(run: RunData) {
   return submittals(run).map(({ step, data }) => ({ step, data, name: data.package?.package ?? 'Unassigned', type: data.package?.type ?? 'other', doc: data.doc, requirements: data.findings.length, counts: verdictCounts(data.findings) }))
@@ -57,8 +62,8 @@ function revisionSource(run: RunData, step: string) {
 }
 function changeSteps(run: RunData): [string, ChangeResult][] {
   // The aggregate repeats the individual changes; consume it only as a fallback.
-  const entries = Object.entries(run.steps).filter(([key]) => /^changes_\d+$/.test(key)).sort(([a], [b]) => Number(a.slice(8)) - Number(b.slice(8)))
-  return (entries.length ? entries : Object.entries(run.steps).filter(([key]) => key === 'changes')) as [string, ChangeResult][]
+  const entries = toolSteps(run.steps).filter(([key]) => /^changes_\d+$/.test(key)).sort(([a], [b]) => Number(a.slice(8)) - Number(b.slice(8)))
+  return (entries.length ? entries : toolSteps(run.steps).filter(([key]) => key === 'changes')) as [string, ChangeResult][]
 }
 export type MapResult = InterfaceResult & { revision: string; rerun: boolean }
 /** Replace by rule and direction, preserving unaffected results and their order. */
@@ -132,14 +137,14 @@ export const openItems = (run: RunData) => reviewItems(run).filter(item => item.
 /** Keep step diagnostics available without turning them into procurement decisions. */
 export function runNotes(run: RunData) {
   const individual = changeSteps(run).map(([step]) => step)
-  return Object.entries(run.steps).flatMap(([step, data]) => {
+  return toolSteps(run.steps).flatMap(([step, data]) => {
     if (Array.isArray(data) || (step.startsWith('changes') && !individual.includes(step))) return []
     const notes = 'needs_human' in data && !(step.startsWith('changes') && ('addendum_like' in data && (data.addendum_like || !data.same_document))) ? data.needs_human : []
     return notes.length ? [{ step, notes: notes.map(note => note.replace(/^([a-z]+(?:_[a-z0-9]+)+):/, (_, parameter: string) => `${label(parameter)}:`)) }] : []
   })
 }
 export function projectFinding(run: RunData): string {
-  if (!Object.keys(run.steps).length) return 'No review results in this run.'
+  if (!toolSteps(run.steps).length) return 'No review results in this run.'
   const interfaces = latestInterfaces(run)
   const investigate = interfaces.filter(row => row.state === 'INVESTIGATE')
   const deviations = packages(run).reduce((sum, row) => sum + row.counts.deviates, 0)
@@ -245,7 +250,7 @@ export function reasonParts(run: RunData, text: string): { text: string; cite?: 
 export function toolUsage(run: RunData) {
   const tools = new Map<string, { tool: string; calls: number; cost: number | null; seconds: number | null }>()
   const seen = new Set<string>()
-  for (const [key, step] of Object.entries(run.steps)) {
+  for (const [key, step] of toolSteps(run.steps)) {
     if (Array.isArray(step) || !step.run || (key === 'changes' && changeSteps(run).some(([name]) => name !== 'changes'))) continue
     if (step.run.log_id && seen.has(step.run.log_id)) continue
     if (step.run.log_id) seen.add(step.run.log_id)
@@ -260,16 +265,16 @@ export function toolUsage(run: RunData) {
   return [...tools.values()]
 }
 export function summaryIssues(summary: Summary) {
-  return (summary.steps ?? []).map(item => typeof item === 'string' ? { step: item, reason: item } : { step: item.step, reason: item.error || item.reason || (typeof item.skipped === 'string' ? item.skipped : item.skipped ? 'Step was skipped; no reason supplied.' : 'Step needs review.') })
+  return (summary.steps ?? []).filter(item => isTool(typeof item === 'string' ? item : item.step)).map(item => typeof item === 'string' ? { step: item, reason: item } : { step: item.step, reason: item.error || item.reason || (typeof item.skipped === 'string' ? item.skipped : item.skipped ? 'Step was skipped; no reason supplied.' : 'Step needs review.') })
 }
 export function runIssues(run: RunData) {
   const rows = new Map(summaryIssues(run.summary).map(row => [row.step, row]))
-  for (const [key, step] of Object.entries(run.steps)) if (stepError(step) && !rows.has(key)) rows.set(key, { step: key, reason: stepError(step)! })
+  for (const [key, step] of toolSteps(run.steps)) if (stepError(step) && !rows.has(key)) rows.set(key, { step: key, reason: stepError(step)! })
   return [...rows.values()]
 }
 export function errorCount(summary: Summary, steps: RunData['steps'] = {}) {
-  const keys = new Set((summary.steps ?? []).filter(row => typeof row !== 'string' && !!row.error).map(row => typeof row === 'string' ? row : row.step))
-  for (const [key, step] of Object.entries(steps)) if (stepError(step) && key !== 'changes') keys.add(key)
+  const keys = new Set((summary.steps ?? []).filter(row => typeof row !== 'string' && isTool(row.step) && !!row.error).map(row => typeof row === 'string' ? row : row.step))
+  for (const [key, step] of toolSteps(steps)) if (stepError(step) && key !== 'changes') keys.add(key)
   return keys.size
 }
 export const usd = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `USD ${value.toFixed(3)}`
@@ -284,7 +289,7 @@ export function projectName(summary: Summary, spec?: string): string {
 }
 /** Zero cost alone is not evidence of replay: recorded answers must have been used. */
 export function replayed(summary: Summary, steps: RunData['steps'] = {}): boolean {
-  const modelRuns = Object.values(steps).flatMap(step => !Array.isArray(step) && step.run?.model ? [step.run] : [])
+  const modelRuns = toolSteps(steps).flatMap(([, step]) => !Array.isArray(step) && step.run?.model ? [step.run] : [])
   return modelRuns.length ? modelRuns.every(info => info.cost_usd === 0) && modelRuns.some(info => info.cache_hits > 0) : summary.cost_usd === 0 && (summary.cache_hits ?? 0) > 0
 }
 export function runCost(summary: Summary, steps: RunData['steps'] = {}): string {

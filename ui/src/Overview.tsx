@@ -1,14 +1,15 @@
 import { Empty, ErrorBlock, Pill } from './components'
 import InterfaceMap from './InterfaceMap'
-import { bidMatrix, stepError, fileName, interfaceKey, labels, latestInterfaces, number, openItems, packages, runCost, signed, verdicts } from './derive'
+import { bidMatrix, stepError, fileName, interfaceKey, labels, latestInterfaces, number, openItems, packages, runCost, signed, toolSteps, verdicts } from './derive'
 import { href } from './router'
-import type { DateRun, ExtractResult, LevelResult, PackageRecord, RunData } from './types'
+import type { DateRun, ExtractResult, LevelResult, PackageRecord, Reverify, RunData } from './types'
 
 export default function Overview({ run, retry }: { run: RunData; retry: () => void }) {
   const rows = packages(run), interfaces = latestInterfaces(run), items = openItems(run)
-  const records = Object.values(run.steps).flatMap(step => 'package' in step && step.package ? [step.package] : []) as PackageRecord[]
+  const records = toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : []) as PackageRecord[]
   const extract = run.steps.extract as ExtractResult | undefined
   const dates = run.steps.dates as DateRun | undefined
+  const audit = !stepError(run.steps.reverify) ? run.steps.reverify as Reverify | undefined : undefined
   const { bidders, packageNames: bidPackages } = bidMatrix(run)
   const award = (run.steps.level as LevelResult | undefined)?.award
   return <div className="stack">
@@ -36,6 +37,7 @@ export default function Overview({ run, retry }: { run: RunData; retry: () => vo
       <div><p className="strip-label">Requirements extracted</p>{extract?.error ? <ErrorBlock error={extract.error} retry={retry} /> : <p className="strip-value">{extract?.coverage ? `${extract.coverage.accounted} of ${extract.coverage.units} text units accounted for` : <span className="missing">—</span>}</p>}</div>
       <div><p className="strip-label">Run cost</p><p className="strip-value">{runCost(run.summary, run.steps)}</p></div>
       <div><p className="strip-label">Run time</p><p className="strip-value">{number(run.summary.seconds)}{run.summary.seconds != null && ' seconds'}</p></div>
+      <div><p className="strip-label">Quotes re-found</p><p className={`strip-value ${!audit ? 'muted' : audit.found < audit.total ? 'negative' : ''}`}>{audit ? `${audit.found} of ${audit.total}` : 'not checked'}</p>{stepError(run.steps.reverify) && <ErrorBlock error={stepError(run.steps.reverify)!} retry={retry} />}</div>
       <div><p className="strip-label">Dates</p>{dates?.error ? <ErrorBlock error={dates.error} retry={retry} /> : dates?.results.length ? dates.results.map(row => <div key={row.item} className="strip-value"><Pill value={row.state} /><p>{row.item} · {signed(row.spare_days_min)} to {signed(row.spare_days_max)} spare days</p></div>) : <p className="muted">No date results.</p>}</div>
     </section>
   </div>
