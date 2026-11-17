@@ -30,27 +30,39 @@ mcp = MCPServer("Interlock", instructions="Procurement screening with verified p
 
 @mcp.tool()
 def extract_requirements(doc: str, first_page: int | None = None, last_page: int | None = None) -> ExtractResult:
-    """Extract requirements and coverage from a spec path/id and optional 1-based range.
+    """Turn a buyer's specification into a checkable requirement list.
 
-    Inspect needs_human and error, then send requirements to check_submittal.
+    Input: doc (PDF path inside the allowed folders, or a document id) and an optional 1-based
+    page range covering the equipment sections. Output: requirements, each with the exact quote
+    and page it came from (re-verified by code), numeric ones with operator, value and unit;
+    coverage "N of N text units accounted for"; needs_human lines for anything unreadable.
+    Next: pass the requirements for one package to check_submittal.
     """
     return service.extract(doc, first_page, last_page)
 
 
 @mcp.tool()
 def check_submittal(requirements: list[Requirement], doc: str, package: str, package_type: str) -> SubmittalResult:
-    """Check a supplier path/id against extracted requirements for a named package/type.
+    """Check one supplier document against the requirements for one package.
 
-    Return cited findings and package ratings; next pass connected packages to check_interfaces.
+    Input: requirements (from extract_requirements, filtered to the package), doc (the supplier
+    submittal, data sheet or bid), package name (e.g. "t1") and package_type (transformer,
+    switchboard, switchgear, panelboard, ups, chiller, feeder, generator, utility, other).
+    Output: one finding per requirement - complies, deviates, missing or needs_human - with the
+    supplier's quote and page; numbers are compared in code, never by the model. Also returns the
+    package's cited ratings (kVA, voltage, impedance, short-circuit rating, ...).
+    Next: send the package ratings of connected packages to check_interfaces.
     """
     return service.check_submittal(requirements, doc, package, package_type)
 
 
 @mcp.tool()
 def build_package(doc: str, package: str, package_type: str, supplier_doc: bool = True) -> SubmittalResult:
-    """Build cited ratings from a document; use supplier_doc=False for a spec baseline.
+    """Read one document's cited ratings for a package without checking requirements.
 
-    Return package, needs_human, run and error in SubmittalResult. Next call check_interfaces.
+    Use supplier_doc=False to take the approved-design values from the specification itself.
+    Output: SubmittalResult whose `package` holds only values whose quotes were verified on the
+    page; anything not found or ambiguous is listed in needs_human. Next: check_interfaces.
     """
     return service.build_package_result(doc, package, package_type, supplier_doc)
 
@@ -58,10 +70,17 @@ def build_package(doc: str, package: str, package_type: str, supplier_doc: bool 
 @mcp.tool()
 def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: PackageRecord | None = None,
                      series_forbidden: bool = False, iec: bool = False, project: str = "") -> InterfaceRun:
-    """Screen connected package ratings with optional utility and specification settings.
+    """Check whether packages bought separately fit together (cross-package screen).
 
-    Return deterministic screens and a study request for INVESTIGATE. Ask a person to review open items;
-    use check_changes when a replacement arrives.
+    Input: package records (from check_submittal or build_package) and links saying which
+    package feeds which. Five rules: transformer fault current vs board short-circuit rating,
+    voltage/phase/frequency match, transformer secondary protection, UPS bypass limits, chiller
+    feeder. Each result is PASS (with margin), INVESTIGATE (an assumption the design relied on
+    no longer holds) or INDETERMINATE (input or link missing; `needs` says what). Every input is
+    quoted with its page, the arithmetic is shown and assumptions are listed. There is no FAIL:
+    this is a screen, not a fault study. With any INVESTIGATE, study_update_request holds a draft
+    message for the engineer. Next: a person reviews INVESTIGATE; on a new revision call
+    check_changes.
     """
     return service.check_interfaces(packages, links, utility, series_forbidden, iec, project)
 
@@ -70,37 +89,49 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
 def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None,
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
                   links: list[Link] | None = None, previous: list[InterfaceResult] | None = None) -> ChangeResult:
-    """Compare versions, repoint {id,page,quote} findings and rerun affected package rules.
+    """Find what a reissue, addendum or new submittal changed, and what that breaks.
 
-    Provide both package snapshots and previous screens to prove untouched checks. Review stale
-    findings with a person, then call date_consequence for rework timing.
+    Input: old_doc and new_doc; optional earlier findings as {id, page, quote}; optional old and
+    new package snapshots plus previous interface results. Output: changed sentences (layout,
+    value or wording, each with both pages), earlier findings re-pointed, moved or stale, and
+    only the interface checks touched by a changed value re-run; the rest are listed as untouched.
+    Refuses unrelated documents and instruction-style addenda (handed to a person).
+    Next: date_consequence for any rework.
     """
     return service.check_changes(old_doc, new_doc, findings, old_packages, new_packages, links, previous)
 
 
 @mcp.tool()
 def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]]) -> LevelResult:
-    """Compare checked bids with cited prices and findings keyed by bidder.
+    """Line up bids for one package against the same requirement list and recommend an award.
 
-    Return comparison rows and an award recommendation or human handoff. Resolve open items before award.
+    Input: requirements, bids (bidder, doc, cited price, cited qualifications/exclusions) and the
+    check_submittal findings per bidder. Output: a requirement x bidder table, gaps no bidder
+    meets, and an award: "recommend" the lowest-priced bid with no deviation, no missing item and
+    no open qualification, with cited reasons for every cheaper bid excluded; otherwise
+    "needs_human" with the open items.
     """
     return service.level_bids(requirements, bids, findings_by_bidder)
 
 
 @mcp.tool()
 def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
-    """Calculate order-by and spare-day ranges from required dates, lead times and review days.
+    """Turn rework on a long-lead item into calendar consequences.
 
-    Return calendar results or a structured error. Use the ranges to prioritize human review.
+    Input: items with required-on-site date, lead time as a min-max range in weeks and review
+    days added by resubmittal. Output per item: order-by date range, spare days range and state
+    on_track, at_risk or past_order_by, with the arithmetic. It does not predict lead times.
     """
     return service.date_consequence(items, today)
 
 
 @mcp.tool()
 def run_project(manifest_path: str, out_dir: str) -> dict[str, object]:
-    """Run a JSON project manifest and save step JSON, Excel and summary to out_dir.
+    """Run a whole project from a JSON manifest: extract, check every submittal, screen interfaces,
+    process revisions, level bids, compute dates, and write each step's JSON plus an Excel report.
 
-    Return written paths, counts, cost, seconds and error. Inspect saved open items with a person next.
+    out_dir must be inside the runs folder. Output: written paths, counts, cost in USD, seconds
+    and error. Next: a person works the "Needs a person" sheet of the report.
     """
     return service.run_project(manifest_path, out_dir)
 

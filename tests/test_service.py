@@ -299,15 +299,15 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     monkeypatch.setattr(service, "check_changes", track_changes)
     manifest = tiny_project(tmp_path)
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
-    result = service.run_project(manifest, tmp_path / "out")
+    result = service.run_project(manifest, tmp_path / "runs" / "out")
     assert result["error"] is None
     expected = {"extract.json", "package_0.json", "submittal_0.json", "interfaces.json", "replacement_0.json",
                 "changes_0.json", "bid_0.json", "level.json", "dates.json", "interlock_report.xlsx", "summary.json"}
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
-    assert json.loads((tmp_path / "out" / "summary.json").read_text(encoding="utf-8")) == result
+    assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
     assert result["cost_usd"] == 0 and result["seconds"] >= 0
-    requirements = json.loads((tmp_path / "out" / "extract.json").read_text(encoding="utf-8"))["requirements"]
+    requirements = json.loads((tmp_path / "runs" / "out" / "extract.json").read_text(encoding="utf-8"))["requirements"]
     assert len(requirements) == 1 and requirements[0]["verified"]
     assert service._folder.get() is None
     assert calls[0][3][0].package == calls[0][4][0].package == "source"
@@ -327,3 +327,13 @@ def test_project_bad_document_saves_structured_summary(tmp_path):
     assert result["error"] == "document outside allowed folders"
     assert (tmp_path / "out" / "extract.json").is_file()
     assert (tmp_path / "out" / "summary.json").is_file()
+
+
+def test_project_refuses_output_outside_allowed_folders(tmp_path, monkeypatch):
+    """Planner review: run_project is an MCP tool, so a caller must not choose where it writes."""
+    manifest = tiny_project(tmp_path)
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+    outside = tmp_path.parent / f"outside_{tmp_path.name}"
+    result = service.run_project(manifest, outside)
+    assert "output folder must be inside" in result["error"]
+    assert not outside.exists()

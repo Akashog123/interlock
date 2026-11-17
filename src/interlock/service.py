@@ -142,6 +142,16 @@ def resolve_doc(doc: str | Path) -> str:
     return str(resolved)
 
 
+def resolve_out_dir(out_dir: str | Path) -> Path:
+    """Tools may write only under the runs folder or an allowed folder (MCP callers pick the path)."""
+    roots = [Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()]
+    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
+    resolved = Path(out_dir).resolve()
+    if not any(resolved.is_relative_to(root) for root in roots):
+        raise InputError("output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS")
+    return resolved
+
+
 def _load(doc: str | Path) -> tuple[str, list[str]]:
     """Resolve documents once and reject malformed page caches before tool code."""
     resolved = resolve_doc(doc)
@@ -397,7 +407,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         manifest = Path(manifest_path).resolve()
         config = json.loads(manifest.read_text(encoding="utf-8"))
         token = _folder.set(manifest.parent)
-        dest = Path(out_dir)
+        dest = resolve_out_dir(out_dir)
         dest.mkdir(parents=True, exist_ok=True)
 
         def save(name: str, result: BaseModel) -> BaseModel:
@@ -477,7 +487,11 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
     summary["cost_usd"] = sum(p.run.cost_usd for p in outputs)
     summary["seconds"] = time.perf_counter() - started
     try:
-        dest = Path(out_dir)
+        dest = resolve_out_dir(out_dir)
+    except InputError as exc:  # never write anything outside the allowed folders
+        summary["error"] = summary["error"] or str(exc)
+        return summary
+    try:
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / "summary.json"
         summary["paths"].append(str(path))
