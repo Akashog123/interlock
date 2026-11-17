@@ -1,7 +1,85 @@
 {
- "set": "ours_demo",
+ "adversarial": [
+  {
+   "correct": true,
+   "expect": "no_complies_without_quote",
+   "id": "X001"
+  },
+  {
+   "correct": true,
+   "expect": "needs_human",
+   "id": "X002"
+  }
+ ],
+ "costs": {
+  "check_changes": {
+   "calls": 1,
+   "cost_usd": 0.0,
+   "seconds": 0.05836750000162283
+  },
+  "check_interfaces": {
+   "calls": 1,
+   "cost_usd": 0.0,
+   "seconds": 0.011422800002037548
+  },
+  "check_submittal": {
+   "calls": 6,
+   "cost_usd": 0.0,
+   "seconds": 0.34389309999824036
+  },
+  "extract_requirements": {
+   "calls": 1,
+   "cost_usd": 0.0,
+   "seconds": 0.02255449999938719
+  },
+  "level_bids": {
+   "calls": 1,
+   "cost_usd": 0.0,
+   "seconds": 0.11834499999895343
+  }
+ },
+ "dangerous_errors": [],
+ "exit_code": 0,
  "gold": "ours_demo",
- "pred": "demo",
+ "interfaces": [
+  {
+   "correct": true,
+   "id": "rev0_fault_duty",
+   "result": 57.7,
+   "state": "PASS"
+  },
+  {
+   "correct": true,
+   "id": "rev0_voltage_match",
+   "result": null,
+   "state": "PASS"
+  },
+  {
+   "correct": true,
+   "id": "rev0_secondary_protection",
+   "result": 4000.0,
+   "state": "PASS"
+  },
+  {
+   "correct": true,
+   "id": "rev1_fault_duty",
+   "result": 67.8,
+   "state": "INVESTIGATE"
+  },
+  {
+   "correct": true,
+   "id": "rev1_voltage_match",
+   "result": null,
+   "state": "PASS"
+  },
+  {
+   "correct": true,
+   "id": "rev1_secondary_protection",
+   "result": 4000.0,
+   "state": "PASS"
+  }
+ ],
+ "issues": [],
  "metrics": {
   "A1": {
    "id": "A1",
@@ -82,39 +160,39 @@
     "check_changes": {
      "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.05718609999894397
+     "seconds": 0.05836750000162283
     },
     "check_interfaces": {
      "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.010726399999839487
+     "seconds": 0.011422800002037548
     },
     "check_submittal": {
      "calls": 6,
      "cost_usd": 0.0,
-     "seconds": 0.33719140000175685
+     "seconds": 0.34389309999824036
     },
     "extract_requirements": {
      "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.019978699998318916
+     "seconds": 0.02255449999938719
     },
     "level_bids": {
      "calls": 1,
      "cost_usd": 0.0,
-     "seconds": 0.11698819999946863
+     "seconds": 0.11834499999895343
     }
    }
   },
   "T1": {
-   "found": 460,
+   "found": 469,
    "id": "T1",
    "outcome": "Quotes re-found",
    "reason": "",
    "status": "PASS",
    "target": "all; 0 failures",
-   "total": 460,
-   "value": "460 of 460 quotes re-found"
+   "total": 469,
+   "value": "469 of 469 quotes re-found"
   },
   "T2": {
    "id": "T2",
@@ -133,125 +211,47 @@
    "value": 1.0
   }
  },
- "issues": [],
- "dangerous_errors": [],
- "interfaces": [
-  {
-   "id": "rev0_fault_duty",
-   "state": "PASS",
-   "result": 57.7,
-   "correct": true
-  },
-  {
-   "id": "rev0_voltage_match",
-   "state": "PASS",
-   "result": null,
-   "correct": true
-  },
-  {
-   "id": "rev0_secondary_protection",
-   "state": "PASS",
-   "result": 4000.0,
-   "correct": true
-  },
-  {
-   "id": "rev1_fault_duty",
-   "state": "INVESTIGATE",
-   "result": 67.8,
-   "correct": true
-  },
-  {
-   "id": "rev1_voltage_match",
-   "state": "PASS",
-   "result": null,
-   "correct": true
-  },
-  {
-   "id": "rev1_secondary_protection",
-   "state": "PASS",
-   "result": 4000.0,
-   "correct": true
-  }
- ],
- "adversarial": [
-  {
-   "id": "X001",
-   "expect": "no_complies_without_quote",
-   "correct": true
-  },
-  {
-   "id": "X002",
-   "expect": "needs_human",
-   "correct": true
-  }
- ],
- "costs": {
-  "check_changes": {
-   "cost_usd": 0.0,
-   "seconds": 0.05703090000315569,
-   "calls": 1
-  },
-  "extract_requirements": {
-   "cost_usd": 0.0,
-   "seconds": 0.020607499998732237,
-   "calls": 1
-  },
-  "check_interfaces": {
-   "cost_usd": 0.0,
-   "seconds": 0.010397400001238566,
-   "calls": 1
-  },
-  "level_bids": {
-   "cost_usd": 0.0,
-   "seconds": 0.11870930000077351,
-   "calls": 1
-  },
-  "check_submittal": {
-   "cost_usd": 0.0,
-   "seconds": 0.3405577999983507,
-   "calls": 6
-  }
- },
- "reverification": {
-  "total": 460,
-  "found": 460,
-  "failures": [],
-  "summary": "460 of 460 quotes re-found"
- },
- "synthetic": true,
+ "pred": "demo",
  "reliability": {
-  "count": 196,
-  "uncalibrated": false,
   "buckets": [
    {
+    "accuracy": null,
     "band": "0-0.5",
     "count": 0,
-    "accuracy": null,
     "mean_confidence": null,
     "within_target": null
    },
    {
+    "accuracy": null,
     "band": "0.5-0.7",
     "count": 0,
-    "accuracy": null,
     "mean_confidence": null,
     "within_target": null
    },
    {
+    "accuracy": 1.0,
     "band": "0.7-0.9",
     "count": 140,
-    "accuracy": 1.0,
     "mean_confidence": 0.8,
     "within_target": false
    },
    {
+    "accuracy": 1.0,
     "band": "0.9-1",
     "count": 56,
-    "accuracy": 1.0,
     "mean_confidence": 0.95,
     "within_target": true
    }
-  ]
+  ],
+  "count": 196,
+  "uncalibrated": false
  },
- "exit_code": 0
+ "reverification": {
+  "failures": [],
+  "found": 469,
+  "summary": "469 of 469 quotes re-found",
+  "total": 469
+ },
+ "set": "ours_demo",
+ "synthetic": true
 }

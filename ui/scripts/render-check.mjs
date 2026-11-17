@@ -45,8 +45,8 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
   if (name === 'Changes') { assert.match(html, /Show unchanged \(59\)/); assert.match(html, /<del>64<\/del>/); assert.match(html, /<ins>62<\/ins>/); assert.match(html, /Date consequence/); assert.equal((html.match(/<section class="panel stack">/g) ?? []).length, 3) }
   if (name === 'Bids') { assert.match(html, /Recommend bidder A/); assert.match(html, /Export to Excel/); assert.match(html, /\/api\/runs\/reference\/report.xlsx/); assert.match(html, /35 rows hidden/); assert.match(html, /req=R011/); assert.match(html, /Show page/); assert.match(html, /Total Bid Price: USD 398,500/); assert.doesNotMatch(html, /Price quote is unverified/); assert.doesNotMatch(html, /style="width:[^\"]+%/) }
-  if (name === 'Needs') { assert.match(html, /Open \(7\)/); assert.match(html, /Resolved \(0\)/); assert.match(html, /Resolve…/); assert.match(html, /What to check/); assert.match(html, /Show page/) }
-  if (name === 'Runs') { assert.match(html, /Run demo again/); assert.match(html, /59 of 59 text units accounted for/); assert.match(html, /check_changes/); assert.match(html, /Replayed from recorded answers/); assert.match(html, /Errors and skipped steps/); assert.match(html, /Run notes/); assert.match(html, /U040/); assert.match(html, /Guaranteed minimum impedance/); assert.doesNotMatch(html, /<details[^>]*\bopen\b/) }
+  if (name === 'Needs') { assert.match(html, /Open \(8\)/); assert.match(html, /Resolved \(0\)/); assert.match(html, /Resolve…/); assert.match(html, /What to check/); assert.match(html, /Show page/) }
+  if (name === 'Runs') { assert.match(html, /Run demo again/); assert.match(html, /59 of 59 text units accounted for/); assert.match(html, /check_changes/); assert.match(html, /Replayed from recorded answers/); assert.match(html, /Errors and skipped steps/); assert.match(html, /Run notes/); assert.match(html, /U006 on page 1/); assert.match(html, /Guaranteed minimum impedance/); assert.doesNotMatch(html, /<details[^>]*\bopen\b/) }
 }
 const { default: Changes } = await import('../src/Changes.tsx')
 const rejected = structuredClone(decoded.data)
@@ -61,7 +61,7 @@ const { reviewItems } = await import('../src/derive.ts')
 const key = reviewItems(decoded.data)[0].key
 const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.', reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
 const inbox = renderToStaticMarkup(React.createElement(Needs, { run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }) }))
-assert.match(inbox, /Open \(6\)/)
+assert.match(inbox, /Open \(7\)/)
 assert.match(inbox, /Resolved \(1\)/)
 assert.match(inbox, /Engineer checked the source/)
 assert.match(inbox, /Reopen/)
@@ -109,7 +109,7 @@ const { latestInterfaces } = await import('../src/derive.ts')
 const phoneMap = render(InterfaceMap, { rows: latestInterfaces(decoded.data), records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
 assert.match(phoneMap, /67.8 \/ 65.*kA/)
-assert.equal((phoneMap.match(/class="edge-button map-list-row"/g) ?? []).length, 3)
+assert.equal((phoneMap.match(/class="edge-button map-list-row"/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
 for (const name of ['Changes', 'Bids', 'Needs', 'Runs']) {
@@ -118,7 +118,7 @@ for (const name of ['Changes', 'Bids', 'Needs', 'Runs']) {
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-console.log('Render checks passed: seven screens, matching decision counts (7 open / 6 after resolution), package revisions, phone map, labels, replay costs and server-only review marks.')
+console.log('Render checks passed: seven screens, matching decision counts (8 open / 7 after resolution), package revisions, phone map, labels, replay costs and server-only review marks.')
 
 const { default: Runs } = await import('../src/Runs.tsx')
 const renderRun = data => render(Runs, { run: data, retry() {}, opened() {} })
@@ -126,7 +126,7 @@ const proofHtml = renderRun(decoded.data)
 const scoreTable = html => html.match(/<table aria-label="Scorecard">([\s\S]*?)<\/table>/)?.[1] ?? ''
 const reliabilityTable = html => html.match(/<table aria-label="Reliability buckets">([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.match(proofHtml, /<h2>Proof<\/h2>/)
-assert.match(proofHtml, /460 of 460 quotes re-found on their pages/)
+assert.match(proofHtml, /469 of 469 quotes re-found on their pages/)
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
 assert.match(proofHtml, /Scored against ours_demo/)
@@ -135,7 +135,7 @@ assert.match(scoreTable(proofHtml), /class="mono">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
 assert.match(scoreTable(proofHtml), /91\.8%/)
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
-assert.match(scoreTable(proofHtml), /460 of 460 quotes re-found/)
+assert.match(scoreTable(proofHtml), /469 of 469 quotes re-found/)
 assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
@@ -145,7 +145,7 @@ assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Acc
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
-assert.match(overview, /Quotes re-found<\/p><p class="strip-value ">460 of 460<\/p>/)
+assert.match(overview, /Quotes re-found<\/p><p class="strip-value ">469 of 469<\/p>/)
 
 const legacyRun = structuredClone(decoded.data)
 delete legacyRun.steps.reverify
@@ -160,7 +160,7 @@ assert.equal(saved, legacySaved, 'Saved row, its six cells and its cost text are
 assert.equal((saved.match(/<td\b/g) ?? []).length, 6, 'No column added to saved runs')
 
 const incompleteProof = structuredClone(decoded.data)
-incompleteProof.steps.reverify.found = 459
+incompleteProof.steps.reverify.found = incompleteProof.steps.reverify.total - 1
 incompleteProof.steps.reverify.failures = [
   { file: 'C:\\private\\ours_step.json', page: 2, reason: 'quote not found on page 2', location: '$.findings[0]' },
   { file: '/private/ours_unreadable.json', reason: 'File could not be read', location: '$' },
@@ -169,7 +169,7 @@ incompleteProof.steps.scorecard.synthetic = false
 incompleteProof.steps.scorecard.metrics.A1 = { ...incompleteProof.steps.scorecard.metrics.A1, status: 'not run', value: null, reason: 'Labels pending' }
 incompleteProof.steps.scorecard.reliability.buckets = []
 const incompleteHtml = renderRun(incompleteProof)
-assert.match(incompleteHtml, /class="proof-summary negative">459 of 460/)
+assert.match(incompleteHtml, /class="proof-summary negative">468 of 469/)
 assert.match(incompleteHtml, /Quote checks to review: <span class="negative">2<\/span>/)
 assert.match(incompleteHtml, /<th>File<\/th><th class="num">Page<\/th><th>Reason<\/th>/)
 assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
@@ -178,7 +178,7 @@ assert.doesNotMatch(incompleteHtml, /private|Labels written by our team/)
 assert.match(incompleteHtml, /Labels pending/)
 assert.match(scoreTable(incompleteHtml), /class="pill muted">not run/)
 assert.match(reliabilityTable(incompleteHtml), /colSpan="4" class="muted">not run/i)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value negative">459 of 460/)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value negative">468 of 469/)
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
@@ -189,7 +189,7 @@ for (const key of ['reverify', 'scorecard']) {
   delete onlyOne.steps[key]
   const html = renderRun(onlyOne)
   assert.match(html, key === 'reverify' ? /Not re-verified/ : /No labelled set/)
-  assert.match(html, key === 'reverify' ? /Scored against/ : /460 of 460 quotes re-found on their pages/)
+  assert.match(html, key === 'reverify' ? /Scored against/ : /469 of 469 quotes re-found on their pages/)
 }
 const unreadableProof = structuredClone(decoded.data)
 unreadableProof.steps.reverify = { error: 'Quote check could not be read.' }
@@ -198,7 +198,7 @@ const unreadableHtml = renderRun(unreadableProof)
 assert.match(unreadableHtml, /Quote check could not be read\./)
 assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
-assert.doesNotMatch(unreadableHtml, /460 of 460|0 of 0|Not re-verified|No labelled set/)
+assert.doesNotMatch(unreadableHtml, /469 of 469|0 of 0|Not re-verified|No labelled set/)
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
 

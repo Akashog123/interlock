@@ -1,1 +1,88 @@
-{"counts": {}, "doc": "examples\\demo\\ours_spec.pdf", "error": null, "findings": [], "needs_human": [], "package": {"doc": "examples\\demo\\ours_spec.pdf", "package": "msb1", "supplier_doc": false, "type": "switchboard", "values": {"hz": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz", "verified": true}, "unit": "Hz", "value": 60.0}, "main_breaker_a": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "Main Breaker: 4000 A", "verified": true}, "unit": "A", "value": 4000.0}, "phases": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz", "verified": true}, "unit": "count", "value": 3.0}, "sccr_ka": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "Short-Circuit Rating: 65,000 A rms symmetrical, fully rated", "verified": true}, "unit": "kA", "value": 65.0}, "series_rated": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "The switchboard shall be fully rated.", "verified": true}, "unit": "bool", "value": 0.0}, "voltage_v": {"cite": {"doc": "examples\\demo\\ours_spec.pdf", "page": 4, "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz", "verified": true}, "unit": "V", "value": 480.0}}}, "run": {"cache_hits": 1, "cost_usd": 0.0, "input_tokens": 0, "log_id": "5a9316ef213e4439a69505c68b9925e6", "model": "gpt-6.1-terra", "output_tokens": 0, "seconds": 0.003566899998986628, "tool": "build_package"}}
+{
+ "counts": {},
+ "doc": "examples\\demo\\ours_spec.pdf",
+ "error": null,
+ "findings": [],
+ "needs_human": [
+  "gfp: rejected: boolean rating is ambiguous or not stated"
+ ],
+ "package": {
+  "doc": "examples\\demo\\ours_spec.pdf",
+  "package": "msb1",
+  "supplier_doc": false,
+  "type": "switchboard",
+  "values": {
+   "gfp": null,
+   "hz": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz",
+     "verified": true
+    },
+    "unit": "Hz",
+    "value": 60.0
+   },
+   "main_breaker_a": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "Main Breaker: 4000 A",
+     "verified": true
+    },
+    "unit": "A",
+    "value": 4000.0
+   },
+   "phases": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz",
+     "verified": true
+    },
+    "unit": "count",
+    "value": 3.0
+   },
+   "sccr_ka": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "Short-Circuit Rating: 65,000 A rms symmetrical, fully rated",
+     "verified": true
+    },
+    "unit": "kA",
+    "value": 65.0
+   },
+   "series_rated": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "The switchboard shall be fully rated.",
+     "verified": true
+    },
+    "unit": "bool",
+    "value": 0.0
+   },
+   "voltage_v": {
+    "cite": {
+     "doc": "examples\\demo\\ours_spec.pdf",
+     "page": 4,
+     "quote": "System Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz",
+     "verified": true
+    },
+    "unit": "V",
+    "value": 480.0
+   }
+  }
+ },
+ "run": {
+  "cache_hits": 1,
+  "cost_usd": 0.0,
+  "input_tokens": 0,
+  "log_id": "34ae199e2e714655a071f3e12e8f7cd8",
+  "model": "gpt-6.1-terra",
+  "output_tokens": 0,
+  "seconds": 0.0027799999988928903,
+  "tool": "build_package"
+ }
+}

@@ -370,7 +370,7 @@ def ground_fault(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
         reason = f"secondary {neutral:g} V to ground is at or below {GFP_GROUND_VOLTS} V"
     if reason:
         out.calc = reason + "; protection not required by this screen"
-        _finish(out, True, breaker, GFP_AMPS)
+        _finish(out, True)  # a threshold, not a rating: no result/limit pair to compare
         out.margin_pct = None
         return out
     if breaker is None:
@@ -386,7 +386,7 @@ def ground_fault(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     out.calc = (f"main breaker {breaker:g} A >= {GFP_AMPS} A; secondary {volts:g} V <= {GFP_LINE_VOLTS} V; "
                 f"{neutral:g} V to ground > {GFP_GROUND_VOLTS} V; "
                 + ("ground-fault protection not stated" if gfp is None else f"ground-fault protection {'provided' if gfp else 'not provided'}"))
-    _finish(out, gfp == 1, breaker, GFP_AMPS)
+    _finish(out, gfp == 1)
     out.margin_pct = None
     if out.state == "INVESTIGATE":
         out.action = "Confirm ground-fault protection of equipment on the main, or the exception that applies, before release for manufacture."

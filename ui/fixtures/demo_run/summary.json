@@ -1,1 +1,60 @@
-{"cost_usd": 0.0, "counts": {"ChangeResult": 2, "DateRun": 1, "ExtractResult": 1, "InterfaceRun": 1, "LevelResult": 1, "SubmittalResult": 8}, "error": null, "paths": ["runs\\demo_replay\\extract.json", "runs\\demo_replay\\package_t1.json", "runs\\demo_replay\\submittal_ours_t1_submittal_rev0.json", "runs\\demo_replay\\package_msb1.json", "runs\\demo_replay\\submittal_ours_msb1_submittal.json", "runs\\demo_replay\\interfaces.json", "runs\\demo_replay\\changes_0.json", "runs\\demo_replay\\submittal_ours_t1_submittal_rev1_substitution.json", "runs\\demo_replay\\changes_1.json", "runs\\demo_replay\\changes.json", "runs\\demo_replay\\submittal_ours_bid_a.json", "runs\\demo_replay\\submittal_ours_bid_b.json", "runs\\demo_replay\\submittal_ours_bid_c.json", "runs\\demo_replay\\bids.json", "runs\\demo_replay\\level.json", "runs\\demo_replay\\dates.json", "runs\\demo_replay\\interlock_report.xlsx", "runs\\demo_replay\\summary.json"], "project": "Interlock team synthetic electrical room", "revisions": [{"new": "ours_spec_rev1.pdf", "old": "ours_spec.pdf", "package": null}, {"new": "ours_t1_submittal_rev1_substitution.pdf", "old": "ours_t1_submittal_rev0.pdf", "package": "t1"}], "seconds": 0.8440862000024936, "steps": []}
+{
+ "cost_usd": 0.0,
+ "counts": {
+  "ChangeResult": 2,
+  "DateRun": 1,
+  "ExtractResult": 1,
+  "InterfaceRun": 1,
+  "LevelResult": 1,
+  "SubmittalResult": 8
+ },
+ "error": null,
+ "paths": [
+  "runs\\demo\\extract.json",
+  "runs\\demo\\package_t1.json",
+  "runs\\demo\\submittal_ours_t1_submittal_rev0.json",
+  "runs\\demo\\package_msb1.json",
+  "runs\\demo\\submittal_ours_msb1_submittal.json",
+  "runs\\demo\\interfaces.json",
+  "runs\\demo\\changes_0.json",
+  "runs\\demo\\submittal_ours_t1_submittal_rev1_substitution.json",
+  "runs\\demo\\changes_1.json",
+  "runs\\demo\\changes.json",
+  "runs\\demo\\submittal_ours_bid_a.json",
+  "runs\\demo\\submittal_ours_bid_b.json",
+  "runs\\demo\\submittal_ours_bid_c.json",
+  "runs\\demo\\bids.json",
+  "runs\\demo\\level.json",
+  "runs\\demo\\dates.json",
+  "runs\\demo\\interlock_report.xlsx",
+  "runs\\demo\\reverify.json",
+  "runs\\demo\\scorecard.json",
+  "runs\\demo\\summary.json"
+ ],
+ "project": "Interlock team synthetic electrical room",
+ "revisions": [
+  {
+   "new": "ours_spec_rev1.pdf",
+   "old": "ours_spec.pdf",
+   "package": null
+  },
+  {
+   "new": "ours_t1_submittal_rev1_substitution.pdf",
+   "old": "ours_t1_submittal_rev0.pdf",
+   "package": "t1"
+  }
+ ],
+ "seconds": 1.2405273000003945,
+ "steps": [
+  {
+   "error": null,
+   "step": "reverify",
+   "tool": "reverify"
+  },
+  {
+   "error": null,
+   "step": "scorecard",
+   "tool": "scorecard"
+  }
+ ]
+}

@@ -559,7 +559,7 @@ def test_ground_fault_applicable(kind: str, gfp: float | None, state: str) -> No
     else:
         load.values["gfp"].value = gfp
     out = rules.ground_fault(source, load)
-    assert out.state == state and (out.result, out.limit, out.margin_pct) == (1200, 1000, None)
+    assert out.state == state and (out.result, out.limit, out.margin_pct) == (None, None, None)  # a threshold, not a rating
     if gfp == 0:
         assert out.action == "Confirm ground-fault protection of equipment on the main, or the exception that applies, before release for manufacture."
     elif gfp is None:

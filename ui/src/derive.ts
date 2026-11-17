@@ -109,7 +109,7 @@ export function reviewItems(run: RunData): OpenItem[] {
     findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
   }
   for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
-    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA' : ''} against a ${number(row.limit)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA rating' : ' limit'}`}`
+    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.rule === 'ground_fault' ? (row.state === 'INVESTIGATE' ? 'protection not provided on a main that needs it' : 'confirm protection on the main') : row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA' : ''} against a ${number(row.limit)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA rating' : ' limit'}`}`
     need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 4, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
   }
   for (const [step, data] of changeSteps(run)) {

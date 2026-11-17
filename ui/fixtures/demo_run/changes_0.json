@@ -1,1 +1,428 @@
-{"addendum_like": false, "changes": [{"added_words": "62", "affected_findings": ["R011"], "affected_interfaces": [], "class": "value", "new": {"page": 1, "text": "Sound level shall be 62 dB maximum."}, "old": {"page": 1, "text": "Sound level shall be 64 dB maximum."}, "removed_words": "64", "requirement": true, "type": "modified"}, {"added_words": "", "affected_findings": [], "affected_interfaces": [], "class": "wording", "new": {"page": 3, "text": "The transformer shall include a permanent oil sampling port."}, "old": null, "removed_words": "", "requirement": true, "type": "added"}], "counts": {"moved": 1, "stale": 1, "unchanged": 59, "value": 1, "wording": 1}, "error": null, "needs_human": [], "repointed": [{"id": "R001", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R002", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R003", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R004", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R005", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R006", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R007", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R008", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R009", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R010", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R011", "new_page": 1, "old_page": 1, "status": "stale"}, {"id": "R012", "new_page": 1, "old_page": 1, "status": "unchanged"}, {"id": "R013", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R014", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R015", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R016", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R017", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R018", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R019", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R020", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R021", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R022", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R023", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R024", "new_page": 2, "old_page": 2, "status": "unchanged"}, {"id": "R025", "new_page": 3, "old_page": 2, "status": "moved"}, {"id": "R026", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R027", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R028", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R029", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R030", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R031", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R032", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R033", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R034", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R035", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R036", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R037", "new_page": 3, "old_page": 3, "status": "unchanged"}, {"id": "R038", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R039", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R040", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R041", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R042", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R043", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R044", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R045", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R046", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R047", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R048", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R049", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R050", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R051", "new_page": 4, "old_page": 4, "status": "unchanged"}, {"id": "R052", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R053", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R054", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R055", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R056", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R057", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R058", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R059", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R060", "new_page": 5, "old_page": 5, "status": "unchanged"}, {"id": "R061", "new_page": 5, "old_page": 5, "status": "unchanged"}], "rerun": [], "run": {"cache_hits": 0, "cost_usd": 0.0, "input_tokens": 0, "log_id": "774345d54483491da358e30f65f4e045", "model": null, "output_tokens": 0, "seconds": 0.02286640000238549, "tool": "check_changes"}, "same_document": true, "untouched": []}
+{
+ "addendum_like": false,
+ "changes": [
+  {
+   "added_words": "62",
+   "affected_findings": [
+    "R011"
+   ],
+   "affected_interfaces": [],
+   "class": "value",
+   "new": {
+    "page": 1,
+    "text": "Sound level shall be 62 dB maximum."
+   },
+   "old": {
+    "page": 1,
+    "text": "Sound level shall be 64 dB maximum."
+   },
+   "removed_words": "64",
+   "requirement": true,
+   "type": "modified"
+  },
+  {
+   "added_words": "",
+   "affected_findings": [],
+   "affected_interfaces": [],
+   "class": "wording",
+   "new": {
+    "page": 3,
+    "text": "The transformer shall include a permanent oil sampling port."
+   },
+   "old": null,
+   "removed_words": "",
+   "requirement": true,
+   "type": "added"
+  }
+ ],
+ "counts": {
+  "moved": 1,
+  "stale": 1,
+  "unchanged": 59,
+  "value": 1,
+  "wording": 1
+ },
+ "error": null,
+ "needs_human": [],
+ "repointed": [
+  {
+   "id": "R001",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R002",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R003",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R004",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R005",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R006",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R007",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R008",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R009",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R010",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R011",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "stale"
+  },
+  {
+   "id": "R012",
+   "new_page": 1,
+   "old_page": 1,
+   "status": "unchanged"
+  },
+  {
+   "id": "R013",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R014",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R015",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R016",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R017",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R018",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R019",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R020",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R021",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R022",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R023",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R024",
+   "new_page": 2,
+   "old_page": 2,
+   "status": "unchanged"
+  },
+  {
+   "id": "R025",
+   "new_page": 3,
+   "old_page": 2,
+   "status": "moved"
+  },
+  {
+   "id": "R026",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R027",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R028",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R029",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R030",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R031",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R032",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R033",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R034",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R035",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R036",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R037",
+   "new_page": 3,
+   "old_page": 3,
+   "status": "unchanged"
+  },
+  {
+   "id": "R038",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R039",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R040",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R041",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R042",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R043",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R044",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R045",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R046",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R047",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R048",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R049",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R050",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R051",
+   "new_page": 4,
+   "old_page": 4,
+   "status": "unchanged"
+  },
+  {
+   "id": "R052",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R053",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R054",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R055",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R056",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R057",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R058",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R059",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R060",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  },
+  {
+   "id": "R061",
+   "new_page": 5,
+   "old_page": 5,
+   "status": "unchanged"
+  }
+ ],
+ "rerun": [],
+ "run": {
+  "cache_hits": 0,
+  "cost_usd": 0.0,
+  "input_tokens": 0,
+  "log_id": "d45c7d1d894348198d5a75d766424bba",
+  "model": null,
+  "output_tokens": 0,
+  "seconds": 0.022742400000424823,
+  "tool": "check_changes"
+ },
+ "same_document": true,
+ "untouched": []
+}

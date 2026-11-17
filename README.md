@@ -111,7 +111,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 460 of 460 | all |
+| Quotes re-found on their page | 469 of 469 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
@@ -141,10 +141,10 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | `check_submittal`, one supplier document | about $0.019 | about 46 s |
 | `build_package`, one document | about $0.004 | about 13 s |
 | Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
-| Whole demo project, live | $0.150 | 226 s |
+| Whole demo project, live | $0.150 | 209 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 226 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection, worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 460 quotes in that output is re-found on its page by a separate pass that uses no model. We have not yet timed a person doing the same check; that comparison is part of our buyer review and will be stated here when measured.
+**What 209 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 469 quotes in that output is re-found on its page by a separate pass that uses no model. We have not yet timed a person doing the same check; that comparison is part of our buyer review and will be stated here when measured.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
