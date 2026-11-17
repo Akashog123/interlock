@@ -300,7 +300,7 @@ def test_native_client_settings_and_key_precedence(
     provider: str, primary: bool, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("INTERLOCK_PROVIDER", provider)
-    monkeypatch.setenv("INTERLOCK_BASE_URL", "http://localhost:8317/v1")
+    monkeypatch.setenv("INTERLOCK_BASE_URL", "http://localhost:8000/v1")
     if not primary:
         monkeypatch.delenv("INTERLOCK_API_KEY")
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
@@ -316,7 +316,7 @@ def test_native_client_settings_and_key_precedence(
     monkeypatch.setattr(target, name, construct)
     assert llm.LLM().json("system", "user", Proposal) == (Proposal(value=7), None)
     key = "test-secret" if primary else provider.upper() + "_API_KEY-secret"
-    expected = {"api_key": key, "base_url": "http://localhost:8317/v1", "max_retries": 0}
+    expected = {"api_key": key, "base_url": "http://localhost:8000/v1", "max_retries": 0}
     if provider == "gemini":
         expected = {"api_key": key, "http_options": {"retry_options": {"attempts": 1}}}
     assert options == [expected]
