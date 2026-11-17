@@ -113,7 +113,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), the extractor accounted for 350 of 350 text units and returned 286 requirements (44 numeric); every one of the 286 quotes was found again on its page by an independent check. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), the extractor accounted for 350 of 350 text units and returned 292 requirements (61 numeric); every one of the 292 quotes was found again on its page by an independent check. It handed 13 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
 
 The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 27); our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. That is the intended direction: an upper bound.
 
@@ -130,6 +130,8 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
 | Whole demo project, live | $0.150 | 226 s |
 | Whole demo project, replayed | $0 | about 7 s |
+
+**What 226 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection, worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 460 quotes in that output is re-found on its page by a separate pass that uses no model. We have not yet timed a person doing the same check; that comparison is part of our buyer review and will be stated here when measured.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
