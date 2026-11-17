@@ -204,4 +204,5 @@ def test_mock_amber_offline_warm_cache(tmp_path, monkeypatch, capsys):
     text = capsys.readouterr().out
     for name in ("extract_requirements", "build_package", "check_submittal", "check_interfaces", "check_changes", "date_consequence"):
         assert f"{name}:" in text
-    assert "page 1" in text and "no model configured" not in text
+    # Offline replay: every step narrated from recorded answers, none missing.
+    assert "complies=1" in text and "level_bids: award" in text and "no model configured" not in text

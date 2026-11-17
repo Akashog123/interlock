@@ -5,51 +5,100 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
-from pathlib import Path
+from collections import Counter
+from pathlib import Path, PureWindowsPath
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from interlock.docs import norm
+from interlock.export import study_update_request
 from interlock.schema import (
     ChangeResult,
     DateRun,
     ExtractResult,
+    InterfaceResult,
     InterfaceRun,
+    LevelResult,
     SubmittalResult,
 )
 
 
-def _line(name: str, result: dict) -> None:
-    """Print one useful result and source page without dumping document contents."""
+def narrate(name: str, result: dict, requirements: list[dict] = (), project: str = "") -> list[str]:
+    """Describe saved tool results without model calls, side effects or local document paths."""
+    def filename(doc: str) -> str:
+        return PureWindowsPath(doc).name
+
+    def cite(item: dict | None) -> str:
+        if not item or not item.get("verified"):
+            return "needs verified quote"
+        return f'{filename(item["doc"])} page {item["page"]}: "{item["quote"]}"'
+
+    def screen(item: dict) -> str:
+        return (f'{item["rule"]}:{item["from_package"]}->{item["to_package"]} {item["state"]}; '
+                f'result {item.get("result")} vs limit {item.get("limit")}; margin {item.get("margin_pct")} %')
+
     if result.get("error"):
-        print(f"{name}: {result['error']} (page unavailable)")
-        return
-    if name == "extract_requirements":
-        items = result["requirements"]
-        detail = f"{len(items)} requirements"
-        page = items[0]["page"] if items else None
-    elif name in ("build_package", "check_submittal"):
+        lines = [f"{name}: {result['error']} (page unavailable)"]
+    elif name == "extract_requirements":
+        lines = [f'{name}: {len(result["requirements"])} requirements']
+    elif name == "build_package":
         package = result.get("package") or {}
         values = [v for v in package.get("values", {}).values() if v]
-        detail = f"{package.get('package', '')}: {len(result.get('findings', []))} findings, {len(values)} ratings"
-        page = values[0]["cite"]["page"] if values else None
+        lines = [f'{name}: {package.get("package", filename(result["doc"]))}: {len(values)} ratings']
+    elif name == "check_submittal":
+        findings = result.get("findings", [])
+        counts = Counter(f["verdict"] for f in findings)
+        package = (result.get("package") or {}).get("package", filename(result["doc"]))
+        lines = [f'{name}: {package} ({filename(result["doc"])}): '
+                 + ", ".join(f"{verdict}={counts[verdict]}" for verdict in ("complies", "deviates", "missing", "needs_human"))]
+        by_id = {r["id"]: r for r in requirements}
+        for finding in findings:
+            if finding["verdict"] == "deviates":
+                lines.append(f'  deviates {finding["requirement_id"]}: requirement '
+                             + cite(by_id.get(finding["requirement_id"])) + "; supplier " + cite(finding.get("evidence")))
     elif name == "check_interfaces":
-        items = result["results"]
-        item = next((r for r in items if r["state"] == "INVESTIGATE"), items[0] if items else {})
-        detail = f"{item.get('rule', 'no screens')}: {item.get('result')} {item.get('state', '')}"
-        page = item["inputs"][0]["cite"]["page"] if item.get("inputs") else None
+        lines = [f"{name}: " + screen(item) for item in result["results"]] or [f"{name}: no screens"]
     elif name == "check_changes":
-        detail = f"{len(result['changes'])} changes, {len(result['rerun'])} screens rerun"
-        item = next((c.get("new") or c.get("old") for c in result["changes"]), None)
-        page = item["page"] if item else None
+        classes = Counter(c["class"] for c in result["changes"])
+        statuses = Counter(r["status"] for r in result["repointed"])
+        lines = [f'{name}: changes ' + ", ".join(f"{key}={classes[key]}" for key in ("layout", "value", "wording"))
+                 + f'; findings stale={statuses["stale"]}, moved={statuses["moved"]}; '
+                 + "reran " + (", ".join(f'{r["rule"]}:{r["from_package"]}->{r["to_package"]}' for r in result["rerun"]) or "none")
+                 + "; proved untouched " + (", ".join(result["untouched"]) or "none")]
         if result.get("needs_human"):
-            detail += "; " + "; ".join(result["needs_human"])
+            lines[0] += "; " + "; ".join(result["needs_human"])
+        for item in result["rerun"]:
+            lines.append("  rerun " + screen(item))
+            if item["state"] == "INVESTIGATE":
+                # Several ratings can come from each document; retain every input quote.
+                lines.append("  inputs: " + "; ".join(cite(i["cite"]) for i in item["inputs"]))
+                lines.append("  calc: " + item["calc"])
+                request = study_update_request([InterfaceResult.model_validate(item)], project)
+                lines.extend("  study request: " + line for line in (request or "").splitlines()[:6])
+    elif name == "level_bids":
+        award = result.get("award") or {}
+        lines = [f'{name}: award {award.get("state", "needs_human")}; bidder {award.get("bidder") or "undecided"}']
+        lines.extend("  " + reason for reason in dict.fromkeys([*award.get("reasons", []), *award.get("open_items", [])]))
     else:
-        detail = ", ".join(f"{r['item']}: {r['state']}" for r in result["results"]) or "no dated items"
-        page = None
-    print(f"{name}: {detail} (page {page if page else 'caller input / unavailable'})")
+        lines = [f'{name}: {r["item"]}: {r["state"]}; spare days {r["spare_days_min"]} to {r["spare_days_max"]}'
+                 for r in result["results"]] or [f"{name}: no dated items"]
+
+    def display(line: str) -> str:
+        line = re.sub(r'(?:[A-Za-z]:[\\/]|\\\\|/)[^\r\n"<>]*?\.(?:pdf|json)\b',
+                      lambda match: filename(match[0]), line, flags=re.IGNORECASE)
+        if re.search(r"\b(unsafe|fails|violation|non-compliant)\b", line, re.IGNORECASE):
+            return "needs_human: wording withheld; review the original source"
+        return line
+
+    return [display(line) for line in lines]
+
+
+def _line(name: str, result: dict, requirements: list[dict] = (), project: str = "") -> None:
+    """Print the pure narration at the CLI boundary."""
+    print("\n".join(narrate(name, result, requirements, project)))
 
 
 async def run(manifest_path: Path) -> int:
@@ -69,20 +118,28 @@ async def run(manifest_path: Path) -> int:
         await session.initialize()
         listed = await session.list_tools()
         print("tools: " + ", ".join(tool.name for tool in listed.tools))
+        had_error = False
+        all_requirements = []
 
         async def call(name: str, arguments: dict, shape: type) -> dict:
+            nonlocal had_error
             reply = await session.call_tool(name, arguments)
             if reply.is_error or reply.structured_content is None:
                 raise ValueError(f"{name}: no structured result")
             result = shape.model_validate(reply.structured_content).model_dump(mode="json", by_alias=True)
-            _line(name, result)
+            _line(name, result, all_requirements, config.get("project", ""))
             if result.get("error"):
-                raise ValueError(f"{name}: {result['error']}")
+                had_error = True
             return result
 
         spec = config["spec"]
         extracted = await call("extract_requirements", {**spec, "doc": doc(spec["doc"])}, ExtractResult)
+        if extracted.get("error"):
+            return 2
+        all_requirements = extracted["requirements"]
         definitions = {p["name"]: p for p in config.get("packages", [])}
+        requirements = {name: [r for r in all_requirements if norm(entry["spec_section"]) and
+                              norm(entry["spec_section"]) in norm(r["package"])] for name, entry in definitions.items()}
         baseline = {}
         for name, entry in definitions.items():
             result = await call("build_package", {"doc": doc(spec["doc"]), "package": name,
@@ -91,14 +148,21 @@ async def run(manifest_path: Path) -> int:
         current, checked = dict(baseline), []
         for name, entry in definitions.items():
             if entry.get("submittal"):
-                requirements = [r for r in extracted["requirements"] if norm(entry["spec_section"]) and
-                                norm(entry["spec_section"]) in norm(r["package"])]
-                result = await call("check_submittal", {"requirements": requirements, "doc": doc(entry["submittal"]),
+                if not requirements[name]:
+                    print(f"check_submittal: skipped; no requirements for package {name}")
+                    current[name] = None
+                    continue
+                result = await call("check_submittal", {"requirements": requirements[name], "doc": doc(entry["submittal"]),
                                     "package": name, "package_type": entry["type"]}, SubmittalResult)
                 current[name] = result["package"]
                 checked.append(result)
         links = [{"from_package": p["from"], "to_package": p["to"], "source": "caller"} for p in config.get("links", [])]
-        screens = await call("check_interfaces", {"packages": list(current.values()), "links": links,
+        def screen_records(records: dict) -> list[dict]:
+            """Retain declared pairs with empty ratings when a supplier check has no record."""
+            return [records.get(name) or {"package": name, "type": entry["type"], "doc": doc(spec["doc"]), "values": {}}
+                    for name, entry in definitions.items()]
+
+        screens = await call("check_interfaces", {"packages": screen_records(current), "links": links,
                              "series_forbidden": config.get("series_forbidden", False), "iec": config.get("iec", False),
                              "project": config.get("project", "")}, InterfaceRun)
         previous = screens["results"]
@@ -106,21 +170,53 @@ async def run(manifest_path: Path) -> int:
             after = dict(current)
             if entry.get("package"):
                 name = entry["package"]
-                result = await call("build_package", {"doc": doc(entry["new"]), "package": name,
+                if not requirements.get(name):
+                    print(f"check_changes: skipped; no requirements for package {name}")
+                    continue
+                result = await call("check_submittal", {"requirements": requirements[name], "doc": doc(entry["new"]), "package": name,
                                     "package_type": definitions[name]["type"]}, SubmittalResult)
+                checked.append(result)
+                if result.get("error") or not result["package"]:
+                    print(f"check_changes: skipped; new package record is missing for {name}")
+                    continue
                 after[name] = result["package"]
             findings = [{"id": f["requirement_id"], "page": f["evidence"]["page"], "quote": f["evidence"]["quote"]}
                         for result in checked if result["doc"] == doc(entry["old"])
                         for f in result["findings"] if f.get("evidence")]
+            if doc(entry["old"]) == doc(spec["doc"]):
+                findings = [{"id": r["id"], "page": r["page"], "quote": r["quote"]} for r in all_requirements]
             result = await call("check_changes", {"old_doc": doc(entry["old"]), "new_doc": doc(entry["new"]),
-                                "findings": findings, "old_packages": list(current.values()), "new_packages": list(after.values()),
+                                "findings": findings, "old_packages": screen_records(current), "new_packages": screen_records(after),
                                 "links": links, "previous": previous}, ChangeResult)
-            if result["same_document"] and not result["addendum_like"]:
+            if not result.get("error") and result["same_document"] and not result["addendum_like"]:
                 current = after
                 previous = [r for r in previous if f"{r['rule']}:{r['from_package']}->{r['to_package']}" in result["untouched"]]
                 previous += result["rerun"]
+        bidding = config.get("bids")
+        if bidding:
+            name = bidding["package"]
+            if not requirements.get(name):
+                print(f"level_bids: skipped; no requirements for package {name}")
+            else:
+                bids, found = [], {}
+                bid_error = False
+                for entry in bidding["bids"]:
+                    result = await call("check_submittal", {"requirements": requirements[name], "doc": doc(entry["doc"]),
+                                        "package": name, "package_type": definitions[name]["type"]}, SubmittalResult)
+                    bid_error |= bool(result.get("error"))
+                    price = None
+                    if entry.get("price") is not None:
+                        price = {"value": entry["price"], "unit": entry["currency"],
+                                 "cite": {"doc": doc(entry["doc"]), "page": entry["price_page"], "quote": entry["price_quote"]}}
+                    bids.append({"bidder": entry["bidder"], "doc": result["doc"], "price": price})
+                    found[entry["bidder"]] = result["findings"]
+                if bid_error:
+                    print("level_bids: skipped; bid check output is missing")
+                else:
+                    await call("level_bids", {"requirements": requirements[name], "bids": bids,
+                               "findings_by_bidder": found}, LevelResult)
         await call("date_consequence", {"items": config.get("dates", [])}, DateRun)
-    return 0
+    return 2 if had_error else 0
 
 
 def main() -> int:

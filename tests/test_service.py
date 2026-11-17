@@ -341,3 +341,156 @@ def test_project_refuses_output_outside_allowed_folders(tmp_path, monkeypatch):
     result = service.run_project(manifest, outside)
     assert "output folder must be inside" in result["error"]
     assert not outside.exists()
+
+
+@pytest.fixture
+def fake_models(monkeypatch):
+    """Run the project processors without providers or network access."""
+    for module in (service, service.extraction, service.submittal):
+        monkeypatch.setattr(module, "LLM", FakeLLM)
+
+
+def test_project_missing_second_submittal_continues(tmp_path, monkeypatch, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["packages"].append({"name": "board", "type": "switchboard", "spec_section": "transformer",
+                               "submittal": "ours_missing.json"})
+    config["links"] = [{"from": "source", "to": "board"}]
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+    out = tmp_path / "runs" / "partial"
+    summary = service.run_project(manifest, out)
+    assert summary["error"] is None
+    assert {"step": "submittal_ours_missing", "tool": "check_submittal", "error": "document not found"} in summary["steps"]
+    assert (out / "submittal_ours_supplier.json").is_file()
+    assert json.loads((out / "submittal_ours_missing.json").read_text(encoding="utf-8"))["error"] == "document not found"
+    screens = json.loads((out / "interfaces.json").read_text(encoding="utf-8"))["results"]
+    assert screens and all(r["state"] == "INDETERMINATE" for r in screens if r["to_package"] == "board")
+    assert (out / "level.json").is_file() and (out / "dates.json").is_file()
+    assert (out / "interlock_report.xlsx").is_file()
+    assert service._folder.get() is None
+
+
+def test_parallel_project_matches_sequential_files(tmp_path, monkeypatch, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["packages"].append({**config["packages"][0], "name": "second"})
+    config["bids"]["bids"].append({**config["bids"]["bids"][0], "bidder": "second"})
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+
+    def stable(value):
+        if isinstance(value, dict):
+            return {key: ([Path(p).name for p in item] if key == "paths" else stable(item))
+                    for key, item in value.items() if key not in ("seconds", "log_id")}
+        if isinstance(value, list):
+            return [stable(item) for item in value]
+        return value
+
+    saved = []
+    for concurrency in (1, 3):
+        monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", str(concurrency))
+        out = tmp_path / "runs" / str(concurrency)
+        summary = service.run_project(manifest, out)
+        assert summary["error"] is None and summary["steps"] == []
+        saved.append({p.name: stable(json.loads(p.read_text(encoding="utf-8"))) for p in out.glob("*.json")})
+    assert saved[0] == saved[1]
+
+
+def test_package_and_bid_checks_overlap_with_manifest_context(tmp_path, monkeypatch, fake_models):
+    from threading import Barrier, Lock
+
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["packages"].append({**config["packages"][0], "name": "second"})
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", "3")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
+    barrier, lock = Barrier(3), Lock()
+    original = service.check_submittal
+    started = []
+
+    def check(*args):
+        assert service._folder.get() == manifest.parent
+        with lock:
+            started.append(args[2])
+            first_batch = len(started) <= 3
+        if first_batch:
+            barrier.wait(timeout=10)
+        return original(*args)
+
+    monkeypatch.setattr(service, "check_submittal", check)
+    summary = service.run_project(manifest, tmp_path / "runs" / "overlap")
+    assert summary["error"] is None and summary["steps"] == []
+    assert sorted(started[:3]) == ["second", "source", "source"]
+
+
+@pytest.mark.parametrize("tool,shape,step", [
+    ("build_package_result", service.SubmittalResult, "package_source"),
+    ("check_interfaces", service.InterfaceRun, "interfaces"),
+    ("check_changes", service.ChangeResult, "changes_0"),
+    ("level_bids", service.LevelResult, "level"),
+    ("date_consequence", service.DateRun, "dates"),
+])
+def test_project_tool_errors_are_local(tmp_path, monkeypatch, fake_models, tool, shape, step):
+    manifest = tiny_project(tmp_path)
+    fields = {"run": service.RunInfo(tool="build_package" if tool == "build_package_result" else tool),
+              "error": "ours tool unavailable"}
+    if shape is service.SubmittalResult:
+        fields["doc"] = "ours_spec.json"
+    if shape is service.ChangeResult:
+        fields["same_document"] = False
+    monkeypatch.setattr(service, tool, lambda *args, **kwargs: shape(**fields))
+    out = tmp_path / "out"
+    summary = service.run_project(manifest, out)
+    assert summary["error"] is None
+    assert any(s["step"] == step and s.get("error") == "ours tool unavailable" for s in summary["steps"])
+    assert json.loads((out / f"{step}.json").read_text(encoding="utf-8"))["error"] == "ours tool unavailable"
+    assert (out / "dates.json").is_file() and (out / "interlock_report.xlsx").is_file()
+
+
+def test_project_missing_requirements_skips_dependent_steps(tmp_path, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["packages"][0]["spec_section"] = "no matching section"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    assert summary["error"] is None
+    assert {s["tool"] for s in summary["steps"] if s.get("skipped")} == {"check_submittal", "check_interfaces", "check_changes", "level_bids"}
+    assert all("no requirements" in s["skipped"] or "record is missing" in s["skipped"] for s in summary["steps"])
+    assert (tmp_path / "out" / "dates.json").is_file()
+
+
+@pytest.mark.parametrize("bad_step", ["bid_doc", "price", "date", "revision", "replacement"])
+def test_project_bad_step_input_keeps_report_and_later_steps(tmp_path, fake_models, bad_step):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    if bad_step == "bid_doc":
+        config["bids"]["bids"][0]["doc"] = "ours_missing.json"
+    elif bad_step == "price":
+        config["bids"]["bids"][0]["price_quote"] = "not on this page"
+    elif bad_step == "date":
+        config["dates"][0]["required_on_site"] = "not a date"
+    elif bad_step == "revision":
+        config["changes"][0] = {"old": "../outside.json", "new": "ours_missing.json"}
+    else:
+        config["changes"][0]["new"] = "ours_missing.json"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    out = tmp_path / "out"
+    summary = service.run_project(manifest, out)
+    assert summary["error"] is None and any(s.get("error") for s in summary["steps"])
+    assert (out / "interfaces.json").is_file() and (out / "interlock_report.xlsx").is_file()
+    assert (out / "dates.json").is_file()
+
+
+@pytest.mark.parametrize("concurrency", ["invalid", "0"])
+def test_project_concurrency_setting_is_contained(tmp_path, monkeypatch, fake_models, concurrency):
+    monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", concurrency)
+    summary = service.run_project(tiny_project(tmp_path), tmp_path / "out")
+    assert summary["error"] is None and summary["steps"] == []
+
+
+def test_project_fatal_input_still_writes_workbook(tmp_path):
+    out = tmp_path / "out"
+    summary = service.run_project(tmp_path / "ours_missing_manifest.json", out)
+    assert summary["error"] and (out / "interlock_report.xlsx").is_file()
