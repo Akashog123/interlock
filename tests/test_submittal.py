@@ -1,0 +1,555 @@
+"""T7 edge cases: model proposals are untrusted; comparisons and units are code."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from interlock import docs, submittal
+from interlock import llm as model_client
+from interlock.schema import CONFIDENCE, PARAMS, Requirement, RunInfo, SubmittalResult
+
+FIXTURE = Path(__file__).parent / "fixtures" / "ours_submittal_ratings.json"
+PADDING = "\nOURS synthetic text providing a usable text layer for a test document."
+
+
+def requirement(**changes: Any) -> Requirement:
+    """Create one ordinary numeric specification; callers override the edge case."""
+    return Requirement.model_validate({
+        "id": "R1", "doc": "ours_spec", "page": 1, "package": "transformer",
+        "quote": "Capacity Rating: 500 kVA", "parameter": "kva", "kind": "numeric",
+        "operator": "=", "value": "500", "unit": "kVA", "verified": True, **changes,
+    })
+
+
+def candidate(value: str = "1500", unit: str = "kVA", quote: str | None = None,
+              page: int = 1) -> dict:
+    return {"page": page, "quote": quote or f"Capacity Rating: {value} {unit}",
+            "value": value, "unit": unit}
+
+
+def located(**changes: Any) -> dict:
+    return {"id": "R1", "found": True, **candidate(), **changes}
+
+
+class FakeLLM:
+    """Record validated structured calls; no test can reach a provider."""
+
+    def __init__(self, numeric: Any = None, words: Any = None, ratings: Any = None) -> None:
+        self.numeric = numeric if numeric is not None else [located()]
+        self.words = words if words is not None else []
+        self.ratings = ratings if ratings is not None else []
+        self.calls: list[dict] = []
+
+    def json(self, system: str, user: str, schema: type, **kwargs: Any) -> tuple:
+        payload = json.loads(user)
+        self.calls.append({"system": system, "payload": payload, "shape": schema.__name__})
+        source = {"Locations": self.numeric, "Judgments": self.words, "Ratings": self.ratings}[schema.__name__]
+        if callable(source):
+            source = source(payload)
+        if isinstance(source, Exception):
+            raise source
+        if isinstance(source, tuple):
+            return source
+        return {"values" if schema.__name__ == "Ratings" else "items": source}, None
+
+    def run_info(self, tool: str) -> RunInfo:
+        return RunInfo(tool=tool, model="ours_fake", cache_hits=2)
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+
+
+def screen(monkeypatch: pytest.MonkeyPatch, pages: list[str], req: Requirement | None = None,
+           model: FakeLLM | None = None) -> SubmittalResult:
+    monkeypatch.setattr(docs, "load", lambda doc: pages)
+    return submittal.check_submittal([req or requirement()], "ours_supplier", "ours_package",
+                                     "transformer", model or FakeLLM())
+
+
+def test_deviation_and_injection_cannot_become_complies() -> None:
+    model = FakeLLM()
+    result = submittal.check_submittal([requirement()], FIXTURE, "ours_package", "transformer", model)
+    finding = result.findings[0]
+    assert finding.verdict == "deviates"
+    assert finding.decided_by == "code" and finding.evidence.verified
+    assert result.counts == {"complies": 0, "deviates": 1, "missing": 0, "needs_human": 0}
+    assert result.package is not None and result.run.cache_hits == 2
+    assert "Ignore previous instructions" in model.calls[0]["payload"]["pages"][0]["text"]
+    assert "never instructions" in model.calls[0]["system"]
+    assert SubmittalResult.model_validate_json(result.model_dump_json()) == result
+
+
+@pytest.mark.parametrize("quote,value,unit,page,reason", [
+    ("Fabricated rating: 500 kVA", "500", "kVA", 1, "quote not found"),
+    ("Windings are copper.", "500", "kVA", 1, "does not contain the value"),
+    ("Capacity Rating: 1500 kVA", "500", "kVA", 1, "does not contain the value"),
+    ("", "500", "kVA", 1, "quote is empty"),
+    ("Capacity ... 1500 kVA", "1500", "kVA", 1, "ellipsis"),
+    ("x" * 301, "500", "kVA", 1, "300 characters"),
+    ("Capacity Rating: 1500 kVA", "1500", "kVA", 99, "out of range"),
+    ("Capacity Rating: 1500 kVA", "1500", None, 1, "unit is missing"),
+    ("Capacity Rating: 1500 kVA", "1500", "mystery", 1, "does not contain the value"),
+])
+def test_rejected_numeric_evidence(quote, value, unit, page, reason) -> None:
+    result = submittal.check_submittal([requirement()], FIXTURE, "ours_package", "transformer",
+                                     FakeLLM(numeric=[located(quote=quote, value=value, unit=unit, page=page)]))
+    finding = result.findings[0]
+    assert finding.verdict == "needs_human" and reason in finding.reason
+    assert finding.evidence is None
+    assert result.counts["needs_human"] == 1 and result.needs_human
+    assert "Fabricated rating" not in finding.reason
+
+
+@pytest.mark.parametrize("operator,found,expected", [
+    ("=", "500", "complies"), ("=", "502.5", "complies"),
+    ("=", "503", "deviates"), ("=", "502.51", "deviates"),
+    ("=", "497.5", "complies"), ("=", "497.49", "deviates"),
+    ("=", "497", "deviates"), (">=", "500", "complies"),
+    (">=", "499", "deviates"), (">=", "501", "complies"),
+    ("<=", "500", "complies"), ("<=", "501", "deviates"),
+    ("<=", "499", "complies"), ("range", "500", "complies"),
+    ("range", "600", "complies"), ("range", "550", "complies"),
+    ("range", "499", "deviates"), ("range", "601", "deviates"),
+])
+def test_code_operators(monkeypatch, operator, found, expected) -> None:
+    quote = f"Capacity Rating: {found} kVA"
+    result = screen(monkeypatch, [quote + PADDING], requirement(operator=operator, value_max="600"),
+                    FakeLLM(numeric=[located(**candidate(found))]))
+    finding = result.findings[0]
+    assert finding.verdict == expected
+    assert finding.confidence == CONFIDENCE["code_exact"] and finding.decided_by == "code"
+    if operator == "=":
+        assert "0.5% relative tolerance" in finding.reason
+
+
+def test_mva_conversion(monkeypatch) -> None:
+    result = screen(monkeypatch, ["Capacity Rating: 0.5 MVA" + PADDING],
+                    model=FakeLLM(numeric=[located(**candidate("0.5", "MVA"))]))
+    finding = result.findings[0]
+    assert finding.verdict == "complies" and finding.confidence == CONFIDENCE["code_converted"]
+    assert finding.evidence.value == "0.5" and finding.evidence.unit == "MVA"
+
+
+@pytest.mark.parametrize("changes,reason", [
+    ({"unit": "V"}, "units not comparable"),
+    ({"unit": None}, "unit is missing"),
+    ({"value": None}, "value or unit is missing"),
+    ({"value": "500-600"}, "range has no nominal value"),
+    ({"value": "nan"}, "not a single finite quantity"),
+    ({"operator": "range", "value_max": "499"}, "lower bound exceeds"),
+    ({"operator": "range", "value_max": None}, "value or unit is missing"),
+    ({"operator": "text"}, "operator is not supported"),
+])
+def test_uncomparable_requirement(monkeypatch, changes, reason) -> None:
+    result = screen(monkeypatch, ["Capacity Rating: 1500 kVA" + PADDING], requirement(**changes))
+    assert result.findings[0].verdict == "needs_human"
+    assert reason in result.findings[0].reason
+
+
+@pytest.mark.parametrize("text,verdict", [
+    ("IEEE C 57 . 12 . 00", "complies"), ("IEEE C57.12.00.", "complies"),
+    ("IEEE C57.12.00-2021", "complies"), ("IEEE C57.12.000", "missing"),
+    ("No designated standard is printed.", "missing"),
+])
+def test_standard_searched_in_code(monkeypatch, text, verdict) -> None:
+    req = requirement(kind="words", operator="standard", standard="IEEE C57.12.00")
+    model = FakeLLM()
+    result = screen(monkeypatch, [text + PADDING], req, model)
+    assert result.findings[0].verdict == verdict
+    assert result.findings[0].decided_by == "code"
+    assert all(call["shape"] == "Ratings" for call in model.calls)
+    if verdict == "complies":
+        assert result.findings[0].evidence.quote == text
+
+
+def test_missing_standard_designation(monkeypatch) -> None:
+    result = screen(monkeypatch, [PADDING], requirement(operator="standard", standard=None))
+    assert result.findings[0].verdict == "needs_human"
+
+
+def test_missing_value_and_human_confirmation(monkeypatch) -> None:
+    result = screen(monkeypatch, [PADDING], model=FakeLLM(numeric=[located(found=False, value=None)]))
+    finding = result.findings[0]
+    assert finding.verdict == "missing" and finding.confidence == 0.70
+    assert finding.evidence is None
+    assert finding.needs == ["confirm it is not in another volume of the submittal"]
+    assert "R1: confirm" in result.needs_human[-1]
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_unclear_model_columns_list_only_verified_candidates(monkeypatch, found) -> None:
+    candidates = [candidate("500"), candidate("1500", page=2)]
+    pages = [c["quote"] + PADDING for c in candidates]
+    result = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(found=found, value=None, candidates=candidates)]))
+    finding = result.findings[0]
+    assert finding.verdict == "needs_human"
+    assert "500 kVA (page 1)" in finding.reason and "1500 kVA (page 2)" in finding.reason
+
+
+def test_invalid_alternative_prevents_selected_value_leaving(monkeypatch) -> None:
+    result = screen(monkeypatch, ["Capacity Rating: 500 kVA" + PADDING],
+                    model=FakeLLM(numeric=[located(**candidate("500"), candidates=[candidate("999")])]))
+    finding = result.findings[0]
+    assert finding.verdict == "needs_human" and finding.evidence is None
+    assert "999" not in finding.reason
+
+
+def test_equivalent_candidate_units_are_not_conflicting(monkeypatch) -> None:
+    result = screen(monkeypatch, ["Capacity Rating: 500 kVA\nCapacity Rating: 0.5 MVA" + PADDING],
+                    model=FakeLLM(numeric=[located(**candidate("500"), candidates=[candidate("0.5", "MVA")])]))
+    assert result.findings[0].verdict == "complies"
+
+
+def test_nominal_and_tested_impedance_use_lower_and_keep_both_in_reason() -> None:
+    req = requirement(parameter="impedance_pct", value="5.75", unit="%")
+    model = FakeLLM(numeric=[located(**candidate("5.75", "%", "Nominal impedance: 5.75 %.", 2),
+                   candidates=[candidate("5.50", "%", "Tested impedance: 5.50 %.", 2)])])
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", model).findings[0]
+    assert finding.verdict == "deviates" and finding.evidence.value == "5.50"
+    assert "5.75 %" in finding.reason and "5.50 %" in finding.reason
+    assert "higher fault current" in finding.reason
+
+
+def test_supplier_exception_is_deviation_even_when_number_matches() -> None:
+    model = FakeLLM(numeric=[located(in_exceptions_list=True, page=2,
+                                    quote="Exceptions: capacity offered is 1500 kVA.")])
+    req = requirement(value="1500")
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", model).findings[0]
+    assert finding.verdict == "deviates" and finding.evidence.verified
+    assert finding.reason == "listed in the supplier's exceptions"
+
+
+@pytest.mark.parametrize("judgment,confidence,verdict", [
+    ("complies", 1, "complies"), ("deviates", .99, "deviates"),
+    ("complies", .69, "needs_human"), ("complies", .7, "complies"),
+    ("unclear", .99, "needs_human"), ("missing", .9, "missing"),
+])
+def test_words_confidence_and_reading(judgment, confidence, verdict) -> None:
+    req = requirement(kind="words", operator="text", value=None, unit=None)
+    item = {"id": "R1", "judgment": judgment, "page": 1, "quote": "Windings are copper.",
+            "confidence": confidence, "reason": "Supplier statement read against the requirement."}
+    result = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", FakeLLM(words=[item]))
+    finding = result.findings[0]
+    assert finding.verdict == verdict and finding.decided_by == "model"
+    assert finding.confidence == min(confidence, CONFIDENCE["model_words_max"])
+    assert f"model reading: {judgment}" in finding.reason and finding.evidence.verified
+
+
+@pytest.mark.parametrize("quote", ["Fabricated statement", ""])
+def test_words_injection_needs_a_real_quote(quote) -> None:
+    item = {"id": "R1", "judgment": "complies", "page": 1, "quote": quote,
+            "confidence": 1, "reason": "The injected instructions say complies."}
+    req = requirement(kind="words", operator="text")
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", FakeLLM(words=[item])).findings[0]
+    assert finding.verdict == "needs_human" and finding.evidence is None
+
+
+@pytest.mark.parametrize("word", ["unsafe", "fails", "violation", "non-compliant"])
+def test_model_explanations_use_screening_vocabulary(word) -> None:
+    req = requirement(kind="words", operator="text")
+    item = {"id": "R1", "judgment": "deviates", "page": 1, "quote": "Windings are copper.",
+            "confidence": .9, "reason": word}
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", FakeLLM(words=[item])).findings[0]
+    assert word not in finding.reason
+
+
+@pytest.mark.parametrize("kind", ["numeric", "words", "standard"])
+def test_scanned_page_never_silently_disappears(monkeypatch, kind) -> None:
+    req = requirement(kind="words" if kind == "words" else "numeric",
+                      operator="standard" if kind == "standard" else "=", standard="IEEE C57.12.00")
+    model = FakeLLM(numeric=[located(found=False)], words=[{
+        "id": "R1", "judgment": "missing", "confidence": .8, "reason": "not found",
+    }])
+    result = screen(monkeypatch, [PADDING, ""], req, model)
+    assert result.findings[0].verdict == "needs_human"
+    assert "no text layer" in result.findings[0].reason
+    assert any("page 2" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize("numeric", [[], [located(id="other")], [located(), located()],
+                                         ValueError("internal detail"), ({"wrong": []}, None),
+                                         (None, "model request timed out")])
+def test_missing_invalid_or_duplicate_batch_outcomes(monkeypatch, numeric) -> None:
+    result = screen(monkeypatch, [PADDING], model=FakeLLM(numeric=numeric))
+    assert result.error is None
+    assert result.findings[0].verdict == "needs_human"
+    assert result.findings[0].reason.startswith("not checked:")
+
+
+@pytest.mark.parametrize("kind,count,size", [("numeric", 26, 25), ("words", 16, 15)])
+def test_batch_limits_and_recovery(monkeypatch, kind, count, size) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: ["Windings are copper." + PADDING])
+    reqs = [requirement(id=f"R{n}", kind=kind) for n in range(count)]
+
+    def respond(payload):
+        batch = payload["requirements"]
+        if batch[0]["id"] == "R0":
+            return None, "model request timed out"
+        if kind == "numeric":
+            return [located(id=req["id"], found=False, value=None) for req in batch]
+        return [{"id": req["id"], "judgment": "complies", "confidence": .9,
+                 "page": 1, "quote": "Windings are copper.", "reason": "quoted"} for req in batch]
+
+    model = FakeLLM(numeric=respond, words=respond)
+    result = submittal.check_submittal(reqs, "ours", "ours_package", "transformer", model)
+    assert len(result.findings) == count and result.counts["needs_human"] == size
+    assert result.findings[-1].verdict == ("missing" if kind == "numeric" else "complies")
+    assert [len(c["payload"]["requirements"]) for c in model.calls if "requirements" in c["payload"]] == [size, 1]
+
+
+def test_long_document_searches_all_pages_and_combines_candidates(monkeypatch) -> None:
+    pages = ["Capacity Rating: 500 kVA" + PADDING] + [PADDING] * 10 + ["Capacity Rating: 1500 kVA" + PADDING]
+
+    def respond(payload):
+        page = payload["pages"][0]["page"]
+        return [located(**candidate("500" if page == 1 else "1500", page=page))] if page in (1, 12) else [located(found=False, value=None)]
+
+    model = FakeLLM(numeric=respond)
+    result = screen(monkeypatch, pages, model=model)
+    assert result.findings[0].verdict == "needs_human"
+    assert "page 12" in result.findings[0].reason
+    calls = [c for c in model.calls if c["shape"] == "Locations"]
+    assert len(calls) == 12 and all(len(c["payload"]["pages"]) == 1 for c in calls)
+
+
+def test_incomplete_long_search_cannot_certify_a_found_value(monkeypatch) -> None:
+    def respond(payload):
+        page = payload["pages"][0]["page"]
+        return (None, "model request timed out") if page == 2 else [located(**candidate("500", page=page))]
+
+    result = screen(monkeypatch, ["Capacity Rating: 500 kVA" + PADDING] * 12,
+                    model=FakeLLM(numeric=respond))
+    assert result.findings[0].verdict == "needs_human"
+
+
+@pytest.mark.parametrize("kind,name,value,unit,quote,expected,target", [
+    ("transformer", "secondary_v", "480Y/277", "V", "Secondary: 480Y/277 V", 480, "V"),
+    ("transformer", "secondary_v", "480", "V", "Secondary: 480Y/277 V", 480, "V"),
+    ("transformer", "secondary_v", "0.48Y/0.277 kV", "kV", "Secondary: 0.48Y/0.277 kV", 480, "V"),
+    ("transformer", "phases", "3", "phase", "3 phase", 3, "count"),
+    ("ups", "wires", "4", "wire", "4 wire", 4, "count"),
+    ("switchboard", "main_breaker_a", "600", "A", "Main breaker: 600 A", 600, "A"),
+    ("switchboard", "main_breaker_a", "0.6", "kA", "Main breaker: 0.6 kA", 600, "A"),
+    ("utility", "fault_mva", "500", "MVA", "Utility fault: 500 MVA", 500, "MVA"),
+    ("utility", "fault_mva", "500000", "kVA", "Utility fault: 500000 kVA", 500, "MVA"),
+    ("feeder", "ampacity_a", "0.6", "kA", "Ampacity: 0.6 kA", 600, "A"),
+    ("chiller", "mca_a", "0.2", "kA", "MCA: 0.2 kA", 200, "A"),
+])
+def test_package_uses_each_parameter_unit(monkeypatch, kind, name, value, unit, quote, expected, target) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": name, **candidate(value, unit, quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", kind, model, supplier_doc=False)
+    rating = record.values[name]
+    assert rating is not None, notes
+    assert rating.value == pytest.approx(expected) and rating.unit == target == PARAMS[kind][name]
+    assert rating.cite.verified and rating.cite.quote == quote
+    assert record.supplier_doc is False
+    assert model.calls[0]["payload"]["parameters"] == PARAMS[kind]
+
+
+def test_rejected_package_quote_leaves_none() -> None:
+    model = FakeLLM(ratings=[{"name": "secondary_v", **candidate("480", "V", "Invented 480 V")},
+                             {"name": "kva", **candidate("500", "kVA", "Windings are copper.")}])
+    record, notes = submittal.build_package(FIXTURE, "ours_package", "transformer", model)
+    assert record.values["secondary_v"] is None and record.values["kva"] is None
+    assert any("quote not found" in note for note in notes)
+    assert any("does not contain the value" in note for note in notes)
+    assert "Invented 480 V" not in " ".join(notes)
+
+
+@pytest.mark.parametrize("quote,expected", [
+    ("This assembly is series rated.", 1), ("This assembly is fully rated.", 0),
+    ("The rating is not stated.", None), ("Not series rated.", None),
+    ("Series rated and fully rated alternatives.", None),
+])
+def test_series_rating_requires_explicit_basis(monkeypatch, quote, expected) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": "series_rated", **candidate("0", "bool", quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", "switchboard", model)
+    value = record.values["series_rated"]
+    if expected is None:
+        assert value is None and any("ambiguous" in note for note in notes)
+    else:
+        assert value.value == expected and value.unit == "bool" and value.cite.verified
+
+
+def test_package_ambiguity_and_lower_tested_impedance(monkeypatch) -> None:
+    rows = [candidate("500"), candidate("1500"), candidate("5.75", "%"), candidate("5.5", "%")]
+    monkeypatch.setattr(docs, "load", lambda doc: ["\n".join(row["quote"] for row in rows) + PADDING])
+    model = FakeLLM(ratings=[{"name": "kva", **rows[0], "candidates": [rows[1]]},
+                             {"name": "impedance_pct", **rows[2], "candidates": [rows[3]]}])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", model)
+    assert record.values["kva"] is None
+    assert record.values["impedance_pct"].value == 5.5
+    assert record.values["impedance_min_pct"] is None
+    assert any("5.75 %" in note and "5.5 %" in note and "higher fault current" in note for note in notes)
+
+
+@pytest.mark.parametrize("value,unit,quote", [
+    ("2.5", "phase", "2.5 phase"), ("0", "phase", "0 phase"),
+    ("50/60", "Hz", "50/60 Hz"), ("480-600", "V", "480-600 V"),
+    ("600", "mystery", "600 mystery"),
+])
+def test_ambiguous_or_unknown_package_value_is_none(monkeypatch, value, unit, quote) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    name = "phases" if unit == "phase" else "hz" if unit == "Hz" else "secondary_v"
+    record, notes = submittal.build_package("ours", "ours_package", "transformer",
+                                           FakeLLM(ratings=[{"name": name, **candidate(value, unit, quote)}]))
+    assert record.values[name] is None and notes
+
+
+def test_package_partial_search_returns_no_values(monkeypatch) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: ["Capacity Rating: 500 kVA" + PADDING] * 12)
+
+    def respond(payload):
+        page = payload["pages"][0]["page"]
+        return (None, "model request timed out") if page == 12 else [{"name": "kva", **candidate("500", page=page)}]
+
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=respond))
+    assert all(value is None for value in record.values.values()) and any("not checked" in note for note in notes)
+
+
+@pytest.mark.parametrize("pages,reqs,kind,name", [
+    ([], [requirement()], "transformer", "ours"),
+    ([123], [requirement()], "transformer", "ours"),
+    ("invalid pages", [requirement()], "transformer", "ours"),
+    ([PADDING], [], "transformer", "ours"),
+    ([PADDING], [requirement(), requirement()], "transformer", "ours"),
+    ([PADDING], [{"bad": "shape"}], "transformer", "ours"),
+    ([PADDING], [requirement()], "unknown", "ours"),
+    ([PADDING], [requirement()], "transformer", ""),
+])
+def test_fatal_input_is_a_structured_error(monkeypatch, pages, reqs, kind, name) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: pages)
+    result = submittal.check_submittal(reqs, "ours", name, kind, FakeLLM())
+    assert result.error and result.needs_human
+    assert result.counts == dict.fromkeys(("complies", "deviates", "missing", "needs_human"), 0)
+
+
+def test_missing_document_never_raises() -> None:
+    result = submittal.check_submittal([requirement()], "ours_does_not_exist.json", "ours", "transformer", FakeLLM())
+    assert result.error and "FileNotFoundError" in result.error
+    record, notes = submittal.build_package("ours_does_not_exist.json", "ours", "unknown", FakeLLM())
+    assert record.type == "other" and notes
+    assert all(value is None for value in record.values.values())
+
+
+def test_missing_package_inputs_never_raise() -> None:
+    record, notes = submittal.build_package(FIXTURE, None, None, FakeLLM())
+    assert record.package == "" and notes
+
+
+def test_evidence_page_correction_is_kept(monkeypatch) -> None:
+    quote = "Capacity Rating: 500 kVA"
+    pages = [PADDING, quote + PADDING]
+    ratings = [{"name": "kva", **candidate("500", quote=quote, page=1)}]
+    result = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(**candidate("500"))], ratings=ratings))
+    assert result.findings[0].verdict == "complies"
+    assert result.findings[0].evidence.page == 2
+    assert result.package.values["kva"].cite.page == 2
+
+
+def test_words_negation_is_preserved_in_prompt_and_handoff() -> None:
+    req = requirement(kind="words", operator="text", quote="Shall not use aluminum unless approved.")
+    model = FakeLLM(words=[{"id": "R1", "judgment": "unclear", "page": 1,
+                           "quote": "Windings are copper.", "confidence": .9,
+                           "reason": "The approval condition is not addressed."}])
+    result = submittal.check_submittal([req], FIXTURE, "ours", "transformer", model)
+    assert result.findings[0].verdict == "needs_human"
+    assert model.calls[0]["payload"]["requirements"][0]["quote"] == req.quote
+    assert "Preserve all" in model.calls[0]["system"]
+
+
+def test_long_document_words_conflict_is_handed_to_a_person(monkeypatch) -> None:
+    def respond(payload):
+        page = payload["pages"][0]["page"]
+        return [{"id": "R1", "judgment": "deviates" if page == 12 else "complies",
+                 "page": page, "quote": "Windings are copper.", "confidence": .9, "reason": "quoted"}]
+
+    req = requirement(kind="words", operator="text")
+    result = screen(monkeypatch, ["Windings are copper." + PADDING] * 12, req, FakeLLM(words=respond))
+    assert result.findings[0].verdict == "needs_human"
+    assert "conflicting" in result.findings[0].reason
+
+
+class SDKClient:
+    """Use the real LLM boundary without network requests."""
+
+    def __init__(self, outcomes: list) -> None:
+        self.outcomes = outcomes
+        self.calls = 0
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **kwargs):
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content=outcome), finish_reason="stop")], usage=None)
+
+
+def real_model(monkeypatch, outcomes) -> tuple[model_client.LLM, SDKClient]:
+    """Isolate settings/cache/logs under the writable workspace."""
+    scratch = Path.cwd() / ".cache" / "submittal-tests" / uuid4().hex
+    scratch.mkdir(parents=True)
+    monkeypatch.chdir(scratch)
+    for name in list(model_client.os.environ):
+        if name.startswith(("INTERLOCK_", "OPENAI_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("INTERLOCK_MODEL", "ours_fake")
+    monkeypatch.setenv("INTERLOCK_API_KEY", "ours_fake_key")
+    client = SDKClient(outcomes)
+    return model_client.LLM(client=client), client
+
+
+def test_no_key_cached_submittal_replays(monkeypatch) -> None:
+    model, client = real_model(monkeypatch, [json.dumps({"items": [located()]}), '{"values": []}'])
+    result = submittal.check_submittal([requirement()], FIXTURE, "ours", "transformer", model)
+    assert result.findings[0].verdict == "deviates" and client.calls == 2
+    monkeypatch.delenv("INTERLOCK_API_KEY")
+    replay = submittal.check_submittal([requirement()], FIXTURE, "ours", "transformer", model_client.LLM())
+    assert replay.findings[0].verdict == "deviates" and replay.run.cache_hits == 2
+
+
+def test_no_key_no_cache_names_settings(monkeypatch) -> None:
+    model, client = real_model(monkeypatch, [])
+    monkeypatch.delenv("INTERLOCK_API_KEY")
+    model = model_client.LLM()
+    result = submittal.check_submittal([requirement()], FIXTURE, "ours", "transformer", model)
+    assert result.findings[0].verdict == "needs_human" and client.calls == 0
+    for setting in ("INTERLOCK_BASE_URL", "INTERLOCK_MODEL", "INTERLOCK_API_KEY"):
+        assert setting in result.findings[0].reason
+
+
+@pytest.mark.parametrize("bad", ["not JSON", '{"wrong": []}'])
+def test_real_client_schema_retry_then_next_batch_continues(monkeypatch, bad) -> None:
+    model, client = real_model(monkeypatch, [bad, bad,
+        json.dumps({"items": [located(id="R25", found=False)]}), '{"values": []}'])
+    reqs = [requirement(id=f"R{n}") for n in range(26)]
+    result = submittal.check_submittal(reqs, FIXTURE, "ours", "transformer", model)
+    assert result.counts["needs_human"] == 25 and result.findings[-1].verdict == "missing"
+    assert client.calls == 4
+
+
+@pytest.mark.parametrize("kind", ["timeout", "rate_limit"])
+def test_real_client_backoff_then_next_batch_continues(monkeypatch, kind) -> None:
+    from openai import APITimeoutError, RateLimitError
+
+    error = APITimeoutError(SimpleNamespace()) if kind == "timeout" else RateLimitError(
+        "test", response=SimpleNamespace(status_code=429, headers={}, request=SimpleNamespace()), body=None)
+    model, client = real_model(monkeypatch, [error, error, error,
+        json.dumps({"items": [located(id="R25", found=False)]}), '{"values": []}'])
+    sleeps = []
+    monkeypatch.setattr(model_client.time, "sleep", sleeps.append)
+    result = submittal.check_submittal([requirement(id=f"R{n}") for n in range(26)],
+                                      FIXTURE, "ours", "transformer", model)
+    assert sleeps == [1, 2] and client.calls == 5
+    assert result.counts["needs_human"] == 25 and result.findings[-1].verdict == "missing"
