@@ -12,6 +12,7 @@ Every document Interlock is tested on, where it came from, and how it is used. N
 | ebmud_rfq_2406a | East Bay Municipal Utility District | RFQ 2406A, its reissue | "After" version for the change check |
 | xenerpower_1500kva_datasheet | Xenerpower | 1,500 kVA pad-mounted transformer data sheet | Stand-in supplier submittal (different size from the spec, so deviations are expected) |
 | rockford_bid_part8 | Rockford Public Schools | 2022-23 bid set, electrical drawings: 1,500 kVA 4160:480/277 V transformer, engineer's fault current 28.71 kA at a 65 kA switchboard | Calibrating the fault-duty screen against a real engineer's figure |
+| eaton_padmount_ca202003en | Eaton | Pad-mounted transformer catalog, 45 to 10,000 kVA, impedance table with "The standard tolerance is ±7.5%" | A real multi-rating catalog that must go to a person instead of a guessed row; source for the 7.5% tolerance. The server refuses scripted downloads, so fetch it in a browser if needed |
 | atlantic_city_study | New Jersey Board of Public Utilities | Microgrid feasibility study, 104 pages, 27 of them scans with no text layer | Real scanned pages, which every tool must hand to a person |
 
 URLs and hashes: `data/sources.json`. Reuse terms of each source: not yet checked (to do before the repository goes public).
