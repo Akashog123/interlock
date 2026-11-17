@@ -449,7 +449,11 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             after = None
             if entry.get("package"):
                 name = entry["package"]
-                built = save(f"replacement_{name}_{index}", build_package_result(entry["new"], name, definitions[name]["type"]))
+                # A substitution gets its own full spec check (it may pass alone and still break an
+                # interface), and its cited ratings replace the package's for the interface re-run.
+                built = save(f"submittal_{Path(entry['new']).stem}",
+                             check_submittal(requirements[name], entry["new"], name, definitions[name]["type"]))
+                checked.append(built)
                 after = [built.package if p.package == name else p for p in packages]
             findings = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
                         for result in checked if resolve_doc(result.doc) == resolve_doc(entry["old"])
