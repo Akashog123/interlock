@@ -1,6 +1,5 @@
 {
   "project": "Interlock team synthetic electrical room",
-  "gold": "../../eval/gold/ours_demo",
   "spec": {
     "doc": "ours_spec.pdf",
     "first_page": 1,
@@ -75,5 +74,6 @@
       "lead_time_weeks_max": 38,
       "review_days": 21
     }
-  ]
+  ],
+  "gold": "../../eval/gold/ours_demo"
 }

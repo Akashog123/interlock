@@ -433,6 +433,12 @@ def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: dict) 
                 step["skipped"] = f"labelled folder not found: {gold.name}"
             else:
                 # ponytail: repository-only grader; package it if installed runs need scoring.
+                # The CLI, the UI server and the Docker image all run from a checkout whose root is
+                # not on sys.path, so the checkout's eval/ is made importable when it is there.
+                import sys
+                root = Path(__file__).resolve().parents[2]
+                if (root / "eval" / "scorecard.py").is_file() and str(root) not in sys.path:
+                    sys.path.append(str(root))
                 from eval.scorecard import score_set
 
                 report = score_set(gold, dest)

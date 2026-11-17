@@ -253,7 +253,9 @@ def generate(root: Path) -> None:
                                 {"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
                     "bids": {"package": "t1", "bids": bids},
                     "dates": [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30,
-                                "lead_time_weeks_max": 38, "review_days": 21}]}
+                                "lead_time_weeks_max": 38, "review_days": 21}],
+                    # Every run of this project scores itself against our labels for it.
+                    "gold": "../../eval/gold/ours_demo"}
     write_json(demo / "project.json", manifest)
     write_json(gold / "set.json", {"set": "ours_demo", "blind": False, "labelled_by": "make_demo.py (synthetic)",
                "checked_by": "", "date": "2026-11-17", "spec": {"doc": "ours_spec", "first_page": 1, "last_page": 6},

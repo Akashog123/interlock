@@ -625,3 +625,19 @@ def test_demo_manifest_writes_scorecard_without_paths(tmp_path, monkeypatch):
         assert json.dumps(str(tmp_path))[1:-1] not in text
         assert root.as_posix() not in text and tmp_path.as_posix() not in text
         assert ":\\" not in text
+
+
+def test_scorecard_is_found_when_the_checkout_is_not_on_the_import_path(tmp_path, fake_models, monkeypatch):
+    # The installed `interlock` command, the UI server and the Docker image start with the checkout's
+    # root off sys.path; the grader in eval/ must still be found, or every run skips its scorecard.
+    root = str(Path(__file__).resolve().parents[1])
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if Path(p or ".").resolve() != Path(root)])
+    for name in [m for m in sys.modules if m == "eval" or m.startswith("eval.")]:
+        monkeypatch.delitem(sys.modules, name)
+    manifest = tiny_project(tmp_path)
+    (tmp_path / "ours_labels").mkdir()
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["gold"] = "ours_labels"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    assert summary["steps"][-1]["skipped"] == "labelled set could not be read"  # imported, then read the labels
