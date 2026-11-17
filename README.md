@@ -114,7 +114,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), the extractor accounted for 350 of 350 text units and returned 292 requirements (61 numeric); every one of the 292 quotes was found again on its page by an independent check. It handed 13 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units and returned 295 requirements (59 numeric); every one of the 295 quotes was found again on its page by an independent check. It handed 14 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
 
 The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 27); our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. That is the intended direction: an upper bound.
 
@@ -124,7 +124,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 
 | Run | Cost | Time |
 |---|---|---|
-| `extract_requirements`, EBMUD pp. 85-103 (19 pages, 350 text units) | $0.152 | 152 s |
+| `extract_requirements`, EBMUD pp. 85-103 (19 pages, 350 text units) | $0.153 | 158 s |
 | `extract_requirements`, demo spec (6 pages) | $0.026 | 59 s |
 | `check_submittal`, one supplier document | about $0.019 | about 46 s |
 | `build_package`, one document | about $0.004 | about 13 s |
