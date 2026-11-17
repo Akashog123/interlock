@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getConfig, getRun, getRuns } from './api'
 import { Empty, ErrorBlock, Loading } from './components'
 import { useResource } from './useResource'
 import Compliance from './Compliance'
 import Interfaces from './Interfaces'
 import Overview from './Overview'
+import Changes from './Changes'
+import Bids from './Bids'
+import Needs from './Needs'
+import Runs from './Runs'
 import { interfaceKey, latestInterfaces, openItems, projectFinding } from './derive'
 import { href, screenNames, screens, useRoute } from './router'
 import type { Screen } from './router'
@@ -31,37 +35,40 @@ function ThemeToggle() {
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.style.colorScheme = theme }, [theme])
   return <button className="btn theme-toggle" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`} onClick={() => { const next = theme === 'light' ? 'dark' : 'light'; manual.current = true; setTheme(next); try { localStorage.setItem('interlock-theme', next) } catch { /* Theme remains usable for this session. */ } }}><span>{theme === 'light' ? 'Light' : 'Dark'} theme</span><span aria-hidden="true">◐</span></button>
 }
-function RunScreen({ run, screen, query, retry, reviewed }: { run: RunData; screen: Screen; query: URLSearchParams; retry: () => void; reviewed: (review: Review) => void }) {
+function RunScreen({ run, screen, query, retry, reviewed, opened }: { run: RunData; screen: Screen; query: URLSearchParams; retry: () => void; reviewed: (review: Review) => void; opened: (id: string) => void }) {
   return <>
     <header className="title-row"><div><h1>{screenNames[screen]}</h1>{screen === 'overview' && <p className="sub">{projectFinding(run)}</p>}{screen === 'interfaces' && <p className="sub">Connections, calculations and the pages behind them.</p>}{screen === 'compliance' && <p className="sub">Supplier evidence against each specification requirement.</p>}</div>{screen === 'overview' && latestInterfaces(run).some(row => row.state === 'INVESTIGATE') && <a className="btn primary" href={href(run.id, 'interfaces', { interface: interfaceKey(latestInterfaces(run).find(row => row.state === 'INVESTIGATE')!) })}>Open study-update request</a>}</header>
     {run.summary.error && <section className="panel"><ErrorBlock error="This run is incomplete. Review the available steps and retry loading." retry={retry} /></section>}
-    {screen === 'overview' ? <Overview run={run} retry={retry} /> : screen === 'interfaces' ? <Interfaces key={run.id} run={run} query={query} retry={retry} /> : screen === 'compliance' ? <Compliance run={run} query={query} retry={retry} reviewed={reviewed} /> : <p className="muted">This screen is part of the next build step.</p>}
+    {screen === 'overview' ? <Overview run={run} retry={retry} /> : screen === 'interfaces' ? <Interfaces key={run.id} run={run} query={query} retry={retry} /> : screen === 'compliance' ? <Compliance run={run} query={query} retry={retry} reviewed={reviewed} /> : screen === 'changes' ? <Changes run={run} retry={retry} /> : screen === 'bids' ? <Bids run={run} retry={retry} /> : screen === 'needs' ? <Needs run={run} query={query} reviewed={reviewed} /> : <Runs run={run} opened={opened} />}
   </>
 }
-function RunContent({ id, screen, query, count }: { id: string; screen: Screen; query: URLSearchParams; count: (value: number) => void }) {
+function RunContent({ id, screen, query, count, opened }: { id: string; screen: Screen; query: URLSearchParams; count: (value: number) => void; opened: (id: string) => void }) {
   const resource = useResource(id, getRun)
   const [localReviews, setLocalReviews] = useState<Review[]>([])
   const data = resource.result?.data
   const run = data ? { ...data, reviews: [...data.reviews, ...localReviews.filter(review => !data.reviews.some(saved => saved.time === review.time && saved.key === review.key))] } : null
   const open = run ? openItems(run).length : 0
   useEffect(() => { count(open) }, [open, count])
+  if (!resource.result && ['changes', 'bids', 'needs', 'runs'].includes(screen)) return <><header className="title-row"><h1>{screenNames[screen]}</h1></header><div className={screen === 'needs' ? 'inbox-workspace' : screen === 'bids' ? 'bids-top' : 'stack'}><section className="panel stack"><h2>{screen === 'changes' ? 'Revisions' : screen === 'bids' ? 'Award decision' : screen === 'needs' ? 'Review queue' : 'Saved runs'}</h2><Loading /></section><section className="panel stack"><h2>{screen === 'changes' ? 'Date consequence' : screen === 'bids' ? 'Price comparison' : screen === 'needs' ? 'Decision evidence' : 'Tool accounting'}</h2><Loading kind={screen === 'needs' ? 'page' : 'rows'} /></section></div></>
   if (!resource.result) return <><header className="title-row"><h1>{screenNames[screen]}</h1></header><div className="stack">{screen === 'compliance' ? <><Loading kind="control" /><div className="count-filters">{[0, 1, 2, 3].map(value => <div className="count-filter skeleton" key={value} />)}</div><div className="compliance-workspace"><section className="panel"><h2>Requirements</h2><Loading /></section><div className="document-pair"><section className="panel"><Loading kind="page" /></section><section className="panel"><Loading kind="page" /></section></div></div></> : <><div className={screen === 'interfaces' ? 'interface-layout' : 'overview-top'}><section className="panel"><h2>Interface map</h2><Loading kind="map" /></section><section className="panel"><h2>{screen === 'interfaces' ? 'Calculation' : 'Needs a person'}</h2><Loading /></section></div><section className="panel"><h2>{screen === 'interfaces' ? 'All interfaces' : 'Packages'}</h2><Loading /></section></>}</div></>
   if (!run) return <><header className="title-row"><h1>{screenNames[screen]}</h1></header><section className="panel"><ErrorBlock error={resource.result.error ?? 'Could not load this run.'} retry={resource.retry} /></section></>
-  return <RunScreen run={run} screen={screen} query={query} retry={resource.retry} reviewed={review => setLocalReviews(current => [...current, review])} />
+  return <RunScreen run={run} screen={screen} query={query} retry={resource.retry} reviewed={review => setLocalReviews(current => [...current, review])} opened={opened} />
 }
 export default function App() {
-  const runs = useResource('runs', getRuns), config = useResource('config', getConfig)
+  const [createdRun, setCreatedRun] = useState<{ id: string; project: string } | null>(null)
+  const runs = useResource(createdRun?.id ?? 'runs', getRuns), config = useResource('config', getConfig)
   const route = useRoute()
   const [menu, setMenu] = useState(false)
   const [count, setCount] = useState(0)
   const menuRef = useRef<HTMLElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
-  const selected = runs.result?.data?.find(run => run.id === route?.run)
+  const selected = runs.result?.data?.find(run => run.id === route?.run) ?? (createdRun?.id === route?.run ? createdRun : null)
+  const opened = useCallback((id: string) => { setCreatedRun({ id, project: id }); window.location.hash = href(id, 'runs') }, [])
   const screen = route?.screen ?? 'overview'
   useEffect(() => {
     const latest = runs.result?.data?.[0]
-    if (latest && (!route || !runs.result?.data?.some(run => run.id === route.run))) window.location.replace(href(latest.id, 'overview'))
-  }, [runs.result, route])
+    if (latest && (!route || (!runs.result?.data?.some(run => run.id === route.run) && createdRun?.id !== route.run))) window.location.replace(href(latest.id, 'overview'))
+  }, [runs.result, route, createdRun])
   useEffect(() => {
     if (!menu) return
     const previous = document.activeElement as HTMLElement | null
@@ -82,10 +89,10 @@ export default function App() {
   return <><a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Skip to content</a><div className="mobile-bar"><Brand /><button ref={toggleRef} className="btn menu-toggle" aria-label="Open navigation" aria-expanded={menu} aria-controls="sidebar" onClick={() => setMenu(true)}>Menu</button></div><div className="app">
     {menu && <button className="menu-scrim" aria-label="Close navigation" tabIndex={-1} onClick={() => setMenu(false)} />}
     <aside id="sidebar" ref={menuRef} className={`sidebar ${menu ? 'open' : ''}`} aria-label="Project navigation"><button className="btn close-menu" onClick={() => setMenu(false)}>Close menu</button><Brand />
-      {!runs.result ? <Loading kind="control" /> : !runs.result.data ? <ErrorBlock error={runs.result.error} retry={runs.retry} /> : !runs.result.data.length ? <p className="muted small">No saved runs.</p> : <label className="sr-only-label"><span className="sr-only">Project run</span><select aria-label="Project run" className="input" value={selected?.id ?? ''} onChange={event => { window.location.hash = href(event.target.value, 'overview'); setMenu(false) }}>{runs.result.data.map(run => <option key={run.id} value={run.id}>{run.project.split(/[\\/]/).pop() || run.id}{run.updated ? ` · ${new Date(run.updated).toLocaleDateString()}` : ''}</option>)}</select></label>}
+      {!runs.result ? <Loading kind="control" /> : !runs.result.data ? <ErrorBlock error={runs.result.error} retry={runs.retry} /> : !runs.result.data.length ? <p className="muted small">No saved runs.</p> : <label className="sr-only-label"><span className="sr-only">Project run</span><select aria-label="Project run" className="input" value={selected?.id ?? ''} onChange={event => { window.location.hash = href(event.target.value, 'overview'); setMenu(false) }}>{createdRun && !runs.result.data.some(run => run.id === createdRun.id) && <option value={createdRun.id}>{createdRun.project}</option>}{runs.result.data.map(run => <option key={run.id} value={run.id}>{run.project.split(/[\\/]/).pop() || run.id}{run.updated ? ` · ${new Date(run.updated).toLocaleDateString()}` : ''}</option>)}</select></label>}
       <nav aria-label="Workspace">{screens.map(item => <a className="nav-item" aria-current={screen === item ? 'page' : undefined} key={item} href={href(selected?.id ?? route?.run ?? '', item)} onClick={() => setMenu(false)}><Icon screen={item} /><span>{screenNames[item]}</span>{item === 'needs' && count > 0 && <span className="nav-count">{count}</span>}</a>)}</nav>
       <div className="bottom"><div className="model-line">{!config.result ? <span className="skeleton" aria-label="Loading model configuration">Checking model…</span> : !config.result.data ? <div className="stack"><span>Replay — no model</span><button className="text-button small" onClick={config.retry}>Retry configuration</button></div> : config.result.data.offline || !config.result.data.key_set ? 'Replay — no model' : `${config.result.data.model} · key set`}</div><ThemeToggle /></div>
     </aside>
-    <main className="canvas" id="main" tabIndex={-1}>{selected ? <RunContent key={selected.id} id={selected.id} screen={screen} query={route?.query ?? new URLSearchParams()} count={setCount} /> : <><header className="title-row"><h1>{screenNames[screen]}</h1></header><section className="panel">{!runs.result ? <Loading kind="map" /> : !runs.result.data ? <ErrorBlock error={runs.result.error} retry={runs.retry} /> : <Empty>No saved project runs. Add a run through Interlock to begin reviewing.</Empty>}</section></>}</main>
+    <main className="canvas" id="main" tabIndex={-1}>{selected ? <RunContent key={selected.id} id={selected.id} screen={screen} query={route?.query ?? new URLSearchParams()} count={setCount} opened={opened} /> : <><header className="title-row"><h1>{screenNames[screen]}</h1></header><section className="panel">{!runs.result ? <Loading kind="map" /> : !runs.result.data ? <ErrorBlock error={runs.result.error} retry={runs.retry} /> : <Empty>No saved project runs. Add a run through Interlock to begin reviewing.</Empty>}</section></>}</main>
   </div></>
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveReview } from './api'
 import { Empty, ErrorBlock, Modal, PageImage, Pill } from './components'
-import { fileName, findingKey, labels, latestReview, packages, verdicts, words } from './derive'
+import { complianceRows, fileName, findingKey, labels, latestReview, verdicts, words } from './derive'
 import { href } from './router'
 import type { ExtractResult, Finding, Requirement, Review, RunData, Verdict } from './types'
 
@@ -39,7 +39,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: { run: Run
 }
 
 export default function Compliance({ run, query, retry, reviewed }: { run: RunData; query: URLSearchParams; retry: () => void; reviewed: (review: Review) => void }) {
-  const rows = packages(run)
+  const rows = complianceRows(run)
   const current = rows.find(row => row.step === query.get('step')) ?? rows.find(row => row.name === query.get('pkg')) ?? rows[0]
   const filter = verdicts.find(value => value === query.get('verdict'))
   const findings = current?.data.findings.filter(finding => !filter || finding.verdict === filter) ?? []

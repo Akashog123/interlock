@@ -20,6 +20,9 @@ const input = (value: unknown) => object(value) && typeof value.package === 'str
 const interfaceResult = (value: unknown) => object(value) && ['fault_duty', 'voltage_match', 'secondary_protection', 'ups_bypass', 'chiller_feeder'].includes(String(value.rule)) && typeof value.from_package === 'string' && typeof value.to_package === 'string' && ['PASS', 'INVESTIGATE', 'INDETERMINATE'].includes(String(value.state)) && rows(value.inputs, input) && typeof value.calc === 'string' && ['result', 'limit', 'margin_pct'].every(key => value[key] == null || finite(value[key])) && strings(value.assumptions) && strings(value.needs) && typeof value.action === 'string'
 const review = (value: unknown) => object(value) && typeof value.key === 'string' && ['accept', 'override', 'resolve', 'reopen'].includes(String(value.decision)) && typeof value.time === 'string' && Number.isFinite(Date.parse(value.time)) && typeof value.note === 'string' && typeof value.reviewer === 'string'
 const packageRecord = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && typeof value.type === 'string' && typeof value.doc === 'string')
+const summary = (value: unknown) => object(value) && ['cost_usd', 'seconds'].every(key => value[key] == null || finite(value[key])) && (value.steps == null || rows(value.steps, row => typeof row === 'string' || (object(row) && typeof row.step === 'string' && (row.error == null || typeof row.error === 'string') && (row.reason == null || typeof row.reason === 'string') && (row.skipped == null || typeof row.skipped === 'boolean' || typeof row.skipped === 'string'))))
+const pageText = (value: unknown) => value == null || (object(value) && Number.isInteger(value.page) && Number(value.page) >= 1 && typeof value.text === 'string')
+const changes = (value: unknown) => rows(value, row => object(row) && ['modified', 'added', 'removed'].includes(String(row.type)) && ['layout', 'value', 'wording'].includes(String(row.class)) && typeof row.requirement === 'boolean' && pageText(row.old) && pageText(row.new) && typeof row.removed_words === 'string' && typeof row.added_words === 'string')
 function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
@@ -27,10 +30,10 @@ function validStep(key: string, value: unknown): boolean {
   if (!object(value.run) || typeof value.run.tool !== 'string') return false
   if (key === 'extract') return rows(value.requirements, row => cite(row) && object(row) && typeof row.id === 'string' && typeof row.parameter === 'string') && object(value.coverage) && finite(value.coverage.units) && finite(value.coverage.accounted) && strings(value.needs_human) && typeof value.doc === 'string'
   if (key.startsWith('package_') || key.startsWith('submittal_')) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
-  if (key.startsWith('changes')) return rows(value.rerun, interfaceResult) && strings(value.untouched) && strings(value.needs_human)
+  if (key.startsWith('changes')) return typeof value.same_document === 'boolean' && typeof value.addendum_like === 'boolean' && changes(value.changes) && rows(value.repointed, row => object(row) && typeof row.id === 'string' && Number.isInteger(row.old_page) && (row.new_page === null || Number.isInteger(row.new_page)) && ['unchanged', 'moved', 'stale', 'removed'].includes(String(row.status))) && rows(value.rerun, interfaceResult) && strings(value.untouched) && strings(value.needs_human)
   if (key === 'interfaces') return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
-  if (key === 'dates') return rows(value.results, row => object(row) && typeof row.item === 'string' && finite(row.spare_days_min) && finite(row.spare_days_max) && ['on_track', 'at_risk', 'past_order_by'].includes(String(row.state)))
-  if (key === 'level') return rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items)))
+  if (key === 'dates') return rows(value.results, row => object(row) && typeof row.item === 'string' && typeof row.order_by_earliest === 'string' && Number.isFinite(Date.parse(row.order_by_earliest)) && typeof row.order_by_latest === 'string' && Number.isFinite(Date.parse(row.order_by_latest)) && typeof row.calc === 'string' && finite(row.spare_days_min) && finite(row.spare_days_max) && ['on_track', 'at_risk', 'past_order_by'].includes(String(row.state)))
+  if (key === 'level') return rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items)))
   return false
 }
 /** Keep malformed blocks local so the rest of a saved run can still be reviewed. */
@@ -38,13 +41,14 @@ export async function getRun(id: string): Promise<Result<RunData>> {
   const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}`)
   if (result.error) return { data: null, error: result.error }
   const data = result.data
-  if (!object(data) || !object(data.summary) || !object(data.steps) || !rows(data.reviews, review) || !['cost_usd', 'seconds'].every(key => data.summary && object(data.summary) && (data.summary[key] == null || finite(data.summary[key])))) return { data: null, error: 'This run has an unreadable structure. Please retry.' }
+  if (!object(data) || !object(data.summary) || !summary(data.summary) || !object(data.steps) || !rows(data.reviews, review)) return { data: null, error: 'This run has an unreadable structure. Please retry.' }
   const steps = Object.fromEntries(Object.entries(data.steps).map(([key, value]) => [key, validStep(key, value) && !(object(value) && value.error) ? value : { error: object(value) && typeof value.error === 'string' && value.error.trim() ? value.error : 'This step could not be read. Please retry.', findings: [], results: [], rerun: [], untouched: [], needs_human: [], doc: '', run: { tool: key } }])) as Record<string, Step>
-  return { data: { id, summary: data.summary, steps, reviews: data.reviews as Review[] }, error: null }
+  const revisions = rows(data.revisions, row => object(row) && typeof row.old === 'string' && !!row.old.trim() && typeof row.new === 'string' && !!row.new.trim()) ? data.revisions as RunData['revisions'] : undefined
+  return { data: { id, summary: data.summary, steps, reviews: data.reviews as Review[], revisions }, error: null }
 }
 export async function getRuns(): Promise<Result<SavedRun[]>> {
   const result = await request<unknown>('/api/runs')
-  return result.error ? { data: null, error: result.error } : Array.isArray(result.data) && result.data.every(row => object(row) && typeof row.id === 'string' && typeof row.project === 'string') ? { data: result.data as SavedRun[], error: null } : { data: null, error: 'The run list could not be read. Please retry.' }
+  return result.error ? { data: null, error: result.error } : Array.isArray(result.data) && result.data.every(row => object(row) && summary(row) && typeof row.id === 'string' && typeof row.project === 'string' && (row.updated == null || (typeof row.updated === 'string' && Number.isFinite(Date.parse(row.updated))))) ? { data: result.data as SavedRun[], error: null } : { data: null, error: 'The run list could not be read. Please retry.' }
 }
 export async function getConfig(): Promise<Result<Config>> {
   const result = await request<unknown>('/api/config')
@@ -61,4 +65,31 @@ export async function getPage(doc: string, page: number, quote: string): Promise
     if (!response.headers.get('Content-Type')?.startsWith('image/')) return { data: null, error: 'This response is not a page image. Please retry.' }
     return { data: { url: URL.createObjectURL(await response.blob()), highlight: response.headers.get('X-Highlight') === 'found' }, error: null }
   } catch { return { data: null, error: 'Could not load this page. Please retry.' } }
+}
+
+export interface RunStatus { state: 'running' | 'done' | 'failed'; error: string | null }
+export async function startDemo(name: string): Promise<Result<{ id: string; state: 'running' }>> {
+  const runs = await getRuns()
+  if (!runs.data) return { data: null, error: runs.error }
+  if (runs.data.some(run => run.id === name)) return { data: null, error: 'A run with this name already exists. Wait until the next minute before running the demo again.' }
+  const result = await request<unknown>('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, manifest: 'examples/demo/project.json' }) })
+  return result.error ? { data: null, error: result.error } : object(result.data) && result.data.id === name && result.data.state === 'running' ? { data: { id: name, state: 'running' }, error: null } : { data: null, error: 'Could not confirm the new run. Refresh Runs before trying again.' }
+}
+export async function getRunStatus(name: string): Promise<Result<RunStatus>> {
+  const result = await request<unknown>(`/api/runs/${encodeURIComponent(name)}/status`)
+  return result.error ? { data: null, error: result.error } : object(result.data) && ['running', 'done', 'failed'].includes(String(result.data.state)) && (result.data.error == null || typeof result.data.error === 'string') ? { data: result.data as unknown as RunStatus, error: null } : { data: null, error: 'The run status could not be read. Please retry.' }
+}
+/** Poll without overlapping calls; cleanup also discards an in-flight response. */
+export function pollRun(name: string, changed: (status: RunStatus) => void, error: (text: string) => void): () => void {
+  let active = true
+  let timer: ReturnType<typeof setTimeout>
+  const poll = async () => {
+    const result = await getRunStatus(name)
+    if (!active) return
+    if (result.error) error(result.error)
+    else if (result.data) changed(result.data)
+    if (result.error || result.data?.state === 'running') timer = setTimeout(poll, 3000)
+  }
+  timer = setTimeout(poll, 3000)
+  return () => { active = false; clearTimeout(timer) }
 }
