@@ -38,20 +38,21 @@ NEEDS_HUMAN_BELOW = 0.70
 
 PackageType = Literal[
     "transformer", "switchboard", "switchgear", "ups", "chiller", "feeder",
-    "generator", "utility", "panelboard", "other",
+    "generator", "utility", "panelboard", "ats", "other",
 ]
 
 # Canonical value names a PackageRecord may carry, per package type. Interface
 # rules read only these names. Unit after the colon.
 PARAMS: dict[str, dict[str, str]] = {
     "transformer": {"kva": "kVA", "primary_v": "V", "secondary_v": "V", "phases": "count",
-                    "hz": "Hz", "impedance_pct": "%", "impedance_min_pct": "%"},
+                    "hz": "Hz", "impedance_pct": "%", "impedance_min_pct": "%",
+                    "secondary_ln_v": "V"},  # line-to-neutral; present only for a wye secondary (480Y/277)
     "switchboard": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
-                    "main_breaker_a": "A", "series_rated": "bool"},
+                    "main_breaker_a": "A", "series_rated": "bool", "gfp": "bool"},
     "switchgear": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
-                   "main_breaker_a": "A", "series_rated": "bool"},
+                   "main_breaker_a": "A", "series_rated": "bool", "gfp": "bool"},
     "panelboard": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
-                   "main_breaker_a": "A", "series_rated": "bool"},
+                   "main_breaker_a": "A", "series_rated": "bool", "gfp": "bool"},
     "ups": {"bypass_v_min": "V", "bypass_v_max": "V", "bypass_hz_min": "Hz",
             "bypass_hz_max": "Hz", "phases": "count", "wires": "count"},
     "chiller": {"voltage_v": "V", "phases": "count", "hz": "Hz", "mca_a": "A", "mocp_a": "A",
@@ -60,6 +61,8 @@ PARAMS: dict[str, dict[str, str]] = {
     "generator": {"kva": "kVA", "voltage_v": "V", "phases": "count", "hz": "Hz",
                   "subtransient_x_pct": "%"},
     "utility": {"fault_mva": "MVA", "voltage_v": "V"},
+    # Automatic transfer switch: continuous rating and withstand and closing rating (UL 1008).
+    "ats": {"voltage_v": "V", "phases": "count", "hz": "Hz", "ampere_a": "A", "wcr_ka": "kA"},
     "other": {"voltage_v": "V", "phases": "count", "hz": "Hz", "voltage_tol_pct": "%"},
 }
 
@@ -134,7 +137,8 @@ class InterfaceInput(BaseModel):
 
 
 class InterfaceResult(BaseModel):
-    rule: Literal["fault_duty", "voltage_match", "secondary_protection", "ups_bypass", "chiller_feeder"]
+    rule: Literal["fault_duty", "voltage_match", "secondary_protection", "ups_bypass", "chiller_feeder",
+                  "generator_ats", "ground_fault"]
     from_package: str
     to_package: str
     state: State
