@@ -1,1 +1,154 @@
 # Interlock
+
+Specialist procurement agents for Amber. Interlock checks each supplier package against the buyer's spec, then checks the packages against each other, and says which approved design assumption a new submittal breaks. Every value comes with the document, page and exact quote it came from. Amber calls it over MCP.
+
+> Every package passed its own check. Here is the one that breaks the design, the page it's on, and the study that now needs updating.
+
+Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division · Team: _names and colleges to be added_
+
+## The problem
+
+On a data center job, the transformer and the switchboard are often bought from different suppliers. A public RFQ says it outright: the two bids "will be considered and awarded separately" (EBMUD RFQ 2406, p. 3). Each supplier's submittal is checked against its own section of the spec. Nobody owns the interface.
+
+Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. But IEEE C57.12.00 allows -7.5% on impedance, so the fault current at the switchboard can reach 3,608 A ÷ 5.32% = **67.8 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
+
+## Run it
+
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone <this repository> interlock && cd interlock
+uv sync
+```
+
+**1. See it work without a model or key (about 10 seconds).** Replays the bundled demo from recorded model answers, then scores it against the labels:
+
+```bash
+uv run python scripts/replay_demo.py
+```
+
+The replay is labelled as a replay. It reuses answers recorded with the model named in `examples/demo/recorded_cache/RECORDING.json`; new documents need a model.
+
+**2. Run it on your own documents.** Copy `.env.example` to `.env` and set a provider:
+
+```bash
+INTERLOCK_PROVIDER=openai        # openai | anthropic | gemini
+INTERLOCK_MODEL=gpt-6.1-terra
+INTERLOCK_API_KEY=...
+INTERLOCK_BASE_URL=              # optional: any OpenAI-compatible endpoint (proxy, OpenRouter, vLLM, Ollama)
+```
+
+```bash
+uv run interlock run examples/demo/project.json --out runs/demo     # a whole project from a manifest
+uv run interlock extract data/raw/your_spec.pdf --pages 85-93       # one spec section
+```
+
+`interlock run` writes one JSON file per step and `interlock_report.xlsx` into the output folder (inside `runs/`).
+
+**3. Connect Amber (or any MCP client).**
+
+```json
+{"mcpServers": {"interlock": {"command": "uv", "args": ["--directory", "/path/to/interlock", "run", "interlock", "serve"]}}}
+```
+
+Or over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/mcp`).
+
+`python mock_amber.py examples/demo/project.json` starts the server as a subprocess, then plays Amber: it lists the tools, calls them in order over MCP, and narrates the result.
+
+Docker files (`Dockerfile`, `compose.yaml`) are included. They have not yet been built on our machine.
+
+## The tools
+
+| Tool | Takes | Returns |
+|---|---|---|
+| `extract_requirements` | A spec PDF and page range | Every requirement with its quote and page, numeric ones with operator, value and unit. Coverage: "N of N text units accounted for" |
+| `check_submittal` | Requirements, a supplier document, the package | One finding per requirement: complies, deviates, missing or needs_human, with the supplier's quote and page. Plus the package's cited ratings |
+| `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
+| `check_interfaces` | Package ratings and which feeds which | Five cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
+| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run. The rest are listed as untouched |
+| `level_bids` | Requirements, bids with cited prices, findings per bidder | A requirement × bidder table, gaps no bidder meets, and either a recommended award with cited reasons or the open items that block one |
+| `date_consequence` | Required-on-site date, lead time range, review days | Order-by date range, spare days, and on_track, at_risk or past_order_by |
+| `run_project` | A JSON project manifest | All of the above in order, saved as JSON plus an Excel report |
+
+All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), so one tool's output feeds the next tool's input.
+
+## How it decides
+
+- **The model proposes, code decides.** The model reads documents and proposes values and quotes. Code makes every comparison, verdict and calculation. The model is never asked whether a number complies or whether two packages fit.
+- **No value without its quote.** A quote must be on its cited page and must contain the value (numbers compared after unit conversion, token by token, so 5.75 never matches 15.75). Anything else is rejected and counted. The service re-checks every quote again at the tool boundary; it never trusts a "verified" flag it receives.
+- **The extractor only classifies text we give it.** Every sentence, list item and table row in the page range gets an id. The model must classify each one, so coverage is counted, not estimated.
+- **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check.
+- **Interface screens state their assumptions.** Utility treated as unlimited unless its fault level is given; motor contribution not included; three-phase symmetrical only; not valid for arc flash or ground faults. PASS needs a 10% margin below the rating, our choice because motors are left out.
+
+| Rule | Check | Basis |
+|---|---|---|
+| Fault duty | Transformer let-through current vs switchboard short-circuit rating | FLA ÷ Zmin; IEEE C57.12.00 / C57.12.01 impedance tolerance (-7.5% above 2.5% Z, else -10%), or the guaranteed minimum if stated |
+| Voltage match | Source vs load voltage, phases, frequency | ANSI C84.1 / NEMA MG-1 utilization voltages (460 V motors on 480 V systems) |
+| Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(B), next standard size per NEC 240.6(A) |
+| UPS bypass | Source within the UPS bypass voltage and frequency range; wiring | UPS data sheet values |
+| Chiller feeder | Conductor ampacity ≥ MCA; breaker ≤ MOCP | Chiller data sheet values |
+
+## Results so far
+
+**Bundled demo.** Eight sample PDFs we wrote, every page marked as a sample. Labels are generated from the same data as the documents and have not yet been checked by a person. Scored by `eval/scorecard.py`:
+
+| Outcome | Result | Target |
+|---|---|---|
+| Requirements found (recall) | 100% | ≥ 95% |
+| Requirements not invented (precision) | 91.8% | ≥ 90% |
+| Verdict accuracy | 100% (196 findings) | ≥ 90% |
+| Deviations marked "complies" | **0** | 0 |
+| Interface results vs hand calculation | 100% | 100% |
+| Changes found (precision / recall) | 100% / 100% | ≥ 90% |
+| Award state and bidder | 100% | 100% |
+| Quotes re-found on their page | 457 of 457 | all |
+| Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
+
+These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
+
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), the extractor accounted for 350 of 350 text units and returned 286 requirements (44 numeric); every one of the 286 quotes was found again on its page by an independent check. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+
+The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 27); our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. That is the intended direction: an upper bound.
+
+## Models, cost and speed
+
+Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $5.00 per million input / output tokens (OpenAI standard pricing):
+
+| Run | Cost | Time |
+|---|---|---|
+| `extract_requirements`, EBMUD pp. 85-103 (19 pages, 350 text units) | $0.152 | 152 s |
+| `extract_requirements`, demo spec (6 pages) | $0.026 | 59 s |
+| `check_submittal`, one supplier document | about $0.019 | about 46 s |
+| `build_package`, one document | about $0.004 | about 13 s |
+| Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
+| Whole demo project, live | $0.150 | 226 s |
+| Whole demo project, replayed | $0 | about 7 s |
+
+Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
+
+## What it does not do
+
+- It does not replace a fault study, an arc-flash study or an engineer's review. Interface results are screens with stated assumptions.
+- It does not read scanned pages or drawings without a text layer; those are handed to a person.
+- It does not apply addenda written as instructions ("change 5.75% to 5.5%"); it flags them.
+- It does not predict lead times or find alternative products.
+- Links between packages come from the caller or from quoted spec text; it does not read one-line diagrams.
+
+## Repository
+
+```
+src/interlock/   schema (shared data contract), docs, units, evidence, extract, submittal,
+                 interfaces, changes, leveling, dates, llm + providers, service, server, export
+eval/            scorecard.py, reverify.py, LABELS.md, gold/
+examples/demo/   sample documents (ours), project.json, recorded model answers
+scripts/         fetch_data.py, record_demo.py, replay_demo.py
+tests/           934 tests covering the edge cases listed in the build plan
+```
+
+Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
+
+CI (`.github/workflows/ci.yml`) is set up to run lint, the tests and the offline demo replay with its scorecard on every push, with no secrets. It has not run yet: the repository is not published.
+
+## License
+
+To be decided once the hackathon's IP terms are published.
