@@ -65,7 +65,7 @@
   "dates": [
     {
       "item": "t1",
-      "required_on_site": "2027-06-01",
+      "required_on_site": "2027-08-01",
       "lead_time_weeks_min": 30,
       "lead_time_weeks_max": 38,
       "review_days": 21

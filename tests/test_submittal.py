@@ -658,3 +658,12 @@ def test_parallel_calls_preserve_sequential_results(monkeypatch, tool, batch_err
         assert len(sequential.threads[shape]) == 1
         assert len(parallel.threads[shape]) > 1
         assert parallel.completed[shape] == list(reversed(sequential.completed[shape]))
+
+
+def test_blank_page_hands_off_only_what_was_not_found(monkeypatch) -> None:
+    """Planner review (demo run): one blank page turned all 23 switchboard findings into hand-offs."""
+    pages = ["Capacity Rating: 500 kVA" + PADDING, ""]
+    found = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(**candidate("500"))])).findings[0]
+    assert found.verdict == "complies"
+    absent = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(found=False, value=None)])).findings[0]
+    assert absent.verdict == "needs_human" and "page(s) 2 have no text layer" in absent.reason

@@ -307,6 +307,26 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     return output
 
 
+def _attach_qualifying_standards(items: list[Requirement]) -> list[Requirement]:
+    """A standard named in the same quote as a numeric requirement ("5.75 percent minimum,
+    tolerance per IEEE C57.12.00") says how that value is measured; it is not a separate
+    demand that the supplier cite the standard. Attach it to the numeric requirement.
+    A standard standing alone ("designed in accordance with IEEE C57.12.00") stays its own."""
+    numeric = {}
+    for r in items:
+        if r.kind == "numeric":
+            numeric.setdefault(docs.norm(r.quote), []).append(r)
+    kept = []
+    for r in items:
+        hosts = numeric.get(docs.norm(r.quote), [])
+        if r.operator == "standard" and r.standard and hosts:
+            for host in hosts:
+                host.standard = host.standard or r.standard
+            continue
+        kept.append(r)
+    return kept
+
+
 def _classify(batch: list[TextUnit], model: LLM, prompt: str) -> tuple[ExtractionResponse | None, str | None]:
     """Delegate transport and schema retries to the shared client."""
     payload = json.dumps({"units": [vars(item) for item in batch]}, ensure_ascii=False)
@@ -394,15 +414,17 @@ def extract_requirements(doc: str, first_page: int | None = None,
                 result.needs_human.append(f"{item.id}: multiple sections share this page: {', '.join(titles)}")
             proposals = sorted(entry.requirements, key=lambda p: (docs.norm(item.text).find(docs.norm(p.quote)), p.parameter, p.value or ""))
             seen = set()
+            built = []
             for proposal in proposals:
                 expand = sum(docs.norm(p.quote) == docs.norm(proposal.quote) for p in proposals) == 1
-                for requirement in _requirements(proposal, item, pages, result, heading, expand):
-                    key = (requirement.quote, requirement.parameter, requirement.kind,
-                           requirement.operator, requirement.value, requirement.value_max, requirement.unit)
-                    if key not in seen:
-                        requirement.id = f"R{len(result.requirements) + 1:03}"
-                        result.requirements.append(requirement)
-                        seen.add(key)
+                built.extend(_requirements(proposal, item, pages, result, heading, expand))
+            for requirement in _attach_qualifying_standards(built):
+                key = (requirement.quote, requirement.parameter, requirement.kind,
+                       requirement.operator, requirement.value, requirement.value_max, requirement.unit)
+                if key not in seen:
+                    requirement.id = f"R{len(result.requirements) + 1:03}"
+                    result.requirements.append(requirement)
+                    seen.add(key)
         result.coverage.requirements = len(result.requirements)
     except Exception as exc:  # noqa: BLE001 - fatal errors return the tool's structured contract
         reason = ("document not found" if isinstance(exc, FileNotFoundError) else

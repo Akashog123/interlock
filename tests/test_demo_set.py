@@ -218,7 +218,7 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
     assert all((folder / path).is_file() for path in paths)
     assert manifest["links"] == [{"from": "t1", "to": "msb1"}] and manifest["series_forbidden"]
     assert manifest["changes"][0]["package"] == manifest["bids"]["package"] == "t1"
-    assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-06-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38, "review_days": 21}]
+    assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38, "review_days": 21}]
     for bid in manifest["bids"]["bids"]:
         checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))
     meta = json.loads((gold / "set.json").read_text(encoding="utf-8"))

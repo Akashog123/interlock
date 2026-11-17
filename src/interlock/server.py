@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -155,6 +156,8 @@ def cli(argv: list[str] | None = None) -> int:
     reverify.add_argument("directory", type=Path)
     commands.add_parser("models", help="Show provider/model and whether a key is configured")
     args = parser.parse_args(argv)
+    # Keep the CLI output to results; request lines from the HTTP client are noise here.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         if args.command == "serve":
             if args.http:

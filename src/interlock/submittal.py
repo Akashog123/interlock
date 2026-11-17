@@ -290,10 +290,15 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
                 if errors[req.id]:
                     findings.append(_human(req, doc, "not checked: " + "; ".join(dict.fromkeys(errors[req.id])),
                                            "model" if words else "none"))
-                elif docs.empty_pages(pages):
-                    findings.append(_human(req, doc, "search incomplete: page has no text layer"))
                 else:
-                    findings.append((_words if words else _numeric)(req, doc, pages, collected[req.id]))
+                    finding = (_words if words else _numeric)(req, doc, pages, collected[req.id])
+                    blank = docs.empty_pages(pages)
+                    if blank and finding.verdict == "missing":
+                        # Not found, but it may be on a page we cannot read. A value verified
+                        # on a readable page stands; only absence is in doubt.
+                        finding = _human(req, doc, "not found on readable pages; page(s) "
+                                         f"{', '.join(map(str, blank))} have no text layer")
+                    findings.append(finding)
     return findings
 
 

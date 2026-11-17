@@ -237,7 +237,7 @@ def generate(root: Path) -> None:
         if package == "transformer" and not substitution:
             pages[MINIMUM["page"] - 1].append(MINIMUM["quote"])
         if not bidder and package == "transformer":
-            pages[0].extend(["Required on site: 2027-06-01", "Lead time: 30 to 38 weeks", "Review cycle: 21 days"])
+            pages[0].extend(["Required on site: 2027-08-01", "Lead time: 30 to 38 weeks", "Review cycle: 21 days"])
         if bidder == "C":
             pages[2].append(INJECTION)
         write_pdf(demo / f"{doc}.pdf", pages, blank_page=3 if package == "switchboard" else None)
@@ -251,7 +251,7 @@ def generate(root: Path) -> None:
                     "links": [{"from": "t1", "to": "msb1"}], "series_forbidden": True,
                     "changes": [{"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
                     "bids": {"package": "t1", "bids": bids},
-                    "dates": [{"item": "t1", "required_on_site": "2027-06-01", "lead_time_weeks_min": 30,
+                    "dates": [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30,
                                 "lead_time_weeks_max": 38, "review_days": 21}]}
     write_json(demo / "project.json", manifest)
     write_json(gold / "set.json", {"set": "ours_demo", "blind": False, "labelled_by": "make_demo.py (synthetic)",

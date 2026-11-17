@@ -517,3 +517,25 @@ def test_same_dimension_values_are_not_split_into_one_parameter(parameter, value
     quote = "Basic Impulse Insulation Level (BIL): a) Primary: 45 kV b) Secondary: 30 kV"
     result = run(proposed(quote, parameter=parameter, value=value, unit="kV"))
     assert [(r.parameter, r.value) for r in result.requirements] == expected
+
+
+def test_standard_qualifying_a_value_is_attached_not_separate() -> None:
+    """Planner review (demo run): 'tolerance per IEEE C57.12.00' qualifies the 5.75 percent value.
+    As its own requirement it made every bid 'missing' and blocked the award."""
+    quote = "Impedance shall be 5.75 percent minimum, tolerance per IEEE C57.12.00."
+    proposals = [proposed(quote, parameter="impedance_pct", value="5.75", unit="%", operator=">="),
+                 proposed(quote, parameter="impedance_tolerance_standard", kind="words", operator="standard",
+                          value=None, unit=None, standard="IEEE C57.12.00")]
+    fake = FakeClient(lambda items: {"units": [{"id": i["id"], "requirements": proposals, "category": None}
+                                               if quote in i["text"] else
+                                               {"id": i["id"], "requirements": [], "category": "informational"}
+                                               for i in items]})
+    result = extract.extract_requirements(document(quote + " Other text for context here."), llm=llm.LLM(client=fake))
+    assert [(r.parameter, r.operator, r.standard) for r in result.requirements] == [("impedance_pct", ">=", "IEEE C57.12.00")]
+
+
+def test_standalone_standard_stays_a_requirement() -> None:
+    quote = "Transformers shall be designed and tested in accordance with IEEE C57.12.00."
+    result = run(proposed(quote, parameter="design_standard", kind="words", operator="standard",
+                          value=None, unit=None, standard="IEEE C57.12.00"))
+    assert [(r.operator, r.standard) for r in result.requirements] == [("standard", "IEEE C57.12.00")]
