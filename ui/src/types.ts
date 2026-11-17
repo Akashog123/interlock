@@ -15,12 +15,12 @@ export interface Finding {
 export interface PackageValue { value: number; unit: string; cite: Cite }
 export interface Bid { bidder: string; doc: string; price: PackageValue | null; qualifications: Cite[] }
 export interface PackageRecord {
-  package: string; type: 'transformer' | 'switchboard' | 'switchgear' | 'ups' | 'chiller' | 'feeder' | 'generator' | 'utility' | 'panelboard' | 'other'
+  package: string; type: 'transformer' | 'switchboard' | 'switchgear' | 'ups' | 'chiller' | 'feeder' | 'generator' | 'utility' | 'panelboard' | 'ats' | 'other'
   doc: string; supplier_doc: boolean; values: Record<string, PackageValue | null>
 }
 export interface InterfaceInput { package: string; name: string; value: number; unit: string; cite: Cite }
 export interface InterfaceResult {
-  rule: 'fault_duty' | 'voltage_match' | 'secondary_protection' | 'ups_bypass' | 'chiller_feeder'
+  rule: 'fault_duty' | 'voltage_match' | 'secondary_protection' | 'ups_bypass' | 'chiller_feeder' | 'generator_ats' | 'ground_fault'
   from_package: string; to_package: string; state: State; inputs: InterfaceInput[]; calc: string
   result: number | null; limit: number | null; margin_pct: number | null
   assumptions: string[]; action: string; needs: string[]; confidence: number

@@ -2,10 +2,10 @@ import type { Bid, Change, ChangeResult, Cite, DateRun, ExtractResult, Finding, 
 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
-export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder' }
+export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', generator_ats: 'Generator to transfer switch', ground_fault: 'Ground-fault protection' }
 /** One vocabulary for parameters and rule names across the review workspace. */
 export function label(parameter: string, packageType?: string): string {
-  const names: Record<string, string> = { ...ruleNames, sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level' }
+  const names: Record<string, string> = { ...ruleNames, ats: 'transfer switch', ampere_a: 'Continuous rating', wcr_ka: 'Withstand and closing rating', gfp: 'Ground-fault protection', secondary_ln_v: 'Secondary line-to-neutral voltage', subtransient_x_pct: 'Subtransient reactance', sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level' }
   // Package type is reserved for names whose meaning depends on the equipment.
   void packageType
   if (names[parameter]) return names[parameter]
@@ -109,7 +109,7 @@ export function reviewItems(run: RunData): OpenItem[] {
     findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
   }
   for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
-    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${row.rule === 'fault_duty' ? ' kA' : ''} against a ${number(row.limit)}${row.rule === 'fault_duty' ? ' kA rating' : ' limit'}`}`
+    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA' : ''} against a ${number(row.limit)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA rating' : ' limit'}`}`
     need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 4, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
   }
   for (const [step, data] of changeSteps(run)) {

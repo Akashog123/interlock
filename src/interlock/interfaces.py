@@ -28,15 +28,23 @@ RULE_INPUTS: dict[str, dict[str, set[str]]] = {
         "to": {"bypass_v_min", "bypass_v_max", "bypass_hz_min", "bypass_hz_max", "phases", "wires"},
     },
     "chiller_feeder": {"from": {"ampacity_a", "ocpd_a"}, "to": {"mca_a", "mocp_a"}},
+    "generator_ats": {
+        "from": {"kva", "voltage_v", "phases", "hz", "subtransient_x_pct"},
+        "to": {"voltage_v", "phases", "hz", "ampere_a", "wcr_ka"},
+    },
+    "ground_fault": {
+        "from": {"secondary_v", "secondary_ln_v"}, "to": {"main_breaker_a", "gfp"},
+    },
 }
 
 RULES_FOR: dict[tuple[str, str], list[str]] = {
-    ("transformer", board): ["fault_duty", "voltage_match", "secondary_protection"]
+    ("transformer", board): ["fault_duty", "voltage_match", "secondary_protection", "ground_fault"]
     for board in ("switchboard", "switchgear", "panelboard")
 }
 RULES_FOR.update({(source, "ups"): ["ups_bypass"]
                   for source in ("transformer", "utility", "generator", "other")})
 RULES_FOR[("feeder", "chiller")] = ["chiller_feeder"]
+RULES_FOR[("generator", "ats")] = ["generator_ats"]
 RULES_FOR.update({(source, load): ["voltage_match"]
                   for source in ("transformer", "switchboard", "switchgear", "panelboard", "generator", "other")
                   for load in ("chiller", "other")})
@@ -53,6 +61,8 @@ STANDARD_AMPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110,
                  700, 800, 1000, 1200, 1600, 2000, 2500, 3000, 4000, 5000, 6000)
 # NEC 450.3(B), secondary protection screening multiplier.
 SECONDARY_FACTOR = 1.25
+# NEC 230.95, 215.10 and 240.13: equipment ground-fault protection screening thresholds.
+GFP_AMPS, GFP_GROUND_VOLTS, GFP_LINE_VOLTS = 1000, 150, 600
 FAULT_ACTION = ("The fault study assumed different values. Update it with this submittal's "
                 "values before release for manufacture.")
 LINK_NEED = "which package feeds which (one-line diagram or caller)"
@@ -79,8 +89,8 @@ def _read(out: InterfaceResult, package: PackageRecord, name: str,
         out.needs.append(f"unknown unit for {name}: {item.unit} (expected {unit})")
         return None
     value = item.value
-    valid = isfinite(value) and (value >= 0 if name in {"series_rated", "voltage_tol_pct"} else value > 0)
-    if name == "series_rated":
+    valid = isfinite(value) and (value >= 0 if unit == "bool" or name == "voltage_tol_pct" else value > 0)
+    if unit == "bool":
         valid = valid and value in (0, 1)
     if name in {"phases", "wires"}:
         valid = valid and value.is_integer()
@@ -280,6 +290,109 @@ def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResul
     return _finish(out, all(checks))
 
 
+def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Screen matching ratings, continuous current and UL 1008 withstand current independently."""
+    out = _start("generator_ats", source, load)
+    out.assumptions = [
+        "transfer switch continuous rating compared with generator full-load current (sizing practice, not a code minimum)",
+        "printed subtransient reactance used with no tolerance; a lower actual X″d raises fault current; utility and motor contribution not included",
+        "UL 1008 withstand and closing rating; PASS line is 90% of rating: our screening margin, not a standard requirement",
+    ]
+    kva = _read(out, source, "kva")
+    volts, rated = _read(out, source, "voltage_v"), _read(out, load, "voltage_v")
+    phases, load_phases = _read(out, source, "phases"), _read(out, load, "phases")
+    hz, load_hz = _read(out, source, "hz"), _read(out, load, "hz")
+    reactance = _read(out, source, "subtransient_x_pct")
+    out.needs = [need.replace("subtransient_x_pct", "subtransient reactance (subtransient_x_pct)") for need in out.needs]
+    amps, rating = _read(out, load, "ampere_a"), _read(out, load, "wcr_ka")
+    if phases is not None and phases not in (1, 3):
+        out.needs.append("generator phases must be 1 or 3 for full-load current")
+        phases = None
+    checks: list[bool] = []
+    calculations: list[str] = []
+    for name, actual, expected in (("voltage V", volts, rated), ("phases", phases, load_phases), ("Hz", hz, load_hz)):
+        if actual is not None and expected is not None:
+            checks.append(actual == expected)
+            calculations.append(f"{name} {actual:g} vs {expected:g}: {checks[-1]}")
+    current = None
+    if kva is not None and volts is not None and phases in (1, 3):
+        # Single/three-phase apparent-power relation; kVA to VA and A to kA are SI conversions.
+        divisor = sqrt(3) * volts if phases == 3 else volts
+        fla = kva * 1000 / divisor
+        if not isfinite(fla) or fla <= 0:
+            out.needs.append("full-load current outside supported numeric range")
+        else:
+            calculations.append(f"FLA = {kva:g} x 1000 / ({'sqrt(3) x ' if phases == 3 else ''}{volts:g}) = {fla:.1f} A")
+            if amps is not None:
+                checks.append(amps >= fla)
+                calculations.append(f"continuous rating {amps:g} A >= FLA {fla:.1f} A: {checks[-1]}")
+            if reactance is not None:
+                try:
+                    current = fla / (reactance / 100) / 1000
+                except ArithmeticError:
+                    current = float("inf")
+                if not isfinite(current) or current <= 0:
+                    out.needs.append("fault current outside supported numeric range")
+                    current = None
+                else:
+                    calculations.append(f"I = {fla:.4f} / ({reactance:g} / 100) / 1000 = {current:.2f} kA")
+                    if rating is not None:
+                        checks.append(current <= PASS_FRACTION * rating)
+                        calculations.append(f"PASS line = {PASS_FRACTION:g} x WCR {rating:g} = {PASS_FRACTION * rating:g} kA (UL 1008)")
+    out.calc = "; ".join(calculations)
+    _finish(out, all(checks), current, rating)
+    if out.result is not None:
+        out.result = round(current, 2)
+    if checks and not all(checks):
+        # A computed out-of-range half remains visible even if another half is missing.
+        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["INVESTIGATE"]
+        out.action = "Have an engineer review the interface before release for manufacture."
+    return out
+
+
+def ground_fault(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Screen the NEC equipment protection threshold, leaving exceptions to the engineer."""
+    out = _start("ground_fault", source, load)
+    out.assumptions = [
+        "NEC 230.95 (services), 215.10 (feeders) and 240.13 (building disconnects)",
+        "solidly grounded assumed from the wye rating",
+        "exceptions (continuous industrial process, fire pumps, protection provided upstream) are the engineer's",
+    ]
+    breaker = _read(out, load, "main_breaker_a", optional=True)
+    volts = _read(out, source, "secondary_v", optional=True)
+    neutral = _read(out, source, "secondary_ln_v", optional=True)
+    reason = ""
+    if breaker is not None and breaker < GFP_AMPS:
+        reason = f"main breaker {breaker:g} A is below {GFP_AMPS} A"
+    elif volts is not None and volts > GFP_LINE_VOLTS:
+        reason = f"secondary {volts:g} V is above {GFP_LINE_VOLTS} V phase-to-phase"
+    elif neutral is not None and neutral <= GFP_GROUND_VOLTS:
+        reason = f"secondary {neutral:g} V to ground is at or below {GFP_GROUND_VOLTS} V"
+    if reason:
+        out.calc = reason + "; protection not required by this screen"
+        _finish(out, True, breaker, GFP_AMPS)
+        out.margin_pct = None
+        return out
+    if breaker is None:
+        out.needs.append("main_breaker_a")
+    if volts is None:
+        out.needs.append("secondary_v")
+    if neutral is None:
+        out.needs.append("whether the transformer secondary is a solidly grounded wye (for example 480Y/277 V)")
+    if out.needs:
+        return out
+    gfp = _read(out, load, "gfp")
+    out.needs = [need.replace("gfp", "whether the main has ground-fault protection of equipment") for need in out.needs]
+    out.calc = (f"main breaker {breaker:g} A >= {GFP_AMPS} A; secondary {volts:g} V <= {GFP_LINE_VOLTS} V; "
+                f"{neutral:g} V to ground > {GFP_GROUND_VOLTS} V; "
+                + ("ground-fault protection not stated" if gfp is None else f"ground-fault protection {'provided' if gfp else 'not provided'}"))
+    _finish(out, gfp == 1, breaker, GFP_AMPS)
+    out.margin_pct = None
+    if out.state == "INVESTIGATE":
+        out.action = "Confirm ground-fault protection of equipment on the main, or the exception that applies, before release for manufacture."
+    return out
+
+
 def check_interfaces(packages: list[PackageRecord], links: list[Link],
                      utility: PackageRecord | None = None, series_forbidden: bool = False,
                      iec: bool = False) -> list[InterfaceResult]:
@@ -290,7 +403,8 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link],
     duplicate_names = len(names) != len(set(names))
     outputs: list[InterfaceResult] = []
     checks = {"voltage_match": voltage_match, "secondary_protection": secondary_protection,
-              "ups_bypass": ups_bypass, "chiller_feeder": chiller_feeder}
+              "ups_bypass": ups_bypass, "chiller_feeder": chiller_feeder,
+              "generator_ats": generator_ats, "ground_fault": ground_fault}
     # A load with at least one linked source is wired; its other unlinked candidates are
     # simply not connected. Only a load with no linked source at all needs the question.
     fed = {to for frm, to in connected

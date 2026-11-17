@@ -1,4 +1,4 @@
-"""Hand calculations and adversarial boundaries for the five interface screens."""
+"""Hand calculations and adversarial boundaries for the interface screens."""
 from math import sqrt
 
 import pytest
@@ -44,6 +44,15 @@ def ups_pair() -> tuple[PackageRecord, PackageRecord]:
 def feeder_pair() -> tuple[PackageRecord, PackageRecord]:
     return (package("feeder", "feeder", ampacity_a=100, ocpd_a=125),
             package("chiller", "chiller", mca_a=100, mocp_a=125))
+
+
+def generator_pair() -> tuple[PackageRecord, PackageRecord]:
+    return (package("generator", "generator", kva=500, voltage_v=480, phases=3, hz=60, subtransient_x_pct=12),
+            package("transfer", "ats", voltage_v=480, phases=3, hz=60, ampere_a=800, wcr_ka=42))
+
+
+def ground_pair() -> tuple[PackageRecord, PackageRecord]:
+    return transformer(secondary_ln_v=277), board(main_breaker_a=1200, gfp=1)
 
 
 def caller(source: PackageRecord, load: PackageRecord) -> Link:
@@ -145,6 +154,8 @@ RULE_CASES = [
     (rules.secondary_protection, lambda: (transformer(kva=500), board()), "kva"),
     (rules.ups_bypass, ups_pair, "secondary_v"),
     (rules.chiller_feeder, feeder_pair, "ampacity_a"),
+    (rules.generator_ats, generator_pair, "kva"),
+    (rules.ground_fault, ground_pair, "secondary_v"),
 ]
 
 
@@ -193,7 +204,7 @@ def test_parallel_sources_are_summed_once(rating: float, expected: str) -> None:
     assert (out.result, out.state) == (67.8, expected)
     assert "both sources in parallel (tie operation unknown)" in out.assumptions
     assert {item.package for item in out.inputs} == {first.package, second.package, load.package}
-    assert len(outputs) == 5
+    assert len(outputs) == 7
 
 
 def test_parallel_missing_input_cannot_pass() -> None:
@@ -304,7 +315,7 @@ def test_document_links_require_verified_cite(verified: bool | None) -> None:
     cite = None if verified is None else Cite(doc="ours_links", page=1, quote="source feeds board", verified=verified)
     link = Link(from_package=source.package, to_package=load.package, source="document", cite=cite)
     outputs = rules.check_interfaces([source, load], [link, link])
-    assert len(outputs) == (3 if verified else 1)
+    assert len(outputs) == (4 if verified else 1)
     if not verified:
         assert outputs[0].needs == [rules.LINK_NEED]
 
@@ -324,10 +335,11 @@ def test_ambiguous_package_identifiers() -> None:
 
 
 def test_rule_dispatch_table_and_change_dependencies() -> None:
-    expected = {("transformer", kind): ["fault_duty", "voltage_match", "secondary_protection"]
+    expected = {("transformer", kind): ["fault_duty", "voltage_match", "secondary_protection", "ground_fault"]
                 for kind in ("switchboard", "switchgear", "panelboard")}
     expected.update({(kind, "ups"): ["ups_bypass"] for kind in ("transformer", "utility", "generator", "other")})
     expected[("feeder", "chiller")] = ["chiller_feeder"]
+    expected[("generator", "ats")] = ["generator_ats"]
     expected.update({(kind, load): ["voltage_match"]
                      for kind in ("transformer", "switchboard", "switchgear", "panelboard", "generator", "other")
                      for load in ("chiller", "other")})
@@ -365,6 +377,10 @@ def test_output_policy_and_evidence(rule, pair, name: str, state: str) -> None:
             load.values["main_breaker_a"].value = 1000
         elif rule is rules.ups_bypass:
             load.values["wires"].value = 3
+        elif rule is rules.generator_ats:
+            load.values["wcr_ka"].value = 5
+        elif rule is rules.ground_fault:
+            load.values["gfp"].value = 0
         else:
             load.values["mca_a"].value = 101
     out = rule(source, load)
@@ -465,3 +481,119 @@ def test_chiller_known_problem_not_hidden_by_missing_half() -> None:
     out = rules.chiller_feeder(feeder, chiller)
     assert out.state == "INVESTIGATE"
     assert "mocp_a" in out.needs
+
+
+def test_generator_ats_hand_calculation() -> None:
+    # 500000 / (sqrt(3) * 480) = 601.4065 A; / 0.12 / 1000 = 5.01172 kA; 0.9 * 42 = 37.8 kA.
+    source, load = generator_pair()
+    out = rules.check_interfaces([source, load], [caller(source, load)])[0]
+    assert (out.rule, out.state, out.result, out.limit, out.margin_pct) == ("generator_ats", "PASS", 5.01, 42, 88.1)
+    assert "601.4 A" in out.calc and "37.8 kA" in out.calc
+    assert "transfer switch continuous rating compared with generator full-load current (sizing practice, not a code minimum)" in out.assumptions
+    assert "printed subtransient reactance used with no tolerance; a lower actual X″d raises fault current; utility and motor contribution not included" in out.assumptions
+
+
+@pytest.mark.parametrize("name,value", [("wcr_ka", 5), ("ampere_a", 600), ("voltage_v", 208),
+                                        ("voltage_v", 460), ("phases", 1), ("hz", 50)])
+def test_generator_ats_rating_mismatch(name: str, value: float) -> None:
+    source, load = generator_pair()
+    load.values[name].value = value
+    out = rules.generator_ats(source, load)
+    assert out.state == "INVESTIGATE" and out.result == 5.01
+    assert out.limit == (5 if name == "wcr_ka" else 42)
+
+
+@pytest.mark.parametrize("amps,state", [(400, "INVESTIGATE"), (800, "INDETERMINATE")])
+def test_generator_ats_missing_reactance_keeps_continuous_screen(amps: float, state: str) -> None:
+    source, load = generator_pair()
+    source.values.pop("subtransient_x_pct")
+    load.values["ampere_a"].value = amps
+    out = rules.generator_ats(source, load)
+    assert out.state == state and any("subtransient reactance" in need for need in out.needs)
+    assert "601.4 A" in out.calc and out.result is None
+
+
+def test_generator_ats_missing_continuous_rating_keeps_fault_screen() -> None:
+    source, load = generator_pair()
+    load.values.pop("ampere_a")
+    load.values["wcr_ka"].value = 5
+    out = rules.generator_ats(source, load)
+    assert out.state == "INVESTIGATE" and out.result == 5.01 and "ampere_a" in out.needs
+
+
+def test_generator_ats_single_phase() -> None:
+    source, load = generator_pair()
+    source.values["kva"].value = 50
+    for item in (source, load):
+        item.values["phases"].value = 1
+        item.values["voltage_v"].value = 240
+    out = rules.generator_ats(source, load)
+    assert out.state == "PASS" and "208.3 A" in out.calc
+
+
+def test_generator_ats_boundary_uses_unrounded_current() -> None:
+    source, load = generator_pair()
+    current = (500 * 1000 / (sqrt(3) * 480)) / .12 / 1000
+    load.values["wcr_ka"].value = current / rules.PASS_FRACTION
+    assert rules.generator_ats(source, load).state == "PASS"
+    load.values["wcr_ka"].value -= .00001
+    assert rules.generator_ats(source, load).state == "INVESTIGATE"
+
+
+@pytest.mark.parametrize("name,value", [("phases", 2), ("kva", 1e308), ("subtransient_x_pct", 1e-323),
+                                        ("kva", 1e-323), ("subtransient_x_pct", 0)])
+def test_generator_ats_numeric_limits(name: str, value: float) -> None:
+    source, load = generator_pair()
+    source.values[name].value = value
+    out = rules.generator_ats(source, load)
+    assert out.state == "INDETERMINATE" and out.needs
+
+
+@pytest.mark.parametrize("kind", ["switchboard", "switchgear", "panelboard"])
+@pytest.mark.parametrize("gfp,state", [(1, "PASS"), (0, "INVESTIGATE"), (None, "INDETERMINATE")])
+def test_ground_fault_applicable(kind: str, gfp: float | None, state: str) -> None:
+    source, load = ground_pair()
+    load.type = kind
+    if gfp is None:
+        load.values.pop("gfp")
+    else:
+        load.values["gfp"].value = gfp
+    out = rules.ground_fault(source, load)
+    assert out.state == state and (out.result, out.limit, out.margin_pct) == (1200, 1000, None)
+    if gfp == 0:
+        assert out.action == "Confirm ground-fault protection of equipment on the main, or the exception that applies, before release for manufacture."
+    elif gfp is None:
+        assert "whether the main has ground-fault protection of equipment" in out.needs
+    assert "solidly grounded assumed from the wye rating" in out.assumptions
+    assert "exceptions (continuous industrial process, fire pumps, protection provided upstream) are the engineer's" in out.assumptions
+
+
+@pytest.mark.parametrize("breaker,volts,neutral,reason", [
+    (800, 480, 277, "below 1000 A"), (1600, 208, 120, "at or below 150 V"),
+    (1200, 4160, None, "above 600 V"), (1200, 480, 150, "at or below 150 V"),
+])
+def test_ground_fault_not_applicable(breaker: float, volts: float, neutral: float | None, reason: str) -> None:
+    source, load = transformer(secondary_v=volts), board(main_breaker_a=breaker)
+    if neutral is not None:
+        source.values.update(package("source", "transformer", secondary_ln_v=neutral).values)
+    out = rules.ground_fault(source, load)
+    assert out.state == "PASS" and "not required by this screen" in out.calc and reason in out.calc
+    assert out.margin_pct is None
+
+
+def test_ground_fault_missing_wye() -> None:
+    out = rules.ground_fault(transformer(), board(main_breaker_a=2000, gfp=1))
+    assert out.state == "INDETERMINATE"
+    assert out.needs == ["whether the transformer secondary is a solidly grounded wye (for example 480Y/277 V)"]
+
+
+def test_ground_fault_thresholds_are_inclusive() -> None:
+    out = rules.ground_fault(transformer(secondary_v=600, secondary_ln_v=347), board(main_breaker_a=1000, gfp=0))
+    assert out.state == "INVESTIGATE"
+
+
+@pytest.mark.parametrize("value", [2, -1, float("nan")])
+def test_ground_fault_rejects_invalid_boolean(value: float) -> None:
+    source, load = ground_pair()
+    load.values["gfp"].value = value
+    assert rules.ground_fault(source, load).state == "INDETERMINATE"

@@ -74,9 +74,10 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
     """Check whether packages bought separately fit together (cross-package screen).
 
     Input: package records (from check_submittal or build_package) and links saying which
-    package feeds which. Five rules: transformer fault current vs board short-circuit rating,
+    package feeds which. Seven rules: transformer fault current vs board short-circuit rating,
     voltage/phase/frequency match, transformer secondary protection, UPS bypass limits, chiller
-    feeder. Each result is PASS (with margin), INVESTIGATE (an assumption the design relied on
+    feeder, generator to transfer switch ratings, and equipment ground-fault protection.
+    Each result is PASS (with margin), INVESTIGATE (an assumption the design relied on
     no longer holds) or INDETERMINATE (input or link missing; `needs` says what). Every input is
     quoted with its page, the arithmetic is shown and assumptions are listed. There is no FAIL:
     this is a screen, not a fault study. With any INVESTIGATE, study_update_request holds a draft

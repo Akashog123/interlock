@@ -71,7 +71,7 @@ The `interlock` service serves MCP over HTTP on 127.0.0.1:8765.
 | `extract_requirements` | A spec PDF and page range | Every requirement with its quote and page, numeric ones with operator, value and unit. Coverage: "N of N text units accounted for" |
 | `check_submittal` | Requirements, a supplier document, the package | One finding per requirement: complies, deviates, missing or needs_human, with the supplier's quote and page. Plus the package's cited ratings |
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
-| `check_interfaces` | Package ratings and which feeds which | Five cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
+| `check_interfaces` | Package ratings and which feeds which | Seven cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
 | `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run. The rest are listed as untouched |
 | `level_bids` | Requirements, bids with cited prices, findings per bidder | A requirement × bidder table, gaps no bidder meets, and either a recommended award with cited reasons or the open items that block one |
 | `date_consequence` | Required-on-site date, lead time range, review days | Order-by date range, spare days, and on_track, at_risk or past_order_by |
@@ -94,6 +94,8 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(B), next standard size per NEC 240.6(A) |
 | UPS bypass | Source within the UPS bypass voltage and frequency range; wiring | UPS data sheet values |
 | Chiller feeder | Conductor ampacity ≥ MCA; breaker ≤ MOCP | Chiller data sheet values |
+| Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice; UL 1008 withstand and closing rating with our 10% screening margin |
+| Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 600 V phase-to-phase | NEC 230.95, 215.10 and 240.13; grounded wye assumed from the rating; engineer reviews exceptions |
 
 ## Results so far
 
