@@ -667,3 +667,14 @@ def test_blank_page_hands_off_only_what_was_not_found(monkeypatch) -> None:
     assert found.verdict == "complies"
     absent = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(found=False, value=None)])).findings[0]
     assert absent.verdict == "needs_human" and "page(s) 2 have no text layer" in absent.reason
+
+
+def test_model_request_has_no_machine_paths(monkeypatch) -> None:
+    """Planner review (T15 finding): recorded answers are keyed on the request, so a request that
+    contains an absolute path never replays on another machine, in Docker or in CI."""
+    model = FakeLLM()
+    req = requirement(doc="C:/Users/someone/project/ours_spec.pdf")
+    screen(monkeypatch, ["Capacity Rating: 500 kVA" + PADDING], req, model)
+    for call in model.calls:
+        text = json.dumps(call["payload"])
+        assert "C:/Users" not in text and '"doc"' not in text and '"verified"' not in text

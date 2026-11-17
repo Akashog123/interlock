@@ -1,11 +1,14 @@
 """Replay the bundled demo and print its offline scorecard.
 
-Keep INTERLOCK_PROVIDER, INTERLOCK_MODEL and INTERLOCK_EFFORT identical to the
-recording. Cache keys include these settings and document paths: the planner
-must prepare a recording for the target checkout/container location.
+The model identity used for the recording (provider, model, effort) is read from
+examples/demo/recorded_cache/RECORDING.json, because recorded answers are keyed on it.
+Requests contain no machine paths, so the recording replays in any checkout or container.
+A replay that needed an answer the recording does not have fails: re-record with
+scripts/record_demo.py after changing prompts or extraction.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -32,7 +35,15 @@ def main() -> int:
             flush=True,
         )
         return 2
-    env = {**os.environ, "INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": CACHE}
+    meta_path = ROOT / CACHE / "RECORDING.json"
+    if not meta_path.is_file():
+        print(f"{meta_path.name} is missing in {CACHE}; re-record with scripts/record_demo.py.", flush=True)
+        return 2
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    print(f"Recording: {meta['provider']} / {meta['model']} (effort {meta['effort']}), {meta['date']}; "
+          f"live run cost USD {meta['cost_usd']:.3f} in {meta['seconds']:.0f} s.", flush=True)
+    env = {**os.environ, "INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": CACHE,
+           "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"], "INTERLOCK_EFFORT": meta["effort"]}
     try:
         result = subprocess.run(
             ["interlock", "run", "examples/demo/project.json", "--out", "runs/demo_replay"],
@@ -41,6 +52,12 @@ def main() -> int:
         if result.returncode:
             print(f"Demo run exited {result.returncode}; scorecard was not run.", flush=True)
             return result.returncode
+        stale = [f.name for f in sorted((ROOT / "runs" / "demo_replay").glob("*.json"))
+                 if "no model configured" in f.read_text(encoding="utf-8")]
+        if stale:
+            print("The recording is stale: these steps needed answers it does not have: "
+                  + ", ".join(stale) + ". Re-record with scripts/record_demo.py.", flush=True)
+            return 3
         return subprocess.run(
             [sys.executable, "eval/scorecard.py", "--gold", "eval/gold/ours_demo",
              "--pred", "runs/demo_replay"],

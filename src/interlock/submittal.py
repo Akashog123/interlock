@@ -27,6 +27,7 @@ from interlock.schema import (
 )
 
 PROMPTS = Path(__file__).with_name("prompts")
+MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_max", "unit", "standard"}
 # BUILD_PLAN / T7 comparison policy: equality allows 0.5% relative difference.
 EQUALITY_TOLERANCE = 0.005
 # T12 / schema confidence policy: certainty that code requires a person.
@@ -270,7 +271,9 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
         pending = {
             (batch_index, group_index): pool.submit(_ask, model, prompt, {
-                "requirements": [req.model_dump() for req in batch], "pages": group,
+                # Only what the model needs. No document path, page or flags: the request (and so
+                # the recorded-answer cache key) must be the same on every machine and folder.
+                "requirements": [req.model_dump(include=MODEL_FIELDS) for req in batch], "pages": group,
             }, shape)
             for batch_index, batch in enumerate(batches)
             for group_index, group in enumerate(groups)

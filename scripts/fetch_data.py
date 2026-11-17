@@ -62,7 +62,7 @@ def main(check_only: bool) -> int:
             continue
         if not check_only:
             sys.path.insert(0, str(ROOT / "src"))
-            from interlock import docs  # noqa: PLC0415 - only needed after a download
+            from interlock import docs
 
             pages = docs.load(dest)
             print(f"ok       {s['id']}: {len(pages)} pages, {len(docs.empty_pages(pages))} without text")
