@@ -84,7 +84,29 @@ def strip_running(pages: list[str], keys: set[str]) -> list[str]:
     return ["\n".join(l for l in p.splitlines() if _line_key(l) not in keys) for p in pages]
 
 
-_SPLIT = re.compile(r"(?<=[.;:])\s+(?=[A-Z0-9\[(])|\n\s*(?=(?:[A-Z]\.|\d+\.|[a-z]\.|\(\w\)|[-•▪])\s)")
+_SPLIT = re.compile(
+    r"(?<=[.;])\s+(?=[A-Z0-9\[(])"  # sentence end
+    r"|(?<=:)[ \t]*\n\s*(?=[A-Z0-9\[(])"  # "the following:" at a line end; a colon mid-line is a label, not an end
+    r"|\n\s*(?=(?:[A-Z]\.|\d+\.|[a-z]\.|\(\w\)|[-•▪])\s)"  # list item on a new line
+    r"|\n\s*(?=[A-Z][\w/()%,&-]*(?: [\w/()%,&-]+){0,5}:\s)"  # a "Label: value" row on a new line (tables, data sheets)
+    r"|\x1e\s*"  # end of a "Label: value" row (marked by _mark_rows)
+)
+_ROW = re.compile(r"(?m)^([ \t]*[A-Z][\w/()%,&-]*(?: [\w/()%,&-]+){0,5}:[ \t]+\S[^\n]*?)[ \t]*$")
+
+
+def _mark_rows(page: str) -> str:
+    """Mark where each "Label: value" line ends, so the row is one unit even when prose follows.
+    Also end a short heading line ("Exceptions to specification") before the capitalised line
+    under it, so a heading is not glued to the first sentence of its block."""
+    page = _ROW.sub(lambda m: m.group(1) + "\x1e", page)
+    lines = page.split("\n")
+    for i, line in enumerate(lines[:-1]):
+        text, nxt = line.strip(), next((x.strip() for x in lines[i + 1:] if x.strip()), "")
+        # ponytail: <= 6 words and no closing punctuation = heading; tune if prose wraps that short
+        if (text and not text.endswith(("\x1e", ".", ";", ":", ",")) and len(text.split()) <= 6
+                and text[0].isupper() and nxt[:1].isupper()):
+            lines[i] = line + "\x1e"
+    return "\n".join(lines)
 
 
 def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
@@ -93,7 +115,7 @@ def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
     text, starts = "", []
     for n, p in enumerate(pages, 1):
         starts.append((len(text), n))
-        text += dehyphen(p.rstrip()) + "\n"
+        text += _mark_rows(dehyphen(p.rstrip())) + "\n"
     out, pos = [], 0
     for m in _SPLIT.finditer(text):
         out.append((pos, text[pos:m.start()]))
@@ -139,4 +161,12 @@ if __name__ == "__main__":
     assert any(p == 2 and "temperature rise 80 c" in norm(x) for p, x in s), s  # straddles page break
     assert on_page("Impedance shall be 5.75 %", pg[0]) and not on_page("rated 750 kVA", pg[0])
     assert empty_pages(["", "x" * 60]) == [1]
+    sheet = [("Supplier A data sheet\nCapacity Rating: 3000 kVA\nPrimary Voltage: 13.8 kV delta\nImpedance: 6.50 percent\n"
+             "Core and coil warranty shall be 5 years minimum.\nGuaranteed minimum impedance 6.25 percent\nLead time: 30 to 38 weeks")]
+    rows = [x for _, x in sentences(sheet, min_len=1)]
+    assert rows == ["Supplier A data sheet", "Capacity Rating: 3000 kVA", "Primary Voltage: 13.8 kV delta",
+                    "Impedance: 6.50 percent", "Core and coil warranty shall be 5 years minimum.",
+                    "Guaranteed minimum impedance 6.25 percent", "Lead time: 30 to 38 weeks"], rows  # a label keeps its value
+    assert [x for _, x in sentences(["Provide the following:\nA. Nameplate.\nB. Lifting lugs."], min_len=1)] == \
+        ["Provide the following:", "A. Nameplate.", "B. Lifting lugs."]
     print("docs self-check ok")

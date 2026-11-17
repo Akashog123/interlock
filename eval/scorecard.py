@@ -123,7 +123,7 @@ def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = No
                         ) -> list[tuple[int, int]]:
     """Match quotes within one page, with numeric equality where gold requires it."""
     def score(g: dict, p: dict) -> float:
-        if doc is not None and p.get("doc") != doc:
+        if doc is not None and _id(p.get("doc")) != _id(doc):
             return 0
         if abs(g["page"] - p["page"]) > 1:
             return 0

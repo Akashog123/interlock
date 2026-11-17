@@ -28,6 +28,10 @@
   "series_forbidden": true,
   "changes": [
     {
+      "old": "ours_spec.pdf",
+      "new": "ours_spec_rev1.pdf"
+    },
+    {
       "old": "ours_t1_submittal_rev0.pdf",
       "new": "ours_t1_submittal_rev1_substitution.pdf",
       "package": "t1"

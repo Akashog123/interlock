@@ -454,6 +454,9 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             findings = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
                         for result in checked if resolve_doc(result.doc) == resolve_doc(entry["old"])
                         for f in result.findings if f.evidence]
+            if resolve_doc(entry["old"]) == resolve_doc(spec["doc"]):
+                # A spec reissue: re-point every extracted requirement, so stale ones are named.
+                findings = [{"id": r.id, "page": r.page, "quote": r.quote} for r in extracted.requirements]
             revision = save(f"changes_{index}", check_changes(entry["old"], entry["new"], findings,
                             packages if after else None, after, links, previous))
             revisions.append(revision)

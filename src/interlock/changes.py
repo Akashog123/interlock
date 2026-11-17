@@ -87,11 +87,20 @@ def _change(old: PageText | None, new: PageText | None) -> Change:
     )
 
 
+_LABEL = re.compile(r"([a-z][\w/()%,&-]*(?: [\w/()%,&-]+){0,5}):\s")  # on norm() text
+
+
 def _pair(olds: list[int], news: list[int], a: list[str], b: list[str]) -> tuple[list[int], list[int]]:
     """Match one sentence, or a split/merge when its extra part has no better mate."""
     i = olds[0]
     best: tuple[list[int], list[int]] = ([i], [])
     score = 0.0
+    # Two "Label: value" rows with the same label are one edited row, however different the values.
+    label = _LABEL.match(a[i])
+    if label:
+        same = [j for j in news if (m := _LABEL.match(b[j])) and m.group(1) == label.group(1)]
+        if len(same) == 1:
+            return [i], same
     for j in news:
         value = _ratio(a[i], b[j])
         if value > score:

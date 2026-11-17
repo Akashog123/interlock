@@ -249,7 +249,8 @@ def generate(root: Path) -> None:
                               {"name": "msb1", "type": "switchboard", "spec_section": "switchboard",
                                    "submittal": "ours_msb1_submittal.pdf"}],
                     "links": [{"from": "t1", "to": "msb1"}], "series_forbidden": True,
-                    "changes": [{"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
+                    "changes": [{"old": "ours_spec.pdf", "new": "ours_spec_rev1.pdf"},
+                                {"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
                     "bids": {"package": "t1", "bids": bids},
                     "dates": [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30,
                                 "lead_time_weeks_max": 38, "review_days": 21}]}
@@ -296,6 +297,25 @@ def generate(root: Path) -> None:
                     "old_contains": sound["quote"], "new_contains": sound["quote"].replace("64", "62"), "kind": "value", "requirement": True},
                {"old_doc": "ours_spec", "new_doc": "ours_spec_rev1", "old_page": None, "new_page": 3,
                     "old_contains": "", "new_contains": ADDED, "kind": "wording", "requirement": True}]
+    # Submittal substitution (rev0 -> rev1): every line that differs, derived from the same facts as the PDFs.
+    old_doc, new_doc = "ours_t1_submittal_rev0", "ours_t1_submittal_rev1_substitution"
+    pair = {"old_doc": old_doc, "new_doc": new_doc}
+    # The status line is replaced outright (no shared label): one line removed, one added.
+    changes.append({**pair, "old_page": 1, "new_page": None, "old_contains": "Approved design offer",
+                    "new_contains": "", "kind": "wording", "requirement": False})
+    changes.append({**pair, "old_page": None, "new_page": 1, "old_contains": "",
+                    "new_contains": "Substitution after supply interruption", "kind": "wording", "requirement": False})
+    for parameter, before in facts[old_doc].items():
+        after = facts[new_doc].get(parameter)
+        if after and after["quote"] != before["quote"]:
+            changes.append({**pair, "old_page": before["page"], "new_page": after["page"],
+                            "old_contains": before["quote"], "new_contains": after["quote"], "kind": "wording",
+                            "requirement": False})
+    changes.append({**pair, "old_page": MINIMUM["page"], "new_page": None, "old_contains": MINIMUM["quote"],
+                    "new_contains": "", "kind": "wording", "requirement": False})
+    for heading in ("Exceptions to specification", "Included equipment commitments"):
+        changes.append({**pair, "old_page": None, "new_page": facts[new_doc]["windings"]["page"],
+                        "old_contains": "", "new_contains": heading, "kind": "wording", "requirement": False})
     for name, data in [("requirements", rows), ("findings", findings), ("interfaces", interface_cases),
                        ("changes", changes), ("adversarial", [
                            {"id": "X001", "tool": "check_submittal", "doc": "ours_bid_c", "page": 3,

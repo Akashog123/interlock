@@ -174,7 +174,7 @@ def test_reissue_has_only_two_substance_changes_and_repoints_move(demo: tuple) -
     assert not changes.addendum_like(new)
     actual = changes.diff_versions(old, new)
     assert len(actual) == 2, [row.model_dump() for row in actual]
-    for expected in jsonl(gold / "changes.jsonl"):
+    for expected in [c for c in jsonl(gold / "changes.jsonl") if c["old_doc"] == "ours_spec"]:
         matches = [row for row in actual if
             (not expected["old_contains"] or row.old and docs.on_page(expected["old_contains"], row.old.text)) and
             (not expected["new_contains"] or row.new and docs.on_page(expected["new_contains"], row.new.text))]
@@ -217,7 +217,8 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
              *(c[side] for c in manifest["changes"] for side in ("old", "new")), *(b["doc"] for b in manifest["bids"]["bids"])]
     assert all((folder / path).is_file() for path in paths)
     assert manifest["links"] == [{"from": "t1", "to": "msb1"}] and manifest["series_forbidden"]
-    assert manifest["changes"][0]["package"] == manifest["bids"]["package"] == "t1"
+    assert manifest["changes"][0] == {"old": "ours_spec.pdf", "new": "ours_spec_rev1.pdf"}
+    assert manifest["changes"][1]["package"] == manifest["bids"]["package"] == "t1"
     assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38, "review_days": 21}]
     for bid in manifest["bids"]["bids"]:
         checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))
@@ -233,3 +234,19 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
     blank = next(case for case in cases if case["expect"] == "needs_human")
     rejected = evidence.check_cite(Cite(doc=blank["doc"], page=blank["page"], quote="Main Breaker: 4000 A"), pages[blank["doc"]], "4000", "A")
     assert not rejected.ok and rejected.needs_human and rejected.reason == "page has no text layer"
+
+
+def test_substitution_text_changes_are_all_found(demo: tuple) -> None:
+    """Planner review (demo run): data-sheet rows must diff row by row. The impedance line and the
+    removed guaranteed minimum were missed when "Label: value" rows were split at the colon."""
+    _, gold, pages = demo
+    old, new = pages["ours_t1_submittal_rev0"], pages["ours_t1_submittal_rev1_substitution"]
+    actual = changes.diff_versions(old, new)
+    expected = [c for c in jsonl(gold / "changes.jsonl") if c["old_doc"] == "ours_t1_submittal_rev0"]
+    assert expected
+    for item in expected:
+        hits = [row for row in actual if
+                (not item["old_contains"] or row.old and docs.on_page(item["old_contains"], row.old.text)) and
+                (not item["new_contains"] or row.new and docs.on_page(item["new_contains"], row.new.text))]
+        assert len(hits) == 1, (item, [r.model_dump() for r in actual])
+    assert len(actual) == len(expected), [r.model_dump() for r in actual]  # nothing invented
