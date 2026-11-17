@@ -1,0 +1,2 @@
+{"old_doc": "ours_spec", "new_doc": "ours_spec_rev1", "old_page": 1, "new_page": 1, "old_contains": "Sound level shall be 64 dB maximum.", "new_contains": "Sound level shall be 62 dB maximum.", "kind": "value", "requirement": true}
+{"old_doc": "ours_spec", "new_doc": "ours_spec_rev1", "old_page": null, "new_page": 3, "old_contains": "", "new_contains": "The transformer shall include a permanent oil sampling port.", "kind": "wording", "requirement": true}
