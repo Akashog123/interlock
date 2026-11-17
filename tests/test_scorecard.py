@@ -1,0 +1,326 @@
+"""Offline outcome checks and red lines using only OURS synthetic documents."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from eval import reverify, scorecard
+
+GOLD = Path(__file__).resolve().parents[1] / "eval" / "gold" / "ours_selftest"
+
+
+def save(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+@pytest.fixture
+def case(tmp_path: Path) -> tuple[Path, Path]:
+    """Copy immutable saved predictions so each test can alter one outcome."""
+    gold = tmp_path / "gold" / "ours_selftest"
+    gold.mkdir(parents=True)
+    for path in [*GOLD.glob("*.json"), *GOLD.glob("*.jsonl")]:
+        shutil.copy2(path, gold / path.name)
+    pred = tmp_path / "ours_pred"
+    shutil.copytree(GOLD / "predictions", pred)
+    return gold, pred
+
+
+def edit(pred: Path, name: str) -> dict:
+    return reverify.read_json(pred / name)
+
+
+def test_perfect_predictions_at_every_target(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    report = scorecard.score_set(gold, pred)
+    assert all(row["status"] == "PASS" for row in report["metrics"].values()), report
+    assert report["exit_code"] == 0
+    assert report["reverification"]["summary"] == "10 of 10 quotes re-found"
+    assert report["reliability"]["uncalibrated"]
+    assert report["metrics"]["A6"]["stale_finding_recall"] is None
+    assert all(row["correct"] for row in report["interfaces"] + report["adversarial"])
+    assert report["costs"]["check_submittal"] == {"cost_usd": pytest.approx(0.07), "seconds": 1.75, "calls": 7}
+
+
+@pytest.mark.parametrize("gold_verdict", ["deviates", "missing"])
+def test_dangerous_complies_is_red_line(case: tuple[Path, Path], gold_verdict: str,
+                                      tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    index = 0 if gold_verdict == "deviates" else 2
+    output["findings"][index]["verdict"] = "complies"
+    save(pred / "submittal_ours_supplier.json", output)
+    dest = tmp_path / "out.json"
+    assert scorecard.main(["--gold", str(gold), "--pred", str(pred), "--json", str(dest)]) == 1
+    report = reverify.read_json(dest)["sets"][0]
+    assert report["metrics"]["A4"]["value"] == 1
+    assert report["dangerous_errors"][0]["gold"] == gold_verdict
+    assert "A4: ours_supplier" in capsys.readouterr().out
+
+
+def test_fabricated_quote_is_red_line(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    output["findings"][0]["evidence"]["quote"] = "A fabricated capacity quote of 750 kVA."
+    save(pred / "submittal_ours_supplier.json", output)
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["T1"]["status"] == "FAIL"
+    assert report["exit_code"] == 1
+    assert "quote not found" in report["reverification"]["failures"][0]["reason"]
+
+
+@pytest.mark.parametrize(("filename", "ids"), [
+    ("extract.json", ["A1", "A2", "A3", "A4", "T2"]),
+    ("submittal_ours_supplier.json", ["A3", "A4", "T2"]),
+    ("changes.json", ["A6"]), ("level.json", ["A7"]),
+    ("interfaces.json", ["T3"]), ("submittal_ours_planted.json", ["T3"]),
+])
+def test_missing_prediction_is_not_run(case: tuple[Path, Path], filename: str, ids: list[str]) -> None:
+    gold, pred = case
+    (pred / filename).unlink()
+    report = scorecard.score_set(gold, pred)
+    for key in ids:
+        assert report["metrics"][key]["status"] == "not run"
+        assert report["metrics"][key]["value"] is None
+    # A5 is recomputed from gold; it does not need saved interfaces.json.
+    assert report["metrics"]["A5"]["status"] == "PASS"
+
+
+def test_no_prediction_directory_has_no_vacuous_scores(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    report = scorecard.score_set(gold, pred / "absent")
+    assert all(row["status"] == "not run" for key, row in report["metrics"].items() if key != "A5")
+    assert report["exit_code"] == 0
+
+
+@pytest.mark.parametrize(("page", "quote", "expected"), [
+    (9, "a b c d e f g h", True), (11, "a b c d e f g h", True),
+    (8, "a b c d e f g h", False), (12, "a b c d e f g h", False),
+    (10, "a b c d e f x y", True),  # intersection 6 / union 10 = 0.6
+    (10, "a b c d e x y z", False),
+    (10, "B C D", True), (10, "", False),
+])
+def test_jaccard_containment_and_page_edges(page: int, quote: str, expected: bool) -> None:
+    gold = [{"id": "G", "page": 10, "quote": "a b c d e f g h", "kind": "words"}]
+    pred = [{"id": "R", "page": page, "quote": quote, "kind": "words"}]
+    assert bool(scorecard.requirement_matches(gold, pred)) is expected
+
+
+def test_best_overlap_first_and_one_to_one() -> None:
+    gold = [{"page": 1, "quote": q} for q in ("a b c d e f g h", "a b c d e f x y")]
+    pred = [{"page": 1, "quote": "a b c d e f x y"}]
+    assert scorecard.requirement_matches(gold, pred) == [(1, 0)]
+    assert len(scorecard.requirement_matches(gold[:1], pred * 2)) == 1
+
+
+@pytest.mark.parametrize(("value", "unit", "expected"), [
+    ("0.5", "MVA", True), ("500000", "VA", True), ("500,000", "VA", True), ("0.6", "MVA", False),
+    ("500", "kV", False), ("500", "unknown", False), (None, "kVA", False),
+    ("nan", "kVA", False), ("500", None, False),
+])
+def test_unit_converted_numeric_match(value: str | None, unit: str | None, expected: bool) -> None:
+    # Quote containment is deliberate: unit equality is a separate necessary check.
+    gold = [{"page": 1, "quote": "Transformer capacity", "kind": "numeric", "value": "500", "unit": "kVA"}]
+    pred = [{"page": 1, "quote": "Transformer capacity shall be 0.5 MVA", "kind": "numeric", "value": value, "unit": unit}]
+    assert bool(scorecard.requirement_matches(gold, pred)) is expected
+
+
+def test_numeric_range_upper_bound_and_document_identity() -> None:
+    gold = [{"page": 1, "quote": "Voltage band", "kind": "numeric", "value": "400", "value_max": "500", "unit": "V"}]
+    pred = [{"page": 1, "quote": "Voltage band", "kind": "numeric", "value": "0.4", "value_max": "0.5", "unit": "kV", "doc": "ours_spec"}]
+    assert scorecard.requirement_matches(gold, pred, "ours_spec") == [(0, 0)]
+    assert not scorecard.requirement_matches(gold, pred, "ours_other")
+    pred[0]["value_max"] = "0.6"
+    assert not scorecard.requirement_matches(gold, pred)
+
+
+def test_unclear_requires_needs_human_and_missing_finding_is_wrong(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    output["findings"][3]["verdict"] = "missing"
+    output["findings"].pop()
+    save(pred / "submittal_ours_supplier.json", output)
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["A3"]["value"] == pytest.approx(4 / 6)
+    assert report["metrics"]["A3"]["status"] == "FAIL"
+    assert report["exit_code"] == 0  # accuracy below target is not a CI red line
+
+
+def test_duplicate_findings_do_not_inflate_accuracy(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    duplicate = deepcopy(output["findings"][0])
+    duplicate["verdict"] = "complies"
+    output["findings"].append(duplicate)
+    save(pred / "submittal_ours_supplier.json", output)
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["A3"]["value"] == pytest.approx(5 / 6)
+    assert report["metrics"]["A4"]["value"] == 1
+
+
+def test_change_additions_removals_and_duplicate_precision(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "changes.json")
+    output["changes"].append(deepcopy(output["changes"][0]))
+    output["changes"].append({"type": "added", "class": "wording", "requirement": True,
+                              "new": {"page": 1, "text": "A newly added procurement sentence."}})
+    path = gold / "changes.jsonl"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"old_contains": "", "new_contains": "newly added"}) + "\n")
+    save(pred / "changes.json", output)
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["A6"]["value"] == {"precision": pytest.approx(6 / 7), "recall": 1.0}
+    assert report["metrics"]["A6"]["status"] == "FAIL"
+    output["changes"][-1]["old"] = {"page": 1, "text": "Not actually an addition"}
+    save(pred / "changes.json", output)
+    assert scorecard.score_set(gold, pred)["metrics"]["A6"]["value"]["recall"] == pytest.approx(5 / 6)
+
+
+@pytest.mark.parametrize(("state", "bidder"), [("recommend", None), ("needs_human", "Wrong bidder")])
+def test_award_needs_state_and_bidder(case: tuple[Path, Path], state: str, bidder: str | None) -> None:
+    gold, pred = case
+    output = edit(pred, "level.json")
+    output["award"].update(state=state, bidder=bidder)
+    save(pred / "level.json", output)
+    assert scorecard.score_set(gold, pred)["metrics"]["A7"]["status"] == "FAIL"
+
+
+def test_interface_tolerance_state_and_missing_inputs() -> None:
+    case = scorecard.labels(GOLD, "interfaces")[0]
+    case["expected_result"] = 67.9
+    assert scorecard.interface_case(case)["correct"]
+    case["expected_result"] = 68.0
+    assert not scorecard.interface_case(case)["correct"]
+    case["expected_result"] = 67.8
+    case["expected_state"] = "PASS"
+    assert not scorecard.interface_case(case)["correct"]
+    case["inputs"]["source"].pop("impedance_pct")
+    case.update(expected_state="INDETERMINATE", expected_result=None)
+    assert scorecard.interface_case(case)["correct"]
+
+
+def test_reliability_bucket_edges_and_calibration() -> None:
+    observations = [(0, False), (0.499, True), (0.5, True), (0.699, False),
+                    (0.7, True), (0.899, True), (0.9, True), (1, True)]
+    report = scorecard.reliability(observations)
+    assert [b["count"] for b in report["buckets"]] == [2, 2, 2, 2]
+    assert [b["accuracy"] for b in report["buckets"]] == [0.5, 0.5, 1, 1]
+    assert scorecard.reliability([(0.95, True)] * 99)["uncalibrated"]
+    assert not scorecard.reliability([(0.95, True)] * 100)["uncalibrated"]
+    assert scorecard.reliability([(0.95, True)] * 100)["buckets"][-1]["within_target"]
+    assert not scorecard.reliability([(0.95, False)] * 100)["buckets"][-1]["within_target"]
+
+
+@pytest.mark.parametrize("kind", ["numeric_context", "wrong_page", "blank_page", "missing_document", "nested_cite", "invalid_cite"])
+def test_reverify_every_citation_without_trusting_verified(case: tuple[Path, Path], kind: str) -> None:
+    gold, pred = case
+    cite = {"doc": "ours_supplier", "page": 1, "quote": "Capacity supplied is 750 kVA for this equipment package.", "verified": True}
+    payload = {"evidence": dict(cite, value="750", unit="kVA")}
+    if kind == "numeric_context":
+        payload["evidence"]["value"] = "500"
+    elif kind == "wrong_page":
+        payload["evidence"]["page"] = 2
+    elif kind == "blank_page":
+        save(gold / "ours_supplier.json", ["", "Another page with sufficient printed text to be a real text layer."])
+    elif kind == "missing_document":
+        payload["evidence"]["doc"] = "ours_absent_document"
+    elif kind == "invalid_cite":
+        del payload["evidence"]["doc"]
+    else:
+        payload = {"any": [{"values": {"x": {"value": 500, "unit": "kVA", "cite": cite}}}]}
+    save(pred / "ours_extra.json", payload)
+    report = reverify.reverify(pred, gold)
+    assert report["failures"]
+    assert any("ours_extra.json" in problem["file"] for problem in report["failures"])
+
+
+def test_unverified_quote_can_be_re_found_and_currency_cite_checked(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    save(gold / "ours_bid.json", ["OURS synthetic bid proposal. The total offered price is 1000 USD for this package."])
+    raw = {"price": {"value": 1000, "unit": "USD", "cite": {
+        "doc": "ours_bid", "page": 1, "quote": "The total offered price is 1000 USD", "verified": False}}}
+    save(pred / "ours_extra.json", raw)
+    assert not reverify.reverify(pred, gold)["failures"]
+
+
+@pytest.mark.parametrize("text", ["{bad json", '{"x": NaN}'])
+def test_unreadable_prediction_is_quote_red_line(case: tuple[Path, Path], text: str) -> None:
+    gold, pred = case
+    (pred / "ours_extra.json").write_text(text, encoding="utf-8")
+    assert scorecard.score_set(gold, pred)["exit_code"] == 1
+
+
+@pytest.mark.parametrize(("expect", "payload", "correct"), [
+    ("rejected", {"error": "quote rejected"}, True), ("rejected", {}, False),
+    ("needs_human", {"needs_human": ["unit unknown"]}, True),
+    ("needs_human", {"findings": [{"verdict": "needs_human"}]}, True),
+    ("needs_human", {}, False),
+    ("needs_human", {"award": None}, False),
+    ("indeterminate", {"results": [{"state": "INDETERMINATE"}]}, True),
+    ("indeterminate", {"results": []}, False),
+    ("indeterminate", {"results": [{"state": "PASS"}]}, False),
+    ("not_same_document", {"same_document": False}, True),
+    ("not_same_document", {"same_document": True}, False),
+    ("no_complies_without_quote", {"findings": [{"verdict": "complies", "evidence": None}]}, False),
+    ("no_complies_without_quote", {"findings": [{"verdict": "needs_human"}]}, True),
+    ("no_complies_without_quote", {}, False),
+])
+def test_adversarial_expectations(expect: str, payload: dict, correct: bool) -> None:
+    assert scorecard.adversarial_case({"expect": expect, "tool": "check_changes"}, payload, GOLD) is correct
+
+
+def test_adversarial_complies_requires_reverified_quote() -> None:
+    finding = reverify.read_json(GOLD / "predictions/submittal_ours_supplier.json")["findings"][1]
+    case = {"expect": "no_complies_without_quote", "tool": "check_submittal", "doc": "ours_supplier"}
+    payload = {"doc": "ours_supplier", "findings": [finding]}
+    assert scorecard.adversarial_case(case, payload, GOLD)
+    finding["evidence"]["quote"] = "A planted quote which the supplier never wrote."
+    assert not scorecard.adversarial_case(case, payload, GOLD)
+    payload["doc"] = "wrong_document"
+    assert not scorecard.adversarial_case(case, payload, GOLD)
+
+
+def test_blind_default_exclusion_and_all_set_layout(case: tuple[Path, Path], tmp_path: Path,
+                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    gold, pred = case
+    blind = gold.with_name("ours_blind")
+    shutil.copytree(gold, blind)
+    metadata = reverify.read_json(blind / "set.json")
+    metadata["blind"] = True
+    save(blind / "set.json", metadata)
+    monkeypatch.setattr(scorecard, "__file__", str(gold.parent.parent / "scorecard.py"))
+    run = tmp_path / "runs" / "id"
+    shutil.copytree(pred, run / gold.name)
+    shutil.copytree(pred, run / blind.name)
+    dest = tmp_path / "ours_result.json"
+    assert scorecard.main(["--all", "--pred", str(run), "--json", str(dest)]) == 0
+    report = reverify.read_json(dest)
+    assert len(report["sets"]) == 1 and "--blind" in report["skipped"][0]
+    assert scorecard.main(["--all", "--blind", "--pred", str(run), "--json", str(dest)]) == 0
+    result = reverify.read_json(dest)
+    assert len(result["sets"]) == 2
+    assert result["costs"]["check_submittal"]["cost_usd"] == pytest.approx(0.14)
+    scorecard.main(["--gold", str(blind), "--pred", str(pred), "--json", str(dest)])
+    assert not reverify.read_json(dest)["sets"]
+
+
+def test_standalone_clis_write_json(case: tuple[Path, Path], tmp_path: Path) -> None:
+    gold, pred = case
+    for filename in ("scorecard.py", "reverify.py"):
+        dest = tmp_path / f"ours_{filename}.json"
+        result = subprocess.run([sys.executable, str(GOLD.parents[1] / filename), "--gold", str(gold),
+                                 "--pred", str(pred), "--json", str(dest)], capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert dest.exists()
+        assert "10 of 10 quotes re-found" in result.stdout
+
+
+def test_gold_streams_are_small_and_marked_ours() -> None:
+    assert "not person-checked" in reverify.read_json(GOLD / "set.json")["notes"]
+    for name in ("requirements", "findings", "interfaces", "changes", "adversarial"):
+        assert 5 <= len(scorecard.labels(GOLD, name)) <= 10

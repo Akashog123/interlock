@@ -1,0 +1,104 @@
+{
+  "same_document": true,
+  "addendum_like": false,
+  "changes": [
+    {
+      "type": "modified",
+      "class": "wording",
+      "requirement": true,
+      "old": {
+        "page": 1,
+        "text": "Freight charges shall be quoted separately on the bid form."
+      },
+      "new": {
+        "page": 1,
+        "text": "Freight charges shall be included on the bid form."
+      },
+      "removed_words": "",
+      "added_words": "",
+      "affected_findings": [],
+      "affected_interfaces": []
+    },
+    {
+      "type": "modified",
+      "class": "wording",
+      "requirement": true,
+      "old": {
+        "page": 2,
+        "text": "The previous bid date is stated as the tenth day of the month."
+      },
+      "new": {
+        "page": 2,
+        "text": "The revised bid date is stated as the twentieth day of the month."
+      },
+      "removed_words": "",
+      "added_words": "",
+      "affected_findings": [],
+      "affected_interfaces": []
+    },
+    {
+      "type": "modified",
+      "class": "wording",
+      "requirement": true,
+      "old": {
+        "page": 3,
+        "text": "Provide five meetings before the equipment is manufactured."
+      },
+      "new": {
+        "page": 3,
+        "text": "Provide six meetings before the equipment is manufactured."
+      },
+      "removed_words": "",
+      "added_words": "",
+      "affected_findings": [],
+      "affected_interfaces": []
+    },
+    {
+      "type": "modified",
+      "class": "value",
+      "requirement": true,
+      "old": {
+        "page": 4,
+        "text": "The equipment capacity shall be rated at 500 kVA minimum."
+      },
+      "new": {
+        "page": 4,
+        "text": "The equipment capacity shall be rated at 750 kVA minimum."
+      },
+      "removed_words": "",
+      "added_words": "",
+      "affected_findings": [],
+      "affected_interfaces": []
+    },
+    {
+      "type": "removed",
+      "class": "wording",
+      "requirement": true,
+      "old": {
+        "page": 5,
+        "text": "Remove the obsolete schedule from the procurement package."
+      },
+      "new": null,
+      "removed_words": "",
+      "added_words": "",
+      "affected_findings": [],
+      "affected_interfaces": []
+    }
+  ],
+  "repointed": [],
+  "rerun": [],
+  "untouched": [],
+  "counts": {},
+  "needs_human": [],
+  "run": {
+    "tool": "check_changes",
+    "model": null,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.01,
+    "seconds": 0.25,
+    "cache_hits": 0,
+    "log_id": ""
+  },
+  "error": null
+}

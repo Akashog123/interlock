@@ -1,0 +1,16 @@
+{
+  "set": "ours_selftest",
+  "blind": false,
+  "labelled_by": "AI synthetic self-test",
+  "checked_by": "not human reviewed; grader self-test only",
+  "date": "2026-11-17",
+  "spec": {
+    "doc": "ours_spec",
+    "first_page": 1,
+    "last_page": 6
+  },
+  "submittals": [
+    "ours_supplier"
+  ],
+  "notes": "OURS synthetic labels and documents. These are not person-checked product accuracy evidence."
+}

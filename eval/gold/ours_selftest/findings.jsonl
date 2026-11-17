@@ -1,0 +1,6 @@
+{"requirement": "G001", "doc": "ours_supplier", "verdict": "deviates", "page": 1, "quote": "Capacity supplied is 750 kVA for this equipment package."}
+{"requirement": "G002", "doc": "ours_supplier", "verdict": "complies", "page": 2, "quote": "The supplied windings shall be copper for continuous operation."}
+{"requirement": "G003", "doc": "ours_supplier", "verdict": "missing"}
+{"requirement": "G004", "doc": "ours_supplier", "verdict": "unclear"}
+{"requirement": "G005", "doc": "ours_supplier", "verdict": "complies", "page": 5, "quote": "The enclosure has a durable outdoor protective finish."}
+{"requirement": "G006", "doc": "ours_supplier", "verdict": "complies", "page": 6, "quote": "Impedance is 5.5 % at rated load for the supplied equipment."}

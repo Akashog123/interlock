@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "rule": "fault_duty",
+      "from_package": "source",
+      "to_package": "board",
+      "state": "INDETERMINATE",
+      "inputs": [],
+      "calc": "",
+      "result": null,
+      "limit": null,
+      "margin_pct": null,
+      "assumptions": [],
+      "action": "",
+      "needs": [
+        "impedance_pct"
+      ],
+      "confidence": 0.95
+    }
+  ],
+  "study_update_request": null,
+  "run": {
+    "tool": "check_interfaces",
+    "model": null,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.01,
+    "seconds": 0.25,
+    "cache_hits": 0,
+    "log_id": ""
+  },
+  "error": null
+}

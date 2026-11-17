@@ -1,0 +1,23 @@
+{
+  "rows": [],
+  "award": {
+    "state": "needs_human",
+    "bidder": null,
+    "reasons": [
+      "OURS no eligible bids"
+    ],
+    "open_items": [],
+    "confidence": 0.9
+  },
+  "run": {
+    "tool": "level_bids",
+    "model": null,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.01,
+    "seconds": 0.25,
+    "cache_hits": 0,
+    "log_id": ""
+  },
+  "error": null
+}

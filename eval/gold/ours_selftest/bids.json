@@ -1,0 +1,7 @@
+{
+  "requirements": "requirements.jsonl",
+  "bids": [],
+  "expected_award": "needs_human",
+  "expected_bidder": null,
+  "why": "OURS no eligible bid case"
+}
