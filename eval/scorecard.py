@@ -217,7 +217,7 @@ def score_set(gold: Path, pred: Path) -> dict:
     metrics = {key: {"id": key, "outcome": outcome, "value": None, "target": target,
                      "status": "not run", "reason": "missing labels or prediction file"}
                for key, (outcome, target) in METRICS.items()}
-    report = {"set": gold.name, "gold": str(gold), "pred": str(pred), "metrics": metrics,
+    report = {"set": gold.name, "gold": gold.name, "pred": pred.name, "metrics": metrics,
               "issues": [], "dangerous_errors": [], "interfaces": [], "adversarial": [], "costs": {}}
 
     def record(key: str, value: object, passed: bool, **details: object) -> None:
@@ -246,7 +246,7 @@ def score_set(gold: Path, pred: Path) -> dict:
             if output.get("error"):
                 report["issues"].append(f"{path.name}: {output['error']}")
         except (OSError, ValueError, TypeError) as exc:
-            report["issues"].append(f"{path.name}: {exc}")
+            report["issues"].append(f"{path.name}: prediction could not be read ({type(exc).__name__})")
 
     def usable(name: str) -> dict | None:
         output = outputs.get(name)
@@ -358,7 +358,7 @@ def score_set(gold: Path, pred: Path) -> dict:
             value = sum(c["correct"] for c in cases) / len(cases)
             record("T3", value, value == 1)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        report["issues"].append(f"gold labels: {exc}")
+        report["issues"].append(f"gold labels could not be read ({type(exc).__name__})")
     if report["costs"]:
         record("B2", report["costs"], True)
     report["exit_code"] = int(bool(report["dangerous_errors"] or audit["failures"]))

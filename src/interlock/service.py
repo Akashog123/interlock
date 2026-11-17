@@ -42,6 +42,7 @@ from interlock import (
 )
 from interlock import extract as extraction
 from interlock.llm import LLM
+from interlock.reverify import reverify
 from interlock.schema import (
     PARAMS,
     Bid,
@@ -397,6 +398,56 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
     return _call("date_consequence", {"items": items, "today": today}, DateRun(run=RunInfo(tool="date_consequence")), action)
 
 
+def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: dict) -> None:
+    """Persist independent run proof; unavailable scoring never stops a project."""
+    def save(name: str, report: dict) -> None:
+        """Create a report while retaining proof saved by earlier runs."""
+        text = _json(report)
+        number = 1
+        while True:
+            path = dest / (f"{name}.json" if number == 1 else f"{name}_{number}.json")
+            try:
+                with path.open("x", encoding="utf-8") as stream:
+                    stream.write(text)
+                summary["paths"].append(str(path))
+                return
+            except FileExistsError:
+                number += 1
+
+    step = {"step": "reverify", "tool": "reverify", "error": None}
+    try:
+        save("reverify", reverify(dest, files=[Path(p) for p in summary["paths"]]))
+    except Exception as exc:  # noqa: BLE001 - post-step errors must not escape to callers
+        step["error"] = f"quote reverification could not finish ({type(exc).__name__})"
+    summary["steps"].append(step)
+
+    step = {"step": "scorecard", "tool": "scorecard"}
+    try:
+        if "gold" not in config:
+            step["skipped"] = "no labelled set for this project"
+        elif not isinstance(config["gold"], str) or not config["gold"].strip():
+            step["skipped"] = "labelled folder is missing"
+        else:
+            gold = (manifest.parent / config["gold"]).resolve()
+            if not gold.is_dir():
+                step["skipped"] = f"labelled folder not found: {gold.name}"
+            else:
+                # ponytail: repository-only grader; package it if installed runs need scoring.
+                from eval.scorecard import score_set
+
+                report = score_set(gold, dest)
+                if any(issue.startswith("gold labels could not be read") for issue in report["issues"]):
+                    step["skipped"] = "labelled set could not be read"
+                else:
+                    save("scorecard", report)
+                    step["error"] = None
+    except ImportError:
+        step["skipped"] = "scorecard is unavailable outside the repository"
+    except Exception as exc:  # noqa: BLE001 - labels or storage errors only skip scoring
+        step["skipped"] = f"scorecard could not be written ({type(exc).__name__})"
+    summary["steps"].append(step)
+
+
 def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
     """Save each project step, a workbook and an audited summary without raising."""
     from concurrent.futures import ThreadPoolExecutor
@@ -406,6 +457,8 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
     summary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "seconds": 0.0, "error": None}
     token = None
     dest = None
+    manifest = None
+    config = {}
     extracted = interface_run = combined = level = None
     checked = []
     outputs: list[BaseModel] = []
@@ -427,6 +480,9 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         dest.mkdir(parents=True, exist_ok=True)
         manifest = Path(manifest_path).resolve()
         config = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(config, dict):
+            config = {}
+            raise InputError("manifest must be an object")
         summary["project"] = str(config.get("project", ""))[:200]
         # The revisions in manifest order, so a reader can title each changes_<i> file.
         summary["revisions"] = [{"old": Path(str(c.get("old", ""))).name, "new": Path(str(c.get("new", ""))).name,
@@ -588,6 +644,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                 summary["paths"].append(str(workbook))
             except Exception:  # noqa: BLE001 - report storage must not crash a tool caller
                 summary["steps"].append({"step": "interlock_report", "tool": "to_xlsx", "error": "workbook could not be written"})
+            _post_steps(dest, manifest, config, summary)
         if token is not None:
             _folder.reset(token)
     summary["counts"] = dict(Counter(type(p).__name__ for p in outputs))

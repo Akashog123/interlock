@@ -206,11 +206,7 @@ def cli(argv: list[str] | None = None) -> int:
             result = service.run_project(args.manifest, args.out)
             print(json.dumps(result, indent=2))
             return 2 if result["error"] else 0
-        try:
-            from eval.reverify import reverify
-        except ImportError:
-            print("reverify is unavailable: run from the repository containing eval/reverify.py")
-            return 2
+        from interlock.reverify import reverify
         result = reverify(args.directory)
         print(result["summary"])
         return 2 if result["failures"] else 0
