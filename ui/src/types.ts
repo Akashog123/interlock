@@ -51,7 +51,25 @@ export interface ChangeResult extends Output {
 export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number }
 export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null }
 export interface DateRun extends Output { results: { item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number; state: 'on_track' | 'at_risk' | 'past_order_by'; calc: string }[] }
-export type Step = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
+export interface Reverify {
+  total: number; found: number; summary: string
+  failures: { file: string; location: string; doc?: string | null; page?: number | null; reason: string }[]
+}
+export interface ToolCost { cost_usd: number; seconds: number; calls: number }
+export interface ScoreMetric {
+  id: string; outcome: string; value: number | string | Record<string, number> | Record<string, ToolCost> | null
+  target: string; status: 'PASS' | 'FAIL' | 'not run'; reason: string
+}
+export interface Scorecard {
+  set: string; gold: string; pred: string; metrics: Record<string, ScoreMetric>; synthetic?: boolean
+  issues: string[]; dangerous_errors: { requirement: string; doc: string; gold: string; predicted: string }[]
+  interfaces: { id: string; state?: State; result?: number | null; correct: boolean; reason?: string }[]
+  adversarial: { id: string; expect: string; correct: boolean }[]; costs: Record<string, ToolCost>
+  reverification: Reverify; exit_code: number
+  reliability?: { count: number; uncalibrated: boolean; buckets: { band: string; count: number; accuracy: number | null; mean_confidence: number | null; within_target: boolean | null }[] }
+}
+export type ToolStep = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
+export type Step = ToolStep | Reverify | Scorecard
 export interface Review { key: string; decision: 'accept' | 'override' | 'resolve' | 'reopen'; note: string; reviewer: string; time: string }
 export interface StepIssue { step: string; tool?: string; error?: string; skipped?: boolean | string; reason?: string }
 export interface RevisionSource { old: string; new: string; package?: string | null }

@@ -24,9 +24,27 @@ const revision = (value: unknown) => object(value) && typeof value.old === 'stri
 const summary = (value: unknown) => object(value) && ['cost_usd', 'original_cost_usd', 'cache_hits', 'seconds'].every(key => value[key] == null || finite(value[key])) && (value.project == null || typeof value.project === 'string') && (value.revisions == null || rows(value.revisions, revision)) && (value.steps == null || rows(value.steps, row => typeof row === 'string' || (object(row) && typeof row.step === 'string' && (row.error == null || typeof row.error === 'string') && (row.reason == null || typeof row.reason === 'string') && (row.skipped == null || typeof row.skipped === 'boolean' || typeof row.skipped === 'string'))))
 const pageText = (value: unknown) => value == null || (object(value) && Number.isInteger(value.page) && Number(value.page) >= 1 && typeof value.text === 'string')
 const changes = (value: unknown) => rows(value, row => object(row) && ['modified', 'added', 'removed'].includes(String(row.type)) && ['layout', 'value', 'wording'].includes(String(row.class)) && typeof row.requirement === 'boolean' && pageText(row.old) && pageText(row.new) && typeof row.removed_words === 'string' && typeof row.added_words === 'string')
+const count = (value: unknown) => finite(value) && Number.isInteger(value) && Number(value) >= 0
+const fraction = (value: unknown) => finite(value) && Number(value) >= 0 && Number(value) <= 1
+const cost = (value: unknown) => object(value) && finite(value.cost_usd) && finite(value.seconds) && count(value.calls)
+const reverify = (value: unknown) => object(value) && count(value.total) && count(value.found) && Number(value.found) <= Number(value.total) && typeof value.summary === 'string' && rows(value.failures, row => object(row) && typeof row.file === 'string' && typeof row.location === 'string' && typeof row.reason === 'string' && (row.doc == null || typeof row.doc === 'string') && (row.page == null || Number.isInteger(row.page)))
+function scorecard(value: Record<string, unknown>): boolean {
+  if (!['set', 'gold', 'pred'].every(key => typeof value[key] === 'string') || !object(value.metrics)) return false
+  if (!Object.entries(value.metrics).every(([key, metric]) => {
+    if (!object(metric) || metric.id !== key || !['id', 'outcome', 'target', 'reason'].every(field => typeof metric[field] === 'string') || !['PASS', 'FAIL', 'not run'].includes(String(metric.status))) return false
+    return metric.value === null || typeof metric.value === 'string' || finite(metric.value) || (object(metric.value) && Object.values(metric.value).every(key === 'B2' ? cost : finite))
+  })) return false
+  if (value.reliability !== undefined) {
+    const table = value.reliability
+    if (!object(table) || !count(table.count) || typeof table.uncalibrated !== 'boolean' || !rows(table.buckets, row => object(row) && typeof row.band === 'string' && count(row.count) && (row.accuracy === null || fraction(row.accuracy)) && (row.mean_confidence === null || fraction(row.mean_confidence)) && (row.within_target === null || typeof row.within_target === 'boolean'))) return false
+  }
+  return (value.synthetic === undefined || typeof value.synthetic === 'boolean') && strings(value.issues) && rows(value.dangerous_errors, row => object(row) && ['requirement', 'doc', 'gold', 'predicted'].every(key => typeof row[key] === 'string')) && rows(value.interfaces, row => object(row) && typeof row.id === 'string' && typeof row.correct === 'boolean' && (row.state === undefined || ['PASS', 'INVESTIGATE', 'INDETERMINATE'].includes(String(row.state))) && (row.result == null || finite(row.result)) && (row.reason === undefined || typeof row.reason === 'string')) && rows(value.adversarial, row => object(row) && typeof row.id === 'string' && typeof row.expect === 'string' && typeof row.correct === 'boolean') && object(value.costs) && Object.values(value.costs).every(cost) && reverify(value.reverification) && count(value.exit_code)
+}
 function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
+  if (key === 'reverify') return reverify(value)
+  if (key === 'scorecard') return scorecard(value)
   if (typeof value.error === 'string' && value.error.trim()) return true
   if (!object(value.run) || typeof value.run.tool !== 'string') return false
   if (key === 'extract') return rows(value.requirements, row => cite(row) && object(row) && typeof row.id === 'string' && typeof row.parameter === 'string') && object(value.coverage) && finite(value.coverage.units) && finite(value.coverage.accounted) && strings(value.needs_human) && typeof value.doc === 'string'

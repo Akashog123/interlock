@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName } from './derive.ts'
+import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 
@@ -246,4 +246,25 @@ assert.equal(runCost({ ...run.summary, original_cost_usd: 1.25 }, run.steps), 'R
 assert.equal(runCost({}, {}), '—')
 assert.equal(runCost(run.summary, run.steps), 'Replayed from recorded answers')
 console.log('T19 checks passed: decision-only queue and priority, run notes, current packages, bid separation, human labels, project/date and replay accounting.')
+
+const legacy = structuredClone(run)
+delete legacy.steps.reverify
+delete legacy.steps.scorecard
+assert.ok(run.steps.reverify && run.steps.scorecard)
+for (const derive of [toolUsage, runNotes, runIssues, submittals, revisions, packages, latestInterfaces, reviewItems]) {
+  assert.deepEqual(derive(run), derive(legacy), `${derive.name} ignores proof files`)
+}
+assert.equal(errorCount(run.summary, run.steps), errorCount(legacy.summary, legacy.steps), 'Proof files do not change fixture error counts')
+assert.equal(runCost(run.summary, run.steps), runCost(legacy.summary, legacy.steps))
+const proofDiagnostics = structuredClone(run)
+for (const key of ['reverify', 'scorecard']) {
+  Object.assign(proofDiagnostics.steps[key], { error: 'Proof needs review', run: { tool: key, model: 'ours', cost_usd: 50, seconds: 20, cache_hits: 0, log_id: key }, needs_human: ['Check the proof'] })
+}
+proofDiagnostics.summary.steps = [...(run.summary.steps ?? []), { step: 'reverify', error: 'Proof needs review' }, { step: 'scorecard', error: 'Proof needs review' }]
+assert.deepEqual(toolUsage(proofDiagnostics), toolUsage(legacy), 'Proof metadata must never masquerade as tool usage')
+assert.deepEqual(runNotes(proofDiagnostics), runNotes(legacy))
+assert.deepEqual(runIssues(proofDiagnostics), runIssues(legacy))
+assert.equal(errorCount(proofDiagnostics.summary, proofDiagnostics.steps), errorCount(legacy.summary, legacy.steps))
+assert.equal(runCost(proofDiagnostics.summary, proofDiagnostics.steps), runCost(legacy.summary, legacy.steps), 'Proof metadata cannot change the cost cell')
+console.log('T21 accounting checks passed: tool usage, error counts, notes, submittals, changes and replay costs ignore proof files.')
 

@@ -119,3 +119,84 @@ for (const name of ['Changes', 'Bids', 'Needs', 'Runs']) {
   assert.doesNotMatch(html, /undefined|NaN/)
 }
 console.log('Render checks passed: seven screens, matching decision counts (7 open / 6 after resolution), package revisions, phone map, labels, replay costs and server-only review marks.')
+
+const { default: Runs } = await import('../src/Runs.tsx')
+const renderRun = data => render(Runs, { run: data, retry() {}, opened() {} })
+const proofHtml = renderRun(decoded.data)
+const scoreTable = html => html.match(/<table aria-label="Scorecard">([\s\S]*?)<\/table>/)?.[1] ?? ''
+const reliabilityTable = html => html.match(/<table aria-label="Reliability buckets">([\s\S]*?)<\/table>/)?.[1] ?? ''
+assert.match(proofHtml, /<h2>Proof<\/h2>/)
+assert.match(proofHtml, /460 of 460 quotes re-found on their pages/)
+assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
+assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
+assert.match(proofHtml, /Scored against ours_demo/)
+assert.match(proofHtml, /Labels written by our team for our own documents; real-document labels are pending\./)
+assert.match(scoreTable(proofHtml), /class="mono">A1/)
+assert.match(scoreTable(proofHtml), /100%/)
+assert.match(scoreTable(proofHtml), /91\.8%/)
+assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
+assert.match(scoreTable(proofHtml), /460 of 460 quotes re-found/)
+assert.match(scoreTable(proofHtml), /see per-tool table/)
+assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
+assert.match(scoreTable(proofHtml), /class="pill ">PASS/)
+assert.match(scoreTable(proofHtml), /class="pill neg">FAIL/)
+assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
+assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
+assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
+assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
+assert.match(overview, /Quotes re-found<\/p><p class="strip-value ">460 of 460<\/p>/)
+
+const legacyRun = structuredClone(decoded.data)
+delete legacyRun.steps.reverify
+delete legacyRun.steps.scorecard
+const legacyHtml = renderRun(legacyRun)
+assert.match(legacyHtml, /Not re-verified: this run was saved before the check existed\./)
+assert.match(legacyHtml, /No labelled set for this project: accuracy is not measured on this run\./)
+assert.doesNotMatch(legacyHtml, /0 of 0|Scored against|aria-label="Scorecard"/)
+assert.match(render(Overview, { run: legacyRun, retry() {} }), /Quotes re-found<\/p><p class="strip-value muted">not checked<\/p>/)
+const legacySaved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: legacyRun, choose() {} })
+assert.equal(saved, legacySaved, 'Saved row, its six cells and its cost text are unchanged by proof files')
+assert.equal((saved.match(/<td\b/g) ?? []).length, 6, 'No column added to saved runs')
+
+const incompleteProof = structuredClone(decoded.data)
+incompleteProof.steps.reverify.found = 459
+incompleteProof.steps.reverify.failures = [
+  { file: 'C:\\private\\ours_step.json', page: 2, reason: 'quote not found on page 2', location: '$.findings[0]' },
+  { file: '/private/ours_unreadable.json', reason: 'File could not be read', location: '$' },
+]
+incompleteProof.steps.scorecard.synthetic = false
+incompleteProof.steps.scorecard.metrics.A1 = { ...incompleteProof.steps.scorecard.metrics.A1, status: 'not run', value: null, reason: 'Labels pending' }
+incompleteProof.steps.scorecard.reliability.buckets = []
+const incompleteHtml = renderRun(incompleteProof)
+assert.match(incompleteHtml, /class="proof-summary negative">459 of 460/)
+assert.match(incompleteHtml, /Quote checks to review: <span class="negative">2<\/span>/)
+assert.match(incompleteHtml, /<th>File<\/th><th class="num">Page<\/th><th>Reason<\/th>/)
+assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
+assert.match(incompleteHtml, /ours_unreadable\.json[\s\S]*class="num missing" data-label="Page">—/)
+assert.doesNotMatch(incompleteHtml, /private|Labels written by our team/)
+assert.match(incompleteHtml, /Labels pending/)
+assert.match(scoreTable(incompleteHtml), /class="pill muted">not run/)
+assert.match(reliabilityTable(incompleteHtml), /colSpan="4" class="muted">not run/i)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value negative">459 of 460/)
+delete incompleteProof.steps.scorecard.reliability
+assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
+incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
+assert.match(renderRun(incompleteProof), /0 of 0 quotes re-found on their pages/)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value ">0 of 0/)
+for (const key of ['reverify', 'scorecard']) {
+  const onlyOne = structuredClone(decoded.data)
+  delete onlyOne.steps[key]
+  const html = renderRun(onlyOne)
+  assert.match(html, key === 'reverify' ? /Not re-verified/ : /No labelled set/)
+  assert.match(html, key === 'reverify' ? /Scored against/ : /460 of 460 quotes re-found on their pages/)
+}
+const unreadableProof = structuredClone(decoded.data)
+unreadableProof.steps.reverify = { error: 'Quote check could not be read.' }
+unreadableProof.steps.scorecard = { error: 'Scorecard could not be read.' }
+const unreadableHtml = renderRun(unreadableProof)
+assert.match(unreadableHtml, /Quote check could not be read\./)
+assert.match(unreadableHtml, /Scorecard could not be read\./)
+assert.match(unreadableHtml, /Retry/)
+assert.doesNotMatch(unreadableHtml, /460 of 460|0 of 0|Not re-verified|No labelled set/)
+assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
+console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')

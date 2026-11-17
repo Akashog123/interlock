@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import InterfaceMap from './InterfaceMap'
 import { Empty, ErrorBlock, Modal, PageImage, Pill, Value } from './components'
-import { label, stepError, fileName, interfaceKey, latestInterfaces, number, signed, studyRequest } from './derive'
+import { label, stepError, fileName, interfaceKey, latestInterfaces, number, signed, studyRequest, toolSteps } from './derive'
 import { href } from './router'
 import type { Cite, PackageRecord, RunData } from './types'
 
@@ -15,7 +15,7 @@ export default function Interfaces({ run, query, retry }: { run: RunData; query:
   const [page, setPage] = useState<Cite | null>(null)
   const [copy, setCopy] = useState('')
   const request = studyRequest(run, revision)
-  const records = Object.values(run.steps).flatMap(step => 'package' in step && step.package ? [step.package] : []) as PackageRecord[]
+  const records = toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : []) as PackageRecord[]
   const choose = (key: string) => { listScroll.current = window.scrollY; lastSelection.current = key; window.location.hash = href(run.id, 'interfaces', { ...(revision ? { revision } : {}), interface: key }) }
   const layout = useRef<HTMLDivElement>(null)
   const requested = query.get('interface')
@@ -36,7 +36,7 @@ export default function Interfaces({ run, query, retry }: { run: RunData; query:
     <div ref={layout} className={`interface-layout ${query.has('interface') ? 'phone-detail' : ''}`}>
       <div className="stack interface-left"><section className="panel map-panel"><div className="section-head"><h2>Interface map</h2><span className="muted small">Latest screening</span></div>
         {stepError(run.steps.interfaces) ? <ErrorBlock error={stepError(run.steps.interfaces)!} retry={retry} /> : rows.length ? <InterfaceMap rows={rows} records={records} selected={selected && interfaceKey(selected)} select={choose} /> : <Empty>No connections have been screened.</Empty>}
-        {Object.entries(run.steps).filter(([key, data]) => key.startsWith('changes') && stepError(data)).map(([key, data]) => <ErrorBlock key={key} error={stepError(data)!} retry={retry} />)}
+        {toolSteps(run.steps).filter(([key, data]) => key.startsWith('changes') && stepError(data)).map(([key, data]) => <ErrorBlock key={key} error={stepError(data)!} retry={retry} />)}
       </section>
     <section className="panel"><div className="section-head"><h2>All interfaces</h2><span className="muted small">{rows.length} results</span></div>{!rows.length ? <Empty>No interface results in this run.</Empty> : <div className="table-wrap"><table><thead><tr><th>Rule</th><th>Connection</th><th>State</th><th className="num">Result / limit</th><th className="num">Margin</th></tr></thead><tbody>{rows.map(row => <tr className="clickable" aria-selected={interfaceKey(row) === (selected && interfaceKey(selected))} key={interfaceKey(row)} onClick={event => { if (!(event.target as HTMLElement).closest('a')) choose(interfaceKey(row)) }}><td><a href={href(run.id, 'interfaces', { ...(revision ? { revision } : {}), interface: interfaceKey(row) })}>{label(row.rule)}</a></td><td>{row.from_package} → {row.to_package}</td><td><Pill value={row.state} /></td><td className="num" data-label="Result / limit"><Value value={row.result} /> / <Value value={row.limit} />{row.rule === 'fault_duty' && ' kA'}</td><td className={`num ${row.margin_pct == null ? 'missing' : ''}`} data-label="Margin">{signed(row.margin_pct)}{row.margin_pct != null && '%'}</td></tr>)}</tbody></table></div>}</section>
       </div>
