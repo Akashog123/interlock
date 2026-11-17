@@ -229,3 +229,79 @@ class RunInfo(BaseModel):
     seconds: float = 0.0
     cache_hits: int = 0
     log_id: str = ""
+
+
+# ---- Tool outputs. Every tool returns one of these; `error` is set instead of raising.
+
+class Coverage(BaseModel):
+    units: int = Field(description="Text units (sentences, list items, table rows) in the page range.")
+    accounted: int = Field(description="Units the tool classified as requirement or not.")
+    requirements: int = 0
+    rejected_quotes: int = 0
+    empty_pages: list[int] = Field(default_factory=list)
+    unaccounted: list[str] = Field(default_factory=list, description="First 80 chars of each unit left over.")
+
+    @property
+    def line(self) -> str:
+        return f"{self.accounted} of {self.units} text units accounted for"
+
+
+class NotRequirement(BaseModel):
+    page: int
+    text: str = Field(max_length=120)
+    category: Literal["heading", "admin", "definition", "informational", "reference", "other"]
+
+
+class ExtractResult(BaseModel):
+    doc: str
+    first_page: int
+    last_page: int
+    requirements: list[Requirement] = Field(default_factory=list)
+    not_requirements: list[NotRequirement] = Field(default_factory=list)
+    coverage: Coverage
+    needs_human: list[str] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None
+
+
+class SubmittalResult(BaseModel):
+    doc: str
+    package: PackageRecord | None = None
+    findings: list[Finding] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict, description="verdict -> count")
+    needs_human: list[str] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None
+
+
+class InterfaceRun(BaseModel):
+    results: list[InterfaceResult] = Field(default_factory=list)
+    study_update_request: str | None = Field(None, description="Draft text for the engineer when any INVESTIGATE.")
+    run: RunInfo
+    error: str | None = None
+
+
+class ChangeResult(BaseModel):
+    same_document: bool
+    addendum_like: bool = False
+    changes: list[Change] = Field(default_factory=list)
+    repointed: list[Repoint] = Field(default_factory=list)
+    rerun: list[InterfaceResult] = Field(default_factory=list)
+    untouched: list[str] = Field(default_factory=list, description="'rule:from->to' keys proved untouched.")
+    counts: dict[str, int] = Field(default_factory=dict)
+    needs_human: list[str] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None
+
+
+class LevelResult(BaseModel):
+    rows: list[LevelRow] = Field(default_factory=list)
+    award: Award | None = None
+    run: RunInfo
+    error: str | None = None
+
+
+class DateRun(BaseModel):
+    results: list[DateResult] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None
