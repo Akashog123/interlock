@@ -1,0 +1,59 @@
+/** Mirrors interlock/schema.py. UI transport types follow api.py. */
+export type Verdict = 'complies' | 'deviates' | 'missing' | 'needs_human'
+export type State = 'PASS' | 'INVESTIGATE' | 'INDETERMINATE'
+export interface Cite { doc: string; page: number; quote: string; verified: boolean }
+export interface Evidence extends Cite { value: string | null; unit: string | null }
+export interface Requirement extends Cite {
+  id: string; package: string; heading: string; parameter: string; kind: 'numeric' | 'words'
+  operator: '=' | '>=' | '<=' | 'range' | 'standard' | 'text'; value: string | null
+  value_max: string | null; unit: string | null; standard: string | null
+}
+export interface Finding {
+  requirement_id: string; doc: string; verdict: Verdict; confidence: number
+  evidence: Evidence | null; reason: string; decided_by: 'code' | 'model' | 'none'; needs: string[]
+}
+export interface PackageValue { value: number; unit: string; cite: Cite }
+export interface Bid { bidder: string; doc: string; price: PackageValue | null; qualifications: Cite[] }
+export interface PackageRecord {
+  package: string; type: 'transformer' | 'switchboard' | 'switchgear' | 'ups' | 'chiller' | 'feeder' | 'generator' | 'utility' | 'panelboard' | 'other'
+  doc: string; supplier_doc: boolean; values: Record<string, PackageValue | null>
+}
+export interface InterfaceInput { package: string; name: string; value: number; unit: string; cite: Cite }
+export interface InterfaceResult {
+  rule: 'fault_duty' | 'voltage_match' | 'secondary_protection' | 'ups_bypass' | 'chiller_feeder'
+  from_package: string; to_package: string; state: State; inputs: InterfaceInput[]; calc: string
+  result: number | null; limit: number | null; margin_pct: number | null
+  assumptions: string[]; action: string; needs: string[]; confidence: number
+}
+export interface RunInfo {
+  tool: string; model: string | null; input_tokens: number; output_tokens: number
+  cost_usd: number; seconds: number; cache_hits: number; log_id: string
+}
+interface Output { run: RunInfo; error: string | null }
+export interface InterfaceRun extends Output { results: InterfaceResult[]; study_update_request: string | null }
+export interface ExtractResult extends Output {
+  doc: string; first_page: number; last_page: number; requirements: Requirement[]
+  not_requirements: { page: number; text: string; category: 'heading' | 'admin' | 'definition' | 'informational' | 'reference' | 'other' }[]
+  coverage: { units: number; accounted: number; requirements: number; rejected_quotes: number; empty_pages: number[]; unaccounted: string[] }
+  needs_human: string[]
+}
+export interface SubmittalResult extends Output { doc: string; package: PackageRecord | null; findings: Finding[]; counts: Record<string, number>; needs_human: string[] }
+export interface Repoint { id: string; old_page: number; new_page: number | null; status: 'unchanged' | 'moved' | 'stale' | 'removed' }
+export interface Change {
+  type: 'modified' | 'added' | 'removed'; class: 'layout' | 'value' | 'wording'; requirement: boolean
+  old: { page: number; text: string } | null; new: { page: number; text: string } | null
+  removed_words: string; added_words: string; affected_findings: string[]; affected_interfaces: string[]
+}
+export interface ChangeResult extends Output {
+  same_document: boolean; addendum_like: boolean; changes: Change[]; repointed: Repoint[]
+  rerun: InterfaceResult[]; untouched: string[]; counts: Record<string, number>; needs_human: string[]
+}
+export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number }
+export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null }
+export interface DateRun extends Output { results: { item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number; state: 'on_track' | 'at_risk' | 'past_order_by'; calc: string }[] }
+export type Step = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
+export interface Review { key: string; decision: 'accept' | 'override' | 'resolve' | 'reopen'; note: string; reviewer: string; time: string }
+export interface Summary { cost_usd?: number; seconds?: number; error?: string | null; project?: string; counts?: Record<string, number>; paths?: string[]; steps?: string[] }
+export interface RunData { id: string; summary: Summary; steps: Record<string, Step>; reviews: Review[] }
+export interface SavedRun { id: string; project: string; updated?: string; running?: boolean; cost_usd?: number; seconds?: number }
+export interface Config { provider: string; model: string | null; key_set: boolean; offline: boolean }

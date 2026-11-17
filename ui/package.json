@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node scripts/build.mjs",
     "lint": "eslint .",
+    "check": "node --experimental-strip-types src/derive.test.ts && node --experimental-strip-types src/api.test.ts && node scripts/render-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
