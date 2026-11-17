@@ -1,0 +1,269 @@
+"""Render checked tool results as a workbook or an engineer's update request."""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.worksheet.worksheet import Worksheet
+
+from interlock.leveling import to_table
+from interlock.schema import (
+    Bid,
+    ChangeResult,
+    Cite,
+    ExtractResult,
+    InterfaceResult,
+    InterfaceRun,
+    LevelResult,
+    RunInfo,
+    SubmittalResult,
+)
+
+_RULES = {
+    "fault_duty": "Compare the screened available short-circuit current with the equipment rating",
+    "voltage_match": "Check that voltage, phases and frequency match the connected load",
+    "secondary_protection": "Check the transformer secondary main breaker against the screening limit",
+    "ups_bypass": "Check bypass voltage, frequency and wiring against the UPS input requirements",
+    "chiller_feeder": "Check feeder ampacity and overcurrent protection against the chiller ratings",
+}
+_COLORS = {
+    "complies": "C6EFCE", "PASS": "C6EFCE",
+    "deviates": "FFEB9C", "INVESTIGATE": "FFEB9C",
+    "missing": "D9D9D9", "needs_human": "D9D9D9", "INDETERMINATE": "D9D9D9",
+}
+_BANNED = re.compile(r"\b(?:unsafe|fails|violation|non-compliant)\b", re.IGNORECASE)
+
+
+def _wording(text: str) -> str:
+    """Withhold prohibited source wording rather than silently altering an exact quote."""
+    if _BANNED.search(text):
+        return "needs_human: wording withheld; review the original source"
+    return text
+
+
+def _verified(cite: Cite | None) -> bool:
+    return cite is not None and cite.verified and bool(cite.quote.strip())
+
+
+def _inputs(result: InterfaceResult) -> str:
+    return "; ".join(
+        f'{i.package}.{i.name} = {i.value:g} {i.unit} '
+        f'({i.cite.doc} p.{i.cite.page} "{_wording(i.cite.quote)}")'
+        if _verified(i.cite) else f"{i.package}.{i.name}: needs verified input"
+        for i in result.inputs
+    )
+
+
+def _checked(result: InterfaceResult) -> bool:
+    """Derived values can be repeated only when all their input citations were checked."""
+    return bool(result.inputs) and all(_verified(i.cite) for i in result.inputs)
+
+
+def study_update_request(results: list[InterfaceResult], project: str = "") -> str | None:
+    """Draft an update request for investigated interfaces; never send an e-mail."""
+    investigations = [r for r in results if r.state == "INVESTIGATE"]
+    if not investigations:
+        return None
+    paragraphs = [f"Subject: Fault study / interface check update requested: {_wording(project)}"]
+    for result in investigations:
+        checked = _checked(result)
+        details = (
+            f"Arithmetic: {result.calc or 'not supplied'}. "
+            f"Result: {result.result if result.result is not None else 'not supplied'}; "
+            f"limit: {result.limit if result.limit is not None else 'not supplied'}; "
+            f"margin: {result.margin_pct if result.margin_pct is not None else 'not supplied'} %. "
+            if checked else "Arithmetic, result, limit and margin withheld: needs verified inputs. "
+        )
+        paragraphs.append(_wording(
+            f"{_RULES[result.rule]}. From {result.from_package} to {result.to_package}. "
+            f"Inputs: {_inputs(result) or 'not supplied; confirm the input evidence'}. "
+            f"{details}Assumptions: {'; '.join(result.assumptions) or 'not supplied; confirm with the engineer'}. "
+            f"Requested action: {result.action or 'Review the interface and update the study before release'}."
+        ))
+    also = [r for r in results if r.state == "INDETERMINATE"]
+    if also:
+        paragraphs.append("Also needs input:\n" + "\n".join(_wording(
+            f"{r.rule}, {r.from_package} to {r.to_package}: "
+            + ("; ".join(r.needs) or "Confirm missing inputs with the engineer")
+        ) for r in also))
+    paragraphs.append(
+        "Interlock did NOT check motor contribution, arc flash, ground faults, or the adopted code edition. "
+        "This screen is not a fault study."
+    )
+    return "\n\n".join(paragraphs)
+
+
+def _sheet(book: Workbook, name: str, headers: Sequence[str], rows: Iterable[Sequence[object]]) -> Worksheet:
+    """Write every cell as inert data and apply the shared report formatting."""
+    sheet = book.create_sheet(name)
+    for row in (headers, *rows):
+        sheet.append([None] * len(row))
+        for column, value in enumerate(row, 1):
+            cell = sheet.cell(sheet.max_row, column)
+            if isinstance(value, str):
+                value = _wording(value)
+                if len(value) > 32000:
+                    value = value[:32000 - len(" [truncated]")] + " [truncated]"
+                cell.value = value
+                cell.data_type = "s"  # PDF strings must never become Excel formulas.
+            else:
+                cell.value = value
+            state = str(value).split(":", 1)[0].split(" (", 1)[0]
+            if state in _COLORS:
+                cell.fill = PatternFill("solid", fgColor=_COLORS[state])
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for column in sheet.columns:
+        width = max((len(line) for cell in column for line in str(cell.value or "").splitlines()), default=0)
+        sheet.column_dimensions[column[0].column_letter].width = min(80, max(12, width + 2))
+    return sheet
+
+
+def _interface_rows(results: list[InterfaceResult]) -> list[list[object]]:
+    return [[r.rule, r.from_package, r.to_package, r.state,
+             r.result if _checked(r) else None, r.limit if _checked(r) else None,
+             r.margin_pct if _checked(r) else None, r.calc if _checked(r) else "needs verified inputs",
+             _inputs(r), "; ".join(r.assumptions), r.action, "; ".join(r.needs)] for r in results]
+
+
+def to_xlsx(
+    path: str | Path, *, extract: ExtractResult | None = None,
+    submittals: Sequence[SubmittalResult] = (), interfaces: InterfaceRun | None = None,
+    changes: ChangeResult | None = None, level: LevelResult | None = None,
+) -> Path:
+    """Save supplied schema results, retaining their decisions and checked citations."""
+    path = Path(path)
+    book = Workbook()
+    book.remove(book.active)
+    summary: list[list[object]] = []
+    people: list[list[object]] = []
+    runs: list[RunInfo] = []
+
+    def needs(source: str, item: str, state: str, text: str) -> None:
+        people.append([source, item, state, text])
+
+    outputs = [extract, *submittals, interfaces, changes, level]
+    for output in outputs:
+        if output is None:
+            continue
+        runs.append(output.run)
+        if output.error:
+            needs("Summary", output.run.tool, "needs_human", output.error)
+
+    requirements = extract.requirements if extract else []
+    id_counts = Counter(r.id for r in requirements)
+    by_id = {r.id: r for r in requirements if id_counts[r.id] == 1}
+    summary.append(["Count", "Requirements", len(requirements)])
+    if extract:
+        summary.append(["Coverage", extract.coverage.line])
+        for text in extract.needs_human:
+            needs("Requirements" if requirements else "Summary", extract.doc, "needs_human", text)
+        for page in extract.coverage.empty_pages:
+            needs("Summary", f"{extract.doc} p.{page}", "needs_human", "Page has no text layer")
+        for text in extract.coverage.unaccounted:
+            needs("Summary", extract.doc, "needs_human", f"Unaccounted text: {text}")
+    if requirements:
+        _sheet(book, "Requirements", ["id", "page", "package", "parameter", "kind", "operator",
+                                      "value", "value_max", "unit", "quote"], [
+            [r.id, r.page, r.package, r.parameter, r.kind, r.operator,
+             r.value if r.verified else None, r.value_max if r.verified else None,
+             r.unit if r.verified else None, r.quote if r.verified else "needs verified quote"]
+            for r in requirements
+        ])
+        for r in requirements:
+            if not r.verified:
+                needs("Requirements", r.id, "needs_human", "Verify requirement quote and values")
+        for id_, count in id_counts.items():
+            if count > 1:
+                needs("Requirements", id_, "needs_human", "Ambiguous requirement id; confirm which requirement is intended")
+
+    findings = [f for submittal in submittals for f in submittal.findings]
+    for verdict in ("complies", "deviates", "missing", "needs_human"):
+        summary.append(["Verdict", verdict, sum(f.verdict == verdict for f in findings)])
+    finding_rows = []
+    for f in findings:
+        requirement = by_id.get(f.requirement_id)
+        evidence = f.evidence if _verified(f.evidence) else None
+        finding_rows.append([
+            f.requirement_id, requirement.quote if requirement and requirement.verified else None,
+            requirement.page if requirement and requirement.verified else None,
+            f.doc, f.verdict, f.confidence, evidence.page if evidence else None,
+            evidence.quote if evidence else None, f.reason, f.decided_by, "; ".join(f.needs),
+        ])
+        if f.verdict == "needs_human" or (f.evidence is not None and evidence is None):
+            needs("Findings", f"{f.doc}: {f.requirement_id}", "needs_human",
+                  "; ".join(f.needs) or ("Verify evidence quote" if evidence is None else f.reason))
+    if finding_rows:
+        _sheet(book, "Findings", ["requirement id", "requirement quote", "spec page", "supplier doc",
+                                  "verdict", "confidence", "evidence page", "evidence quote", "reason",
+                                  "decided by", "what to check"], finding_rows)
+    for submittal in submittals:
+        for text in submittal.needs_human:
+            needs("Findings" if findings else "Summary", submittal.doc, "needs_human", text)
+
+    results = [*(interfaces.results if interfaces else []), *(changes.rerun if changes else [])]
+    for state in ("PASS", "INVESTIGATE", "INDETERMINATE"):
+        summary.append(["Interface", state, sum(r.state == state for r in results)])
+    if results:
+        _sheet(book, "Interfaces", ["rule", "from", "to", "state", "result", "limit", "margin %",
+                                    "calc", "inputs", "assumptions", "action", "needs"], _interface_rows(results))
+    for r in results:
+        if r.state != "PASS" or not _checked(r):
+            text = "; ".join([r.action, *r.needs]).strip("; ")
+            if not _checked(r):
+                text = "; ".join(filter(None, [text, "Confirm verified input evidence"]))
+            needs("Interfaces", f"{r.rule}:{r.from_package}->{r.to_package}",
+                  "needs_human" if r.state == "PASS" else r.state, text or "Review interface")
+
+    if changes:
+        change_rows = [[c.type, c.class_, c.requirement, c.old.page if c.old else None,
+                        c.old.text if c.old else None, c.new.page if c.new else None,
+                        c.new.text if c.new else None, "; ".join(c.affected_findings),
+                        "; ".join(c.affected_interfaces)] for c in changes.changes]
+        if changes.repointed:
+            if change_rows:
+                change_rows.append([])
+            change_rows.append(["Repoint table", "old page", "new page", "status"])
+            change_rows.extend([r.id, r.old_page, r.new_page, r.status] for r in changes.repointed)
+        if change_rows:
+            sheet = _sheet(book, "Changes", ["type", "class", "requirement?", "old page", "old text", "new page",
+                                            "new text", "affected findings", "affected interfaces"], change_rows)
+            if changes.repointed:
+                for cell in sheet[len(change_rows) - len(changes.repointed) + 1]:
+                    cell.font = Font(bold=True)
+        for text in changes.needs_human:
+            needs("Changes" if change_rows else "Summary", "Change review", "needs_human", text)
+
+    if level and (level.rows or level.award):
+        bidders = list(dict.fromkeys(cell.bidder for row in level.rows for cell in row.cells))
+        table = to_table(level.rows, [Bid(bidder=b, doc="") for b in bidders])
+        bid_rows: list[list[object]] = list(table[1:])
+        if level.award:
+            award = level.award
+            bid_rows.extend([[], ["Award state", award.state], ["Bidder", award.bidder],
+                             ["Reasons", "; ".join(award.reasons)]])
+            for text in award.open_items:
+                bid_rows.append(["Open item", text])
+                needs("Bids", award.bidder or "Award", "needs_human", text)
+        _sheet(book, "Bids", table[0], bid_rows)
+
+    summary.append(["Count", "Open items", len(people)])
+    by_tool: dict[str, list[RunInfo]] = {}
+    for run in runs:
+        by_tool.setdefault(run.tool, []).append(run)
+    for tool, entries in by_tool.items():
+        summary.append(["Tool", tool, len(entries), sum(r.cost_usd for r in entries), sum(r.seconds for r in entries)])
+    _sheet(book, "Summary", ["category", "item", "count", "cost USD", "seconds"], summary)
+    book.move_sheet("Summary", offset=-book.sheetnames.index("Summary"))
+    if people:
+        _sheet(book, "Needs a person", ["source sheet", "item", "state", "what to check"], people)
+    book.save(path)
+    book.close()
+    return path
