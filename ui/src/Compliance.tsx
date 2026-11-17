@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveReview } from './api'
 import { Empty, ErrorBlock, Modal, PageImage, Pill } from './components'
-import { complianceRows, fileName, findingKey, labels, latestReview, verdicts, words } from './derive'
+import { label, complianceRows, fileName, findingKey, labels, latestReview, verdicts } from './derive'
 import { href } from './router'
 import type { ExtractResult, Finding, Requirement, Review, RunData, Verdict } from './types'
 
@@ -71,7 +71,7 @@ export default function Compliance({ run, query, retry, reviewed }: { run: RunDa
             const review = latestReview(run.reviews, findingKey(current.step, finding.requirement_id))
             return <button className="finding-row" role="option" aria-selected={selected?.requirement_id === finding.requirement_id} key={finding.requirement_id} onClick={() => select(finding.requirement_id)} onKeyDown={event => {
               if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); const next = findings[Math.max(0, Math.min(findings.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]; select(next.requirement_id); const parent = event.currentTarget.parentElement; (parent?.children[findings.indexOf(next)] as HTMLElement)?.focus() }
-            }}><span><span className="finding-title"><span className="mono muted small">{finding.requirement_id}</span><span className="parameter">{requirement ? words(requirement.parameter) : 'Requirement unavailable'}</span></span><span className="finding-quote">{requirement?.verified ? requirement.quote : 'Needs a person: quote not verified'}</span></span><span className="finding-status"><Pill value={finding.verdict} />{(review?.decision === 'accept' || review?.decision === 'override') && <span className="finding-review">{review.decision === 'override' ? 'Overridden' : 'Reviewed'}</span>}</span></button>
+            }}><span><span className="finding-title"><span className="mono muted small">{finding.requirement_id}</span><span className="parameter">{requirement ? label(requirement.parameter) : 'Requirement unavailable'}</span></span><span className="finding-quote">{requirement?.verified ? requirement.quote : 'Needs a person: quote not verified'}</span></span><span className="finding-status"><Pill value={finding.verdict} />{(review?.decision === 'accept' || review?.decision === 'override') && <span className="finding-review">{review.decision === 'override' ? 'Overridden' : 'Reviewed'}</span>}</span></button>
           })}</div>}
         </section>
         <div className="finding-detail stack"><a className="back-link text-button small" href={href(run.id, 'compliance', queryFor())}>← Back to requirements</a>{extract?.error && <section className="panel"><ErrorBlock error={extract.error} retry={retry} /></section>}{selected ? <FindingDetail key={findingKey(current.step, selected.requirement_id)} run={run} step={current.step} finding={selected} requirement={requirements.get(selected.requirement_id)} reviewed={reviewed} /> : <section className="panel"><Empty>Select a requirement to view its evidence.</Empty></section>}</div>

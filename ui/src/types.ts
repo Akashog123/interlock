@@ -54,7 +54,8 @@ export interface DateRun extends Output { results: { item: string; order_by_earl
 export type Step = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
 export interface Review { key: string; decision: 'accept' | 'override' | 'resolve' | 'reopen'; note: string; reviewer: string; time: string }
 export interface StepIssue { step: string; tool?: string; error?: string; skipped?: boolean | string; reason?: string }
-export interface Summary { cost_usd?: number; seconds?: number; error?: string | null; project?: string; counts?: Record<string, number>; paths?: string[]; steps?: (string | StepIssue)[] }
-export interface RunData { id: string; summary: Summary; steps: Record<string, Step>; reviews: Review[]; revisions?: { old: string; new: string }[] }
-export interface SavedRun extends Summary { id: string; project: string; updated?: string; running?: boolean }
+export interface RevisionSource { old: string; new: string; package?: string | null }
+export interface Summary { cost_usd?: number; original_cost_usd?: number; cache_hits?: number; seconds?: number; error?: string | null; project?: string; revisions?: RevisionSource[]; counts?: Record<string, number>; paths?: string[]; steps?: (string | StepIssue)[] }
+export interface RunData { id: string; summary: Summary; steps: Record<string, Step>; reviews: Review[]; revisions?: RevisionSource[] }
+export interface SavedRun extends Summary { id: string; updated?: string; running?: boolean }
 export interface Config { provider: string; model: string | null; key_set: boolean; offline: boolean }

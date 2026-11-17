@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey } from './derive.ts'
+import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName } from './derive.ts'
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 
@@ -25,9 +25,9 @@ const items = openItems(run)
 assert.equal(new Set(items.map(item => item.key)).size, items.length)
 const parts = Map.groupBy(items, item => item.tool)
 assert.equal(items.length, [...parts.values()].reduce((sum, part) => sum + part.length, 0))
-assert.ok(items.some(item => item.title.includes('winding material')))
+assert.ok(items.some(item => item.title.toLowerCase().includes('winding material')))
 assert.deepEqual(new Set(interfaces.map(interfaceKey)), sourceKeys)
-assert.ok(items.some(item => item.text.includes('no text layer')))
+assert.ok(!items.some(item => item.text.includes('no text layer')), 'Extraction notes are not decisions')
 assert.ok(projectFinding(run).includes('1 interface needs a fault-study update'))
 assert.ok(projectFinding(run).includes('award recommended: A'))
 assert.equal(fileName('C:\\private\\ours_spec.pdf'), 'ours_spec.pdf')
@@ -93,7 +93,7 @@ assert.equal(diff.filter(part => part.kind !== 'removed').map(part => part.text)
 assert.deepEqual(diff.filter(part => part.kind === 'removed').map(part => part.text), ['64'])
 assert.deepEqual(diff.filter(part => part.kind === 'added').map(part => part.text), ['62'])
 assert.equal(revisions(run).length, 2, 'Do not repeat the aggregate')
-assert.equal(revisions(run)[0].old, null, 'Missing revision sources must not be guessed')
+assert.equal(revisions({ ...run, summary: { ...run.summary, revisions: undefined } })[0].old, null, 'Missing revision sources must not be guessed')
 assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'private/new.pdf' }] })[0].old, 'old.pdf')
 const all = reviewItems(run)
 assert.equal(all[0].priority, 0)
@@ -131,7 +131,7 @@ assert.equal(withContext[1].cite?.verified, true)
 assert.ok(toolUsage(run).reduce((sum, row) => sum + row.calls, 0) < Object.keys(run.steps).length, 'Aggregate changes are not calls')
 assert.deepEqual(runIssues(empty), [])
 assert.equal(runIssues({ ...empty, summary: { steps: [{ step: 'extract', tool: 'extract', error: 'No text' }, { step: 'level', skipped: true, reason: 'No bids' }] } }).length, 2)
-assert.match(updatedWords('2026-11-18T14:02:00', new Date('2026-11-18T15:00:00')), /^Today 14:02$/)
+assert.equal(updatedWords('2026-11-18T14:02:00'), '18 Nov 2026, 14:02')
 assert.equal(updatedWords(undefined), '—')
 assert.equal(demoName(new Date('2026-11-18T14:02:00')), 'demo-20261118-1402')
 console.log('T18 checks passed: word diff, revisions, inbox order and reviews, bid matrix, prices, citations and run usage.')
@@ -193,4 +193,57 @@ const eight = structuredClone(levelOnly)
 for (const row of (eight.steps.level as LevelResult).rows) row.cells = Array.from({ length: 8 }, (_, index) => ({ ...row.cells[index % row.cells.length], bidder: String(index) }))
 assert.equal(bidMatrix(eight).bidders.length, 8)
 console.log('T18 edge checks passed: repeated/added/removed words, refused revisions, level-only links, shared gaps, absent cells, unknown units, zero prices and skipped steps.')
+
+assert.deepEqual(rows.map(row => row.name), ['msb1', 't1'])
+const currentT1 = rows.find(row => row.name === 't1')!
+assert.equal(fileName(currentT1.doc), 'ours_t1_submittal_rev1_substitution.pdf')
+assert.equal(currentT1.replaces, 'ours_t1_submittal_rev0.pdf')
+assert.equal(currentT1.counts.deviates, 1)
+assert.equal(packages(refused).find(row => row.name === 't1')?.replaces, undefined, 'A refused revision cannot replace a package')
+const withoutNew = structuredClone(run)
+delete withoutNew.steps.submittal_ours_t1_submittal_rev1_substitution
+assert.equal(fileName(packages(withoutNew).find(row => row.name === 't1')!.doc), 'ours_t1_submittal_rev0.pdf')
+assert.equal(complianceRows(run).length, 6, 'Old revisions and bids stay inspectable')
+assert.equal(items[0].title, 'Fault duty t1 → msb1: 67.8 kA against a 65 kA rating')
+assert.ok(items.some(item => item.title === 'Bid C: sound level 66 dB, required ≤ 64 dB'))
+assert.ok(items.every(item => !/^(R|U)\d{3}/.test(item.title)))
+assert.equal(items.filter(item => item.tool === 'Changes').length, 2, 'Both stale repoints are decisions')
+assert.equal(items.filter(item => item.tool === 'Dates').length, 1)
+assert.ok(runNotes(run).some(group => group.step === 'extract' && group.notes.some(note => note.includes('U040'))))
+assert.ok(runNotes(run).some(group => group.notes.some(note => note.includes('Guaranteed minimum impedance'))))
+assert.deepEqual(runNotes(empty), [])
+const decisions = structuredClone(run)
+;(decisions.steps.submittal_ours_bid_a as import('./types.ts').SubmittalResult).findings[0].verdict = 'needs_human'
+;(decisions.steps.level as LevelResult).award = { state: 'needs_human', bidder: null, reasons: [], open_items: ['Confirm qualifications'], confidence: 0 }
+;(decisions.steps.changes_0 as ChangeResult).addendum_like = true
+;(decisions.steps.changes_0 as ChangeResult).needs_human = ['Confirm addendum instructions']
+;(decisions.steps.interfaces as { results: InterfaceResult[] }).results.find(row => row.rule === 'voltage_match')!.state = 'INDETERMINATE'
+const decisionItems = reviewItems(decisions)
+assert.ok(decisionItems.some(item => item.key === 'changes_0:handoff'))
+assert.ok(decisionItems.some(item => item.key.startsWith('award:')))
+assert.deepEqual(decisionItems.map(item => item.priority), [...decisionItems.map(item => item.priority)].sort((a, b) => a - b))
+assert.deepEqual(new Set(decisionItems.map(item => item.priority)), new Set([0, 1, 2, 3, 4, 5, 6]))
+const notesOnly = structuredClone(run)
+notesOnly.steps = { extract: notesOnly.steps.extract, package_t1: notesOnly.steps.submittal_ours_t1_submittal_rev1_substitution }
+assert.deepEqual(openItems(notesOnly), [])
+assert.equal(runNotes(notesOnly).length, 2)
+const missingOnly = structuredClone(levelOnly)
+for (const row of (missingOnly.steps.level as LevelResult).rows) for (const cell of row.cells) cell.finding.verdict = 'missing'
+assert.deepEqual(openItems(missingOnly), [], 'Missing findings and shared gaps are not standalone decisions')
+const expectedLabels = { sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', winding_material: 'Winding material', tolerance_pct: 'Tolerance %', nominal_kva: 'Nominal kVA', nominal_kv: 'Nominal kV', fault_ka: 'Fault kA', bypass_hz: 'Bypass Hz' }
+for (const [parameter, expected] of Object.entries(expectedLabels)) assert.equal(label(parameter), expected)
+assert.equal(label('kva', 'transformer'), 'Capacity')
+assert.equal(projectName(run.summary, 'ours_spec.pdf'), run.summary.project)
+assert.equal(projectName({}, 'private/ours_spec.pdf'), 'ours_spec.pdf')
+assert.equal(updatedWords('2026-11-18T01:46:00'), '18 Nov 2026, 01:46')
+assert.equal(replayed(run.summary, run.steps), true)
+assert.equal(replayed({ cost_usd: 0 }), false)
+assert.equal(replayed({ cost_usd: 0, cache_hits: 2 }), true)
+const paid = structuredClone(run)
+;(paid.steps.extract as import('./types.ts').ExtractResult).run.cost_usd = 1
+assert.equal(replayed(paid.summary, paid.steps), false, 'A mixed live/replayed run is not labelled as fully replayed')
+assert.equal(runCost({ ...run.summary, original_cost_usd: 1.25 }, run.steps), 'Replayed from recorded answers · Recording: USD 1.250')
+assert.equal(runCost({}, {}), '—')
+assert.equal(runCost(run.summary, run.steps), 'Replayed from recorded answers')
+console.log('T19 checks passed: decision-only queue and priority, run notes, current packages, bid separation, human labels, project/date and replay accounting.')
 

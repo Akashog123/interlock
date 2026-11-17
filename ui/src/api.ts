@@ -20,7 +20,8 @@ const input = (value: unknown) => object(value) && typeof value.package === 'str
 const interfaceResult = (value: unknown) => object(value) && ['fault_duty', 'voltage_match', 'secondary_protection', 'ups_bypass', 'chiller_feeder'].includes(String(value.rule)) && typeof value.from_package === 'string' && typeof value.to_package === 'string' && ['PASS', 'INVESTIGATE', 'INDETERMINATE'].includes(String(value.state)) && rows(value.inputs, input) && typeof value.calc === 'string' && ['result', 'limit', 'margin_pct'].every(key => value[key] == null || finite(value[key])) && strings(value.assumptions) && strings(value.needs) && typeof value.action === 'string'
 const review = (value: unknown) => object(value) && typeof value.key === 'string' && ['accept', 'override', 'resolve', 'reopen'].includes(String(value.decision)) && typeof value.time === 'string' && Number.isFinite(Date.parse(value.time)) && typeof value.note === 'string' && typeof value.reviewer === 'string'
 const packageRecord = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && typeof value.type === 'string' && typeof value.doc === 'string')
-const summary = (value: unknown) => object(value) && ['cost_usd', 'seconds'].every(key => value[key] == null || finite(value[key])) && (value.steps == null || rows(value.steps, row => typeof row === 'string' || (object(row) && typeof row.step === 'string' && (row.error == null || typeof row.error === 'string') && (row.reason == null || typeof row.reason === 'string') && (row.skipped == null || typeof row.skipped === 'boolean' || typeof row.skipped === 'string'))))
+const revision = (value: unknown) => object(value) && typeof value.old === 'string' && !!value.old.trim() && typeof value.new === 'string' && !!value.new.trim() && (value.package == null || typeof value.package === 'string')
+const summary = (value: unknown) => object(value) && ['cost_usd', 'original_cost_usd', 'cache_hits', 'seconds'].every(key => value[key] == null || finite(value[key])) && (value.project == null || typeof value.project === 'string') && (value.revisions == null || rows(value.revisions, revision)) && (value.steps == null || rows(value.steps, row => typeof row === 'string' || (object(row) && typeof row.step === 'string' && (row.error == null || typeof row.error === 'string') && (row.reason == null || typeof row.reason === 'string') && (row.skipped == null || typeof row.skipped === 'boolean' || typeof row.skipped === 'string'))))
 const pageText = (value: unknown) => value == null || (object(value) && Number.isInteger(value.page) && Number(value.page) >= 1 && typeof value.text === 'string')
 const changes = (value: unknown) => rows(value, row => object(row) && ['modified', 'added', 'removed'].includes(String(row.type)) && ['layout', 'value', 'wording'].includes(String(row.class)) && typeof row.requirement === 'boolean' && pageText(row.old) && pageText(row.new) && typeof row.removed_words === 'string' && typeof row.added_words === 'string')
 function validStep(key: string, value: unknown): boolean {
@@ -38,17 +39,18 @@ function validStep(key: string, value: unknown): boolean {
 }
 /** Keep malformed blocks local so the rest of a saved run can still be reviewed. */
 export async function getRun(id: string): Promise<Result<RunData>> {
+  if (!id) return { data: null, error: 'Choose a saved run.' }
   const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}`)
   if (result.error) return { data: null, error: result.error }
   const data = result.data
   if (!object(data) || !object(data.summary) || !summary(data.summary) || !object(data.steps) || !rows(data.reviews, review)) return { data: null, error: 'This run has an unreadable structure. Please retry.' }
   const steps = Object.fromEntries(Object.entries(data.steps).map(([key, value]) => [key, validStep(key, value) && !(object(value) && value.error) ? value : { error: object(value) && typeof value.error === 'string' && value.error.trim() ? value.error : 'This step could not be read. Please retry.', findings: [], results: [], rerun: [], untouched: [], needs_human: [], doc: '', run: { tool: key } }])) as Record<string, Step>
-  const revisions = rows(data.revisions, row => object(row) && typeof row.old === 'string' && !!row.old.trim() && typeof row.new === 'string' && !!row.new.trim()) ? data.revisions as RunData['revisions'] : undefined
+  const revisions = rows(data.revisions, revision) ? data.revisions as RunData['revisions'] : undefined
   return { data: { id, summary: data.summary, steps, reviews: data.reviews as Review[], revisions }, error: null }
 }
 export async function getRuns(): Promise<Result<SavedRun[]>> {
   const result = await request<unknown>('/api/runs')
-  return result.error ? { data: null, error: result.error } : Array.isArray(result.data) && result.data.every(row => object(row) && summary(row) && typeof row.id === 'string' && typeof row.project === 'string' && (row.updated == null || (typeof row.updated === 'string' && Number.isFinite(Date.parse(row.updated))))) ? { data: result.data as SavedRun[], error: null } : { data: null, error: 'The run list could not be read. Please retry.' }
+  return result.error ? { data: null, error: result.error } : Array.isArray(result.data) && result.data.every(row => object(row) && summary(row) && typeof row.id === 'string' && (row.updated == null || (typeof row.updated === 'string' && Number.isFinite(Date.parse(row.updated))))) ? { data: result.data as SavedRun[], error: null } : { data: null, error: 'The run list could not be read. Please retry.' }
 }
 export async function getConfig(): Promise<Result<Config>> {
   const result = await request<unknown>('/api/config')

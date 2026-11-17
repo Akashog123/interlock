@@ -3,6 +3,15 @@ import type { Bid, Change, ChangeResult, Cite, DateRun, ExtractResult, Finding, 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
 export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder' }
+/** One vocabulary for parameters and rule names across the review workspace. */
+export function label(parameter: string, packageType?: string): string {
+  const names: Record<string, string> = { ...ruleNames, sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level' }
+  // Package type is reserved for names whose meaning depends on the equipment.
+  void packageType
+  if (names[parameter]) return names[parameter]
+  const units: Record<string, string> = { pct: '%', kva: 'kVA', kv: 'kV', ka: 'kA', hz: 'Hz', v: 'V', a: 'A', db: 'dB', mva: 'MVA' }
+  return parameter.split('_').map((word, index) => units[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(' ')
+}
 export function fileName(path: string): string {
   const name = path.split(/[\\/]/).pop() || 'Unknown document'
   return name.includes('.') || name === 'Unknown document' ? name : `${name}.pdf`
@@ -25,8 +34,26 @@ export function verdictCounts(rows: Finding[]): Record<Verdict, number> {
 export function submittals(run: RunData) {
   return Object.entries(run.steps).filter(([key]) => key.startsWith('submittal_')).map(([step, value]) => ({ step, data: value as SubmittalResult }))
 }
-export function packages(run: RunData) {
+function documentRows(run: RunData) {
   return submittals(run).map(({ step, data }) => ({ step, data, name: data.package?.package ?? 'Unassigned', type: data.package?.type ?? 'other', doc: data.doc, requirements: data.findings.length, counts: verdictCounts(data.findings) }))
+}
+/** Bids and superseded revisions remain inspectable in Compliance, not package rows. */
+export function packages(run: RunData) {
+  const bidDocs = new Set([...(Array.isArray(run.steps.bids) ? run.steps.bids.map(bid => bid.doc) : []), ...((run.steps.level as LevelResult | undefined)?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc))])
+  const documents = documentRows(run).filter(row => row.data.package && !bidDocs.has(row.doc))
+  const current = new Map<string, typeof documents[number] & { replaces?: string }>()
+  for (const row of documents) if (!current.has(row.name)) current.set(row.name, row)
+  for (const [step, change] of changeSteps(run)) {
+    const source = revisionSource(run, step)
+    if (!source?.package || change.error || !change.same_document || change.addendum_like) continue
+    const next = documents.find(row => row.name === source.package && fileName(row.doc) === fileName(source.new))
+    if (next) current.set(next.name, { ...next, replaces: fileName(source.old) })
+  }
+  return [...current.values()]
+}
+function revisionSource(run: RunData, step: string) {
+  const index = Number(step.slice(8))
+  return run.revisions?.[index] ?? run.summary.revisions?.[index]
 }
 function changeSteps(run: RunData): [string, ChangeResult][] {
   // The aggregate repeats the individual changes; consume it only as a fallback.
@@ -55,41 +82,62 @@ export function latestInterfaces(run: RunData, throughRevision?: string): MapRes
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
 export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; step?: string; requirement?: string; pkg?: string; review?: Review }
-/** Include tool-level needs, screening handoffs and errors, without aggregate duplicates. */
+/** Decisions only, ordered by consequence; diagnostic notes belong on Runs. */
 export function reviewItems(run: RunData): OpenItem[] {
   const items = new Map<string, OpenItem>()
   const add = (item: OpenItem) => items.set(item.key, item)
   const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}) => add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...extra })
-  const individualChanges = changeSteps(run).map(([key]) => key)
   const extract = run.steps.extract as ExtractResult | undefined
   const findingItem = (row: Finding, key: string, tool: string, step?: string, pkg?: string) => {
-    if (!['deviates', 'missing', 'needs_human'].includes(row.verdict) && (!row.evidence || row.evidence.verified)) return
+    if (!['deviates', 'needs_human'].includes(row.verdict)) return
     const requirement = extract?.requirements?.find(item => item.id === row.requirement_id)
-    need(key, `${row.requirement_id} · ${requirement ? words(requirement.parameter) : labels[row.verdict]}`, row.reason, `${fileName(row.doc)} · ${row.requirement_id}`, tool, row.verdict === 'deviates' ? 1 : 2, { cite: row.evidence ?? undefined, needs: row.needs.length ? row.needs : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
+    const bidder = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(bid => bid.doc === row.doc)?.bidder ?? (run.steps.level as LevelResult | undefined)?.rows.flatMap(item => item.cells).find(cell => sameFinding(cell.finding, row))?.bidder
+    const subject = bidder ? `Bid ${bidder}` : pkg ?? fileName(row.doc)
+    const parameter = requirement ? label(requirement.parameter) : 'Supplier response'
+    const value = row.evidence?.verified && row.evidence.value != null ? `${row.evidence.value}${row.evidence.unit ? ` ${row.evidence.unit}` : ''}` : ''
+    const operators = { '=': '=', '>=': '≥', '<=': '≤', range: '', standard: '', text: '' }
+    const required = requirement?.verified && requirement.value != null ? `, required ${operators[requirement.operator]} ${requirement.value}${requirement.operator === 'range' ? `–${requirement.value_max ?? '?'}` : ''}${requirement.unit ? ` ${requirement.unit}` : ''}` : ''
+    const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${labels[row.verdict]}`}`
+    need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, row.verdict === 'deviates' ? 1 : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: row.needs.length ? row.needs : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
   }
-  for (const [step, data] of Object.entries(run.steps)) {
-    if (Array.isArray(data)) continue
-    if (step.startsWith('changes') && !individualChanges.includes(step)) continue
-    const tool = step.startsWith('changes') ? 'Changes' : step === 'extract' ? 'Requirements' : step.startsWith('submittal_') ? `Compliance${'package' in data && data.package ? ` · ${data.package.package}` : ''}` : step === 'level' ? 'Bids' : words(step)
-    if (data.error) need(`${step}:error`, 'Step needs review', data.error, step, tool, 3, { step })
-    if ('needs_human' in data) for (const text of data.needs_human) need(`${step}:need:${encodeURIComponent(text)}`, 'Check document input', text, 'doc' in data ? fileName(data.doc) : step, tool, 3, { step })
-    if (step.startsWith('submittal_') && 'findings' in data) for (const row of data.findings) {
-      findingItem(row, findingKey(step, row.requirement_id), tool, step, data.package?.package)
+  for (const { step, data } of submittals(run)) for (const row of data.findings) {
+    findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
+  }
+  for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
+    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${row.rule === 'fault_duty' ? ' kA' : ''} against a ${number(row.limit)}${row.rule === 'fault_duty' ? ' kA rating' : ' limit'}`}`
+    need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 4, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
+  }
+  for (const [step, data] of changeSteps(run)) {
+    if (data.error) continue
+    const source = revisionSource(run, step)
+    const where = source ? `${fileName(source.old)} → ${fileName(source.new)}` : 'Document revision'
+    if (data.addendum_like || !data.same_document) need(`${step}:handoff`, data.addendum_like ? 'Confirm addendum instructions' : 'Confirm the revision documents', data.needs_human?.join('; ') || 'Confirm these documents before applying the revision.', where, 'Changes', 5, { step })
+    for (const row of data.repointed ?? []) if (row.status === 'stale') {
+      const requirement = extract?.requirements.find(item => item.id === row.id)
+      const title = `Recheck ${requirement ? label(requirement.parameter).toLowerCase() : 'changed requirement'} after revision`
+      need(`${step}:stale:${row.id}`, title, 'The previously cited text changed; review the current document.', where, 'Changes', 5, { step })
     }
   }
-  for (const row of latestInterfaces(run)) if (row.state !== 'PASS') need(`interface:${interfaceKey(row)}`, `${ruleNames[row.rule]} · ${row.from_package} → ${row.to_package}`, row.action || row.needs.join('; ') || 'Confirm the screening inputs.', `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 3, { cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
   const level = run.steps.level as LevelResult | undefined
-  if (level?.award?.state === 'needs_human') for (const text of level.award.open_items.length ? level.award.open_items : level.award.reasons.length ? level.award.reasons : ['A person must review the award.']) need(`award:${encodeURIComponent(text)}`, 'Review award decision', text, 'Award', 'Bids', 4)
+  if (level?.award?.state === 'needs_human') for (const text of level.award.open_items) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 6)
   for (const row of level?.rows ?? []) for (const cell of row.cells) {
     const finding = cell.finding
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
     if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`)
   }
-  for (const row of level?.rows ?? []) if (row.shared_gap) need(`level:shared:${row.requirement_id}`, `${row.requirement_id} · Shared gap`, 'No bid complies; confirm this shared gap.', row.requirement_id, 'Bids', 3)
-  for (const row of (run.steps.dates as DateRun | undefined)?.results ?? []) if (row.state !== 'on_track') need(`dates:${row.item}`, `Order date · ${row.item}`, `${signed(row.spare_days_min)} to ${signed(row.spare_days_max)} spare days; review the order date.`, row.item, 'Dates', 3)
+  for (const row of (run.steps.dates as DateRun | undefined)?.results ?? []) if (['at_risk', 'past_order_by'].includes(row.state)) need(`dates:${row.item}`, `Order ${row.item} by ${row.order_by_earliest} to ${row.order_by_latest}`, `${signed(row.spare_days_min)} to ${signed(row.spare_days_max)} spare days; review the order date.`, row.item, 'Dates', 2)
   return [...items.values()].sort((a, b) => a.priority - b.priority).map(item => ({ ...item, review: latestReview(run.reviews, item.key) }))
 }
 export const openItems = (run: RunData) => reviewItems(run).filter(item => item.review?.decision !== 'resolve')
+/** Keep step diagnostics available without turning them into procurement decisions. */
+export function runNotes(run: RunData) {
+  const individual = changeSteps(run).map(([step]) => step)
+  return Object.entries(run.steps).flatMap(([step, data]) => {
+    if (Array.isArray(data) || (step.startsWith('changes') && !individual.includes(step))) return []
+    const notes = 'needs_human' in data && !(step.startsWith('changes') && ('addendum_like' in data && (data.addendum_like || !data.same_document))) ? data.needs_human : []
+    return notes.length ? [{ step, notes: notes.map(note => note.replace(/^([a-z]+(?:_[a-z0-9]+)+):/, (_, parameter: string) => `${label(parameter)}:`)) }] : []
+  })
+}
 export function projectFinding(run: RunData): string {
   if (!Object.keys(run.steps).length) return 'No review results in this run.'
   const interfaces = latestInterfaces(run)
@@ -104,13 +152,13 @@ export function studyRequest(run: RunData, throughRevision?: string): string {
   if (!rows.length) return ''
   const original = run.steps.interfaces as InterfaceRun | undefined
   if (original?.study_update_request && current.every(row => !row.rerun && row.inputs.every(input => input.cite.verified))) return original.study_update_request
-  return ['Study-update request', ...rows.map(row => [ `${ruleNames[row.rule]}: ${row.from_package} → ${row.to_package}`, row.action, row.calc, ...row.inputs.filter(input => input.cite.verified).map(input => `${input.package} · ${words(input.name)}: ${input.value} ${input.unit} — ${fileName(input.cite.doc)}, page ${input.cite.page}: "${input.cite.quote}"`), ...row.assumptions].filter(Boolean).join('\n'))].join('\n\n')
+  return ['Study-update request', ...rows.map(row => [ `${label(row.rule)}: ${row.from_package} → ${row.to_package}`, row.action, row.calc, ...row.inputs.filter(input => input.cite.verified).map(input => `${input.package} · ${label(input.name)}: ${input.value} ${input.unit} — ${fileName(input.cite.doc)}, page ${input.cite.page}: "${input.cite.quote}"`), ...row.assumptions].filter(Boolean).join('\n'))].join('\n\n')
 }
 
 /** Revision indices follow manifest order; source names require API metadata. */
 export function revisions(run: RunData) {
   return changeSteps(run).map(([key, data]) => {
-    const source = run.revisions?.[Number(key.slice(8))]
+    const source = revisionSource(run, key)
     return { key, data, old: source ? fileName(source.old) : null, new: source ? fileName(source.new) : null,
       counts: `${data.changes?.length ?? 0} changes · ${data.repointed?.filter(row => row.status === 'stale').length ?? 0} findings stale · ${data.rerun?.length ?? 0} screen${data.rerun?.length === 1 ? '' : 's'} re-run · ${data.untouched?.length ?? 0} proved unchanged` }
   })
@@ -141,7 +189,7 @@ export function findingTarget(run: RunData, finding: Finding): Record<string, st
 }
 /** A level-only saved run still has findings that Compliance can inspect. */
 export function complianceRows(run: RunData) {
-  const submitted = packages(run)
+  const submitted = documentRows(run)
   const rows = [...submitted]
   const level = run.steps.level as LevelResult | undefined
   for (const bidder of bidMatrix(run).bidders) {
@@ -156,8 +204,10 @@ export function bidMatrix(run: RunData) {
   const level = run.steps.level as LevelResult | undefined
   const bids = Array.isArray(run.steps.bids) ? run.steps.bids : []
   const bidders = [...new Set([...bids.map(row => row.bidder), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.bidder))])]
+  const docs = new Set([...bids.map(bid => bid.doc), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc))])
+  const packageNames = [...new Set(submittals(run).flatMap(({ data }) => docs.has(data.doc) && data.package ? [data.package.package] : []))]
   const requirements = (run.steps.extract as ExtractResult | undefined)?.requirements ?? []
-  return { bidders, rows: (level?.rows ?? []).map(row => ({ ...row, requirement: requirements.find(req => req.id === row.requirement_id), difference: row.shared_gap || bidders.some(bidder => row.cells.find(cell => cell.bidder === bidder)?.finding.verdict !== 'complies') })) }
+  return { bidders, packageNames, rows: (level?.rows ?? []).map(row => ({ ...row, requirement: requirements.find(req => req.id === row.requirement_id), difference: row.shared_gap || bidders.some(bidder => row.cells.find(cell => cell.bidder === bidder)?.finding.verdict !== 'complies') })) }
 }
 /** Different printed units get separate scales; unverified prices never enter a chart. */
 export function priceGroups(run: RunData) {
@@ -223,11 +273,23 @@ export function errorCount(summary: Summary, steps: RunData['steps'] = {}) {
   return keys.size
 }
 export const usd = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : `USD ${value.toFixed(3)}`
-export function updatedWords(value?: string, now = new Date()) {
+export function updatedWords(value?: string) {
   if (!value || !Number.isFinite(Date.parse(value))) return '—'
   const date = new Date(value)
   const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return date.toDateString() === now.toDateString() ? `Today ${time}` : `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} ${time}`
+  return `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${time}`
+}
+export function projectName(summary: Summary, spec?: string): string {
+  return summary.project?.trim() || (spec ? fileName(spec) : 'Project unavailable')
+}
+/** Zero cost alone is not evidence of replay: recorded answers must have been used. */
+export function replayed(summary: Summary, steps: RunData['steps'] = {}): boolean {
+  const modelRuns = Object.values(steps).flatMap(step => !Array.isArray(step) && step.run?.model ? [step.run] : [])
+  return modelRuns.length ? modelRuns.every(info => info.cost_usd === 0) && modelRuns.some(info => info.cache_hits > 0) : summary.cost_usd === 0 && (summary.cache_hits ?? 0) > 0
+}
+export function runCost(summary: Summary, steps: RunData['steps'] = {}): string {
+  const original = summary.original_cost_usd == null ? '' : ` · Recording: ${usd(summary.original_cost_usd)}`
+  return replayed(summary, steps) ? `Replayed from recorded answers${original}` : usd(summary.cost_usd)
 }
 export function demoName(now = new Date()) {
   const pad = (value: number) => String(value).padStart(2, '0')

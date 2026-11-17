@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveReview } from './api'
 import { Empty, ErrorBlock, Modal, PageImage } from './components'
-import { fileName, reviewItems, updatedWords } from './derive'
+import { fileName, openItems, reviewItems, updatedWords } from './derive'
 import type { OpenItem } from './derive'
 import { href } from './router'
 import type { Cite, Review, RunData } from './types'
@@ -35,7 +35,7 @@ function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed:
 export default function Needs({ run, query, reviewed }: { run: RunData; query: URLSearchParams; reviewed: (review: Review) => void }) {
   const [search, setSearch] = useState('')
   const items = reviewItems(run)
-  const open = items.filter(item => item.review?.decision !== 'resolve')
+  const open = openItems(run)
   const resolved = items.filter(item => item.review?.decision === 'resolve')
   const tab = query.get('tab') === 'resolved' ? 'resolved' : 'open'
   const rows = (tab === 'open' ? open : resolved).filter(item => `${item.title} ${item.text} ${item.where} ${item.tool}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))

@@ -59,6 +59,14 @@ try {
     return Response.json({ ...record, time: '2026-11-18T12:00:00Z' }, { status: 201 })
   }
   for (const decision of ['resolve', 'reopen'] as const) assert.equal((await saveReview('our run', { key: 'interface:fault_duty:source->board', decision, note: 'Checked.', reviewer: 'Engineer' })).data?.decision, decision)
+  const savedReview = { key: 'finding:submittal_ours:R001', decision: 'accept', note: '', reviewer: 'Engineer', time: '2026-11-18T12:00:00Z' }
+  let serverReviews = [savedReview]
+  globalThis.fetch = async () => Response.json({ summary: {}, steps: {}, reviews: serverReviews })
+  assert.equal((await getRun('ours')).data?.reviews[0].decision, 'accept')
+  serverReviews = []
+  assert.deepEqual((await getRun('ours')).data?.reviews, [], 'Reload reflects review deletion on the server')
+  globalThis.fetch = async () => Response.json([{ id: 'ours' }])
+  assert.ok((await getRuns()).data, 'A missing project name can fall back to the spec in run details')
   globalThis.fetch = async () => Response.json({ summary: {}, revisions: [{ old: 'ours_old.pdf', new: 'ours_new.pdf' }], steps: {}, reviews: [] })
   assert.equal((await getRun('ours')).data?.revisions?.[0].new, 'ours_new.pdf')
   globalThis.fetch = async () => Response.json({ summary: {}, steps: { changes_0: { run: { tool: 'check_changes' }, rerun: [], untouched: [], needs_human: [] } }, reviews: [] })
