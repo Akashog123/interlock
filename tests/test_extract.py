@@ -505,3 +505,15 @@ def test_list_markers_are_not_text_units() -> None:
     assert [u["text"] for u in sent] == ["1.2 GENERAL", "A. The transformer shall be rated 500 kVA.",
                                          "B. 1. Provide a nameplate on the enclosure door."]
     assert result.coverage.units == 3
+
+
+@pytest.mark.parametrize("parameter,value,expected", [
+    ("secondary_bil", "30", [("secondary_bil", "30000")]),
+    ("primary_bil", "45", [("primary_bil", "45000")]),
+])
+def test_same_dimension_values_are_not_split_into_one_parameter(parameter, value, expected) -> None:
+    """Planner review (real run on EBMUD p88): 'Primary: 45 kV b) Secondary: 30 kV' must not
+    produce secondary_bil = 45 kV. Only the proposed value is kept for its parameter."""
+    quote = "Basic Impulse Insulation Level (BIL): a) Primary: 45 kV b) Secondary: 30 kV"
+    result = run(proposed(quote, parameter=parameter, value=value, unit="kV"))
+    assert [(r.parameter, r.value) for r in result.requirements] == expected

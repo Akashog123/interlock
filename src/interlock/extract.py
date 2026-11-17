@@ -194,7 +194,19 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
                 parsed[i] = source
                 break
     if expand and len(printed) > 1 and len(parsed) == 1:
-        parsed = printed
+        # Split only across dimensions ("480 V, 3 phase, 60 Hz"). Several values of one
+        # dimension ("Primary: 45 kV, Secondary: 30 kV") belong to different parameters,
+        # so only the value the model proposed is kept for its parameter.
+        def kind(q: units.Quantity) -> str | None:  # phases and wires are both counts but distinct
+            return "phases" if "phases" in q.extra else "wires" if "wires" in q.extra else q.dim
+        kinds = [kind(q) for q in printed]
+        # The printed form of the proposed value keeps what it carries (480Y/277 V -> 277 V L-N).
+        same = [q for q in printed if kind(q) == kind(parsed[0]) and q.value is not None
+                and parsed[0].value is not None and q.value == parsed[0].value]
+        if len(same) == 1:
+            parsed = [same[0]]
+        extra = [q for q in printed if kind(q) != kind(parsed[0]) and kinds.count(kind(q)) == 1]
+        parsed = parsed + extra
     rows = []
     for q in parsed:
         parameter = proposal.parameter
