@@ -187,6 +187,15 @@ def reliability(observations: list[tuple[float, bool]]) -> dict:
     return {"count": len(observations), "uncalibrated": len(observations) < 100, "buckets": buckets}
 
 
+def drift(table: dict) -> str:
+    """Name the worst band and its direction: under-confidence is the safe way to miss."""
+    worst = max((b for b in table["buckets"] if b["count"]),
+                key=lambda b: abs(b["accuracy"] - b["mean_confidence"]))
+    side = "under-confident" if worst["accuracy"] > worst["mean_confidence"] else "over-confident"
+    return (f"{side}: {worst['accuracy']:.0%} correct where it states {worst['mean_confidence']:.0%} "
+            f"({worst['count']} findings)")
+
+
 def adversarial_case(case: dict, payload: dict, gold: Path) -> bool:
     """Check only the named expectation; an empty response is never an abstention."""
     expect = case["expect"]
@@ -307,7 +316,7 @@ def score_set(gold: Path, pred: Path) -> dict:
         table = report["reliability"] = reliability(observations)
         if findings_ready and observations:
             passed = table["uncalibrated"] or all(b["within_target"] is not False for b in table["buckets"])
-            record("T2", "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else "outside target", passed)
+            record("T2", "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else drift(table), passed)
 
         for case in labels(gold, "interfaces"):
             try:

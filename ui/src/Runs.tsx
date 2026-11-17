@@ -20,7 +20,8 @@ const percent = (value: number | null) => value === null ? 'not run' : `${number
 function scoreValue(metric: ScoreMetric): string {
   if (metric.id === 'B2') return 'see per-tool table'
   if (metric.value === null) return 'not run'
-  if (typeof metric.value === 'number') return percent(metric.value)
+  // A fraction only when its target is a percentage; A4 counts dangerous errors.
+  if (typeof metric.value === 'number') return metric.target.includes('%') ? percent(metric.value) : number(metric.value)
   if (typeof metric.value === 'string') return metric.value
   return Object.entries(metric.value).map(([key, value]) => `${key} ${percent(value as number)}`).join(' · ')
 }

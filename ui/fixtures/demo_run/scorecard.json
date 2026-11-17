@@ -82,7 +82,7 @@
   "T2": {
    "id": "T2",
    "outcome": "Confidence reliability",
-   "value": "outside target",
+   "value": "under-confident: 100% correct where it states 80% (140 findings)",
    "target": "within 10 points, or uncalibrated",
    "status": "FAIL",
    "reason": ""
@@ -101,27 +101,27 @@
    "value": {
     "check_changes": {
      "cost_usd": 0.0,
-     "seconds": 0.05778920000375365,
+     "seconds": 0.05703090000315569,
      "calls": 1
     },
     "extract_requirements": {
      "cost_usd": 0.0,
-     "seconds": 0.0211925000003248,
+     "seconds": 0.020607499998732237,
      "calls": 1
     },
     "check_interfaces": {
      "cost_usd": 0.0,
-     "seconds": 0.010409599999547936,
+     "seconds": 0.010397400001238566,
      "calls": 1
     },
     "level_bids": {
      "cost_usd": 0.0,
-     "seconds": 0.11732409999967786,
+     "seconds": 0.11870930000077351,
      "calls": 1
     },
     "check_submittal": {
      "cost_usd": 0.0,
-     "seconds": 0.3327806999986933,
+     "seconds": 0.3405577999983507,
      "calls": 6
     }
    },
@@ -185,27 +185,27 @@
  "costs": {
   "check_changes": {
    "cost_usd": 0.0,
-   "seconds": 0.05778920000375365,
+   "seconds": 0.05703090000315569,
    "calls": 1
   },
   "extract_requirements": {
    "cost_usd": 0.0,
-   "seconds": 0.0211925000003248,
+   "seconds": 0.020607499998732237,
    "calls": 1
   },
   "check_interfaces": {
    "cost_usd": 0.0,
-   "seconds": 0.010409599999547936,
+   "seconds": 0.010397400001238566,
    "calls": 1
   },
   "level_bids": {
    "cost_usd": 0.0,
-   "seconds": 0.11732409999967786,
+   "seconds": 0.11870930000077351,
    "calls": 1
   },
   "check_submittal": {
    "cost_usd": 0.0,
-   "seconds": 0.3327806999986933,
+   "seconds": 0.3405577999983507,
    "calls": 6
   }
  },
