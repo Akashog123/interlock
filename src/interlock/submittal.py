@@ -1,0 +1,403 @@
+"""Verify supplier proposals, compare numbers in code, and expose cited ratings."""
+from __future__ import annotations
+
+import json
+import math
+import re
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from interlock import docs, evidence, units
+from interlock.llm import LLM
+from interlock.schema import (
+    CONFIDENCE,
+    NEEDS_HUMAN_BELOW,
+    PARAMS,
+    Cite,
+    Evidence,
+    Finding,
+    PackageRecord,
+    PackageValue,
+    Requirement,
+    RunInfo,
+    SubmittalResult,
+)
+
+PROMPTS = Path(__file__).with_name("prompts")
+# BUILD_PLAN / T7 comparison policy: equality allows 0.5% relative difference.
+EQUALITY_TOLERANCE = 0.005
+
+
+class Candidate(BaseModel):
+    page: int | None = None
+    quote: str = ""
+    value: str | None = None
+    unit: str | None = None
+
+
+class Located(Candidate):
+    id: str
+    found: bool
+    candidates: list[Candidate] = Field(default_factory=list)
+    in_exceptions_list: bool = False
+
+
+class Locations(BaseModel):
+    items: list[Located]
+
+
+class Judgment(Candidate):
+    id: str
+    judgment: Literal["complies", "deviates", "missing", "unclear"]
+    confidence: float = Field(ge=0, le=1)
+    reason: str
+
+
+class Judgments(BaseModel):
+    items: list[Judgment]
+
+
+class Rating(Candidate):
+    name: str
+    candidates: list[Candidate] = Field(default_factory=list)
+
+
+class Ratings(BaseModel):
+    values: list[Rating]
+
+
+def _plain(text: str) -> str:
+    """Keep model explanations within the screening vocabulary."""
+    return re.sub(r"\b(?:unsafe|fails|violation|non-compliant)\b", "requires review", text,
+                  flags=re.IGNORECASE)
+
+
+def _ask(model: LLM, prompt: str, payload: dict, shape: type[BaseModel]) -> tuple:
+    """Use the shared client's validation, retries, cache and usage logging."""
+    try:
+        proposal, error = model.json(
+            (PROMPTS / f"{prompt}.md").read_text(encoding="utf-8"),
+            json.dumps(payload, ensure_ascii=False), shape,
+        )
+        if error or proposal is None:
+            return None, _plain(error or "model returned no outcome")
+        if isinstance(proposal, BaseModel):
+            proposal = proposal.model_dump()
+        return shape.model_validate(proposal), None
+    except Exception as exc:  # noqa: BLE001 - a broken batch must not stop the run
+        return None, f"model response error ({type(exc).__name__})"
+
+
+def _page_groups(pages: list[str]) -> list[list[dict]]:
+    """Keep original page numbers when a long document is searched page by page."""
+    numbered = [{"page": n, "text": text} for n, text in enumerate(pages, 1)]
+    return [numbered] if len(pages) < 12 else [[page] for page in numbered]
+
+
+def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True) -> Evidence:
+    """Return only verified evidence, including any corrected page number."""
+    # Let evidence apply its ordered rejection checks, including oversized quotes.
+    cite = Cite.model_construct(doc=doc, page=candidate.page or 0, quote=candidate.quote)
+    if numeric and (candidate.value is None or not candidate.unit):
+        raise ValueError("value or unit is missing")
+    check = evidence.check_cite(cite, pages, candidate.value if numeric else None,
+                                candidate.unit if numeric else None)
+    if not check.ok:
+        raise ValueError(check.reason)
+    return Evidence(doc=doc, page=check.page, quote=candidate.quote, verified=True,
+                    value=candidate.value if numeric else None,
+                    unit=candidate.unit if numeric else None)
+
+
+def _scalar(value: str | None, unit: str | None, target: str) -> float:
+    """Parse one explicit quantity and convert to the requested parameter's unit."""
+    if value is None or not unit:
+        raise ValueError("value or unit is missing")
+    quantities = units.parse(f"{value} {unit}")
+    if len(quantities) != 1:
+        raise ValueError("value is ambiguous")
+    quantity = quantities[0]
+    if quantity.reason is None and quantity.value is not None:
+        number, source = quantity.value, quantity.unit
+        if units.convert(1, source, unit) is None:
+            raise ValueError("units not comparable")
+    else:
+        reason = quantity.reason if quantity.dim or "number" in quantity.extra else None
+        raise ValueError(reason or "value is not a single finite quantity")
+    number = units.convert(number, source, target)
+    if number is None or not math.isfinite(number):
+        raise ValueError("units not comparable")
+    return number
+
+
+def _human(req: Requirement, doc: str, reason: str, decided_by: str = "code") -> Finding:
+    """Leave unsupported conclusions and unverified values out of the result."""
+    return Finding(requirement_id=req.id, doc=doc, verdict="needs_human", confidence=0,
+                   reason=reason, decided_by=decided_by, needs=[reason])
+
+
+def _missing(req: Requirement, doc: str, decided_by: str = "code") -> Finding:
+    """A completed search can report absence, but another volume needs a person."""
+    return Finding(requirement_id=req.id, doc=doc, verdict="missing",
+                   confidence=CONFIDENCE["missing_searched"], decided_by=decided_by,
+                   reason="not found in the supplier document",
+                   needs=["confirm it is not in another volume of the submittal"])
+
+
+def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
+    """Search a complete designation in code, allowing spacing within it."""
+    designation = req.standard or ""
+    # Standards have a series designation independent of their publisher prefix.
+    match = re.search(r"[A-Za-z]*\d[\w.\-]*", designation)
+    if not match:
+        return _human(req, doc, "standard designation is missing")
+    pattern = r"(?<![\w.])" + r"\s*".join(re.escape(c) for c in docs.norm(match[0])) + r"(?!\w|\.\s*\d)"
+    for page, text in enumerate(pages, 1):
+        for line in text.splitlines():
+            if re.search(pattern, docs.norm(line)):
+                try:
+                    cite = _checked(Candidate(page=page, quote=line), doc, pages, False)
+                except ValueError as exc:
+                    return _human(req, doc, str(exc))
+                return Finding(requirement_id=req.id, doc=doc, verdict="complies",
+                               confidence=CONFIDENCE["code_exact"], evidence=cite,
+                               reason="standard designation found", decided_by="code")
+    if docs.empty_pages(pages):
+        return _human(req, doc, "standard search incomplete: page has no text layer")
+    return _missing(req, doc)
+
+
+def _candidates(item: Located | Rating) -> list[Candidate]:
+    """Include the selected cell and alternatives without duplicating a quote."""
+    candidates = ([Candidate(**item.model_dump(include={"page", "quote", "value", "unit"}))]
+                  if item.value is not None else []) + item.candidates
+    return list({(c.page, c.quote, c.value, c.unit): c for c in candidates}.values())
+
+
+def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
+    """Reject ambiguity before applying the requirement's operator in code."""
+    found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
+    if not found:
+        return _missing(req, doc)
+    checked = []
+    try:
+        if not req.unit:
+            raise ValueError("value or unit is missing")
+        for item in found:
+            candidates = _candidates(item)
+            if not candidates:
+                raise ValueError("found value has no candidate evidence")
+            for candidate in candidates:
+                cite = _checked(candidate, doc, pages)
+                checked.append((_scalar(candidate.value, candidate.unit, req.unit or ""), cite))
+        if any(item.in_exceptions_list for item in found):
+            exception = next(item for item in found if item.in_exceptions_list)
+            cite = _checked(exception, doc, pages)
+            return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
+                           confidence=CONFIDENCE["code_exact"], evidence=cite,
+                           reason="listed in the supplier's exceptions", decided_by="code")
+        alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
+        different = len({number for number, _ in checked}) > 1
+        impedance = "impedance" in req.parameter.lower()
+        if different and not impedance:
+            return _human(req, doc, f"different candidate values: {alternatives}")
+        actual, cite = min(checked, key=lambda pair: pair[0]) if impedance else checked[0]
+        required = _scalar(req.value, req.unit, req.unit or "")
+        if req.operator == "=":
+            complies = abs(actual - required) <= abs(required) * EQUALITY_TOLERANCE
+            comparison = "= (0.5% relative tolerance of the required value)"
+        elif req.operator == ">=":
+            complies, comparison = actual >= required, ">="
+        elif req.operator == "<=":
+            complies, comparison = actual <= required, "<="
+        elif req.operator == "range":
+            upper = _scalar(req.value_max, req.unit, req.unit or "")
+            if upper < required:
+                raise ValueError("range lower bound exceeds upper bound")
+            complies, comparison = required <= actual <= upper, f"range [{required:g}, {upper:g}]"
+        else:
+            raise ValueError("numeric operator is not supported")
+        reason = f"document states {actual:g} {req.unit}; required {comparison} {required:g} {req.unit}"
+        if different:
+            reason += f"; candidates: {alternatives}; lower impedance used because it gives the higher fault current"
+        converted = docs.norm(cite.unit) != docs.norm(req.unit)
+        return Finding(requirement_id=req.id, doc=doc,
+                       verdict="complies" if complies else "deviates",
+                       confidence=CONFIDENCE["code_converted" if converted else "code_exact"],
+                       evidence=cite, reason=reason, decided_by="code")
+    except ValueError as exc:
+        return _human(req, doc, str(exc))
+
+
+def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) -> Finding:
+    """Cap model confidence and require a page quote even for a textual reading."""
+    supported = [item for item in items if item.judgment != "missing"] or items
+    checked = []
+    try:
+        for item in supported:
+            checked.append((item, _checked(item, doc, pages, False)))
+    except ValueError as exc:
+        return _human(req, doc, str(exc), "model")
+    if len({item.judgment for item, _ in checked}) > 1:
+        return _human(req, doc, "conflicting textual judgments across pages", "model")
+    item, cite = min(checked, key=lambda pair: pair[0].confidence)
+    confidence = min(item.confidence, CONFIDENCE["model_words_max"])
+    human = item.judgment == "unclear" or confidence < NEEDS_HUMAN_BELOW
+    reason = f"model reading: {item.judgment}; {_plain(item.reason)}"
+    return Finding(requirement_id=req.id, doc=doc,
+                   verdict="needs_human" if human else item.judgment,
+                   confidence=confidence, evidence=cite, reason=reason, decided_by="model",
+                   needs=[reason] if human else [])
+
+
+def _search(requirements: list[Requirement], doc: str, pages: list[str], model: LLM,
+            words: bool) -> list[Finding]:
+    """Search every batch/page; incomplete searches never become positive findings."""
+    size, prompt, shape = (15, "judge", Judgments) if words else (25, "locate", Locations)
+    findings = []
+    for start in range(0, len(requirements), size):
+        batch = requirements[start:start + size]
+        collected = {req.id: [] for req in batch}
+        errors = {req.id: [] for req in batch}
+        for group in _page_groups(pages):
+            response, error = _ask(model, prompt, {
+                "requirements": [req.model_dump() for req in batch], "pages": group,
+            }, shape)
+            for req in batch:
+                matches = [item for item in response.items if item.id == req.id] if response else []
+                if len(matches) != 1:
+                    errors[req.id].append(error or "missing or duplicate outcome")
+                else:
+                    collected[req.id].extend(matches)
+        for req in batch:
+            if errors[req.id]:
+                findings.append(_human(req, doc, "not checked: " + "; ".join(dict.fromkeys(errors[req.id])),
+                                       "model" if words else "none"))
+            elif docs.empty_pages(pages):
+                findings.append(_human(req, doc, "search incomplete: page has no text layer"))
+            else:
+                findings.append((_words if words else _numeric)(req, doc, pages, collected[req.id]))
+    return findings
+
+
+def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
+                  pages: list[str]) -> PackageValue:
+    """Verify a printed rating before converting to the PARAMS unit, including counts."""
+    if name == "series_rated":
+        cite = _checked(candidate, doc, pages, False)
+        text = docs.norm(candidate.quote)
+        series, fully = bool(re.search(r"\bseries[- ]rated\b", text)), bool(re.search(r"\bfully[- ]rated\b", text))
+        if series == fully or re.search(r"\b(?:not|no|never)\b", text):
+            raise ValueError("rating basis is ambiguous or not stated")
+        number = 1.0 if series else 0.0
+    else:
+        number = _scalar(candidate.value, candidate.unit, target)
+        # A slash label proves its printed line voltage, not a computed neutral value.
+        value = f"{number:g}" if name == "secondary_v" and "/" in (candidate.value or "") else candidate.value
+        unit = target if value != candidate.value else candidate.unit
+        cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages)
+        if target == "count" and (number <= 0 or not number.is_integer()):
+            raise ValueError("count must be a positive integer")
+    return PackageValue(value=number, unit=target, cite=Cite(**cite.model_dump(exclude={"value", "unit"})))
+
+
+def _build_package(doc: str, pages: list[str], package_name: str, package_type: str,
+                   model: LLM, supplier_doc: bool) -> tuple[PackageRecord, list[str]]:
+    """Keep only verified, unambiguous parameter values from the supplier pages."""
+    notes = []
+    if package_type not in PARAMS:
+        package_type = "other"
+        notes.append("unknown package type; confirm the package parameters")
+    params = PARAMS[package_type]
+    record = PackageRecord(package=package_name, type=package_type, doc=doc,
+                           supplier_doc=supplier_doc, values=dict.fromkeys(params))
+    collected = {name: [] for name in params}
+    for group in _page_groups(pages):
+        response, error = _ask(model, "package", {
+            "package": package_name, "package_type": package_type,
+            "parameters": params, "pages": group,
+        }, Ratings)
+        if error:
+            notes.append("package not checked: " + error)
+            continue
+        for name in params:
+            for item in response.values:
+                if item.name == name:
+                    collected[name].extend(_candidates(item))
+    if notes:
+        return record, notes
+    for name, candidates in collected.items():
+        try:
+            values = [_rating_value(name, candidate, params[name], doc, pages) for candidate in candidates]
+            if not values:
+                notes.append(f"{name}: not found; confirm the parameter")
+                continue
+            different = len({value.value for value in values}) > 1
+            if different:
+                alternatives = "; ".join(f"{v.value:g} {v.unit} (page {v.cite.page})" for v in values)
+                if "impedance" not in name:
+                    notes.append(f"{name}: ambiguous candidates: {alternatives}")
+                    continue
+                notes.append(f"{name}: candidates: {alternatives}; lower impedance used because it gives the higher fault current")
+            record.values[name] = min(values, key=lambda value: value.value)
+        except ValueError as exc:
+            notes.append(f"{name}: rejected: {exc}")
+    notes.extend(f"page {page}: no text layer; confirm package ratings" for page in docs.empty_pages(pages))
+    return record, notes
+
+
+def build_package(doc: str | Path, package_name: str, package_type: str, llm: LLM | None = None,
+                  supplier_doc: bool = True) -> tuple[PackageRecord, list[str]]:
+    """Build a PackageRecord without exposing unverified ratings or raising to callers."""
+    try:
+        pages = docs.load(doc)
+        if not isinstance(pages, list) or not pages or not all(isinstance(page, str) for page in pages):
+            raise ValueError("document has no usable pages")
+        return _build_package(str(doc), pages, package_name, package_type,
+                              llm if llm is not None else LLM(), supplier_doc)
+    except Exception as exc:  # noqa: BLE001 - public tools return notes instead of raising
+        valid_type = package_type if isinstance(package_type, str) and package_type in PARAMS else "other"
+        return PackageRecord(package=package_name if isinstance(package_name, str) else "",
+                             type=valid_type, doc=str(doc),
+                             supplier_doc=supplier_doc, values=dict.fromkeys(PARAMS[valid_type])), [
+            f"package not checked: document or input error ({type(exc).__name__})"]
+
+
+def check_submittal(requirements: list[Requirement], doc: str | Path, package_name: str,
+                    package_type: str, llm: LLM | None = None) -> SubmittalResult:
+    """Screen every requirement; fatal input errors are returned in the shared contract."""
+    result = SubmittalResult(doc=str(doc), run=RunInfo(tool="check_submittal"))
+    try:
+        model = llm if llm is not None else LLM()
+        pages = docs.load(doc)
+        if not isinstance(pages, list) or not pages or not all(isinstance(page, str) for page in pages):
+            raise ValueError("document has no usable pages")
+        requirements = [Requirement.model_validate(req) for req in requirements]
+        if not requirements:
+            raise ValueError("no requirements supplied")
+        if package_type not in PARAMS or not package_name.strip():
+            raise ValueError("package name or type is missing or unknown")
+        if len({req.id for req in requirements}) != len(requirements):
+            raise ValueError("duplicate requirement ids")
+        findings = [_standard(req, str(doc), pages) for req in requirements if req.operator == "standard"]
+        for words in (False, True):
+            selected = [req for req in requirements if req.operator != "standard"
+                        and (req.kind == "words") == words]
+            findings.extend(_search(selected, str(doc), pages, model, words))
+        indexed = {finding.requirement_id: finding for finding in findings}
+        result.findings = [indexed[req.id] for req in requirements]
+        result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
+        result.needs_human.extend(notes)
+        for finding in result.findings:
+            result.needs_human.extend(f"{finding.requirement_id}: {need}" for need in finding.needs)
+        if hasattr(model, "run_info"):
+            result.run = model.run_info("check_submittal")
+    except Exception as exc:  # noqa: BLE001 - public tools return an error instead of raising
+        reason = str(exc) if type(exc) is ValueError else f"document or input error ({type(exc).__name__})"
+        result.error = _plain(reason)
+        result.needs_human.append(result.error)
+    result.counts = {verdict: sum(f.verdict == verdict for f in result.findings)
+                     for verdict in ("complies", "deviates", "missing", "needs_human")}
+    return result
