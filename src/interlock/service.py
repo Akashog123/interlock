@@ -399,16 +399,35 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
 
 def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
     """Save each project step, a workbook and an audited summary without raising."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
     started = time.perf_counter()
-    summary = {"paths": [], "counts": {}, "cost_usd": 0.0, "seconds": 0.0, "error": None}
+    summary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "seconds": 0.0, "error": None}
     token = None
+    dest = None
+    extracted = interface_run = combined = level = None
+    checked = []
     outputs: list[BaseModel] = []
+
+    def skip(step: str, tool: str, reason: str) -> None:
+        """Name a missing prerequisite without stopping independent work."""
+        summary["steps"].append({"step": step, "tool": tool, "skipped": reason})
+
+    def attempt[T: BaseModel](empty: T, action: Callable[[], T]) -> T:
+        """Contain preparation errors just like public tool errors."""
+        try:
+            return action()
+        except Exception as exc:  # noqa: BLE001 - one malformed step must not stop the project
+            empty.error = _plain(str(exc)) if isinstance(exc, InputError) else f"step error ({type(exc).__name__})"
+            return empty
+
     try:
+        dest = resolve_out_dir(out_dir)
+        dest.mkdir(parents=True, exist_ok=True)
         manifest = Path(manifest_path).resolve()
         config = json.loads(manifest.read_text(encoding="utf-8"))
         token = _folder.set(manifest.parent)
-        dest = resolve_out_dir(out_dir)
-        dest.mkdir(parents=True, exist_ok=True)
 
         def save(name: str, result: BaseModel) -> BaseModel:
             path, n = dest / f"{name}.json", 1
@@ -419,29 +438,69 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             summary["paths"].append(str(path))
             outputs.append(result)
             if result.error:
-                raise InputError(result.error)
+                summary["steps"].append({"step": path.stem, "tool": result.run.tool, "error": result.error})
             return result
 
         spec = config["spec"]
         extracted = save("extract", extract(spec["doc"], spec.get("first_page"), spec.get("last_page")))
+        if extracted.error:
+            raise InputError(extracted.error)
         definitions = {p["name"]: p for p in config.get("packages", [])}
         if len(definitions) != len(config.get("packages", [])):
             raise InputError("duplicate package names")
         requirements = {name: [r for r in extracted.requirements if docs.norm(p["spec_section"]) and
                               docs.norm(p["spec_section"]) in docs.norm(r.package)] for name, p in definitions.items()}
-        packages, checked = [], []
-        for index, (name, entry) in enumerate(definitions.items()):
+        bidding = config.get("bids") or {}
+        bid_name = bidding.get("package")
+        bid_entries = bidding.get("bids", [])
+        try:
+            workers = max(1, int(os.environ.get("INTERLOCK_PROJECT_CONCURRENCY", "3")))
+        except ValueError:
+            workers = 3
+        # ContextVars do not propagate to threads; each check needs the manifest's document root.
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            def submit(name: str, doc: str):
+                return pool.submit(copy_context().run, check_submittal, requirements[name], doc, name, definitions[name]["type"])
+
+            pending = {name: submit(name, entry["submittal"]) for name, entry in definitions.items()
+                       if entry.get("submittal") and requirements[name]}
+            bid_pending = [submit(bid_name, entry["doc"]) for entry in bid_entries] if requirements.get(bid_name) else []
+            results = {name: future.result() for name, future in pending.items()}
+            bid_results = [future.result() for future in bid_pending]
+        packages = []
+        missing = []
+        for name, entry in definitions.items():
             baseline = save(f"package_{name}", build_package_result(spec["doc"], name, entry["type"], False))
-            record = baseline.package
+            record = baseline.package if not baseline.error else None
             if entry.get("submittal"):
-                result = save(f"submittal_{Path(entry['submittal']).stem}", check_submittal(requirements[name], entry["submittal"], name, entry["type"]))
-                checked.append(result)
-                record = result.package
+                step = f"submittal_{Path(entry['submittal']).stem}"
+                if name in results:
+                    result = save(step, results[name])
+                    checked.append(result)
+                    record = result.package if not result.error else None
+                else:
+                    skip(step, "check_submittal", f"no requirements for package {name}")
+                    record = None
             if record is None:
-                raise InputError("package record is missing")
-            packages.append(record)
+                missing.append(name)
+                skip(f"package_{name}", "check_interfaces", f"package record is missing for {name}; interface inputs unavailable")
+            else:
+                packages.append(record)
         links = [Link(from_package=p["from"], to_package=p["to"], source="caller") for p in config.get("links", [])]
-        interface_run = save("interfaces", check_interfaces(packages, links, series_forbidden=config.get("series_forbidden", False),
+        def screen_records(records: list[PackageRecord]) -> list[PackageRecord]:
+            """Keep declared pairs indeterminate when their supplier ratings are unavailable."""
+            by_name = {p.package: p for p in records}
+            return [by_name.get(name) or PackageRecord(package=name, type=entry["type"], doc=extracted.doc, values={})
+                    for name, entry in definitions.items()]
+
+        def same_doc(left: str, right: str) -> bool:
+            """Leave rejected document paths for the public tool's structured error."""
+            try:
+                return resolve_doc(left) == resolve_doc(right)
+            except InputError:
+                return False
+
+        interface_run = save("interfaces", check_interfaces(screen_records(packages), links, series_forbidden=config.get("series_forbidden", False),
                                                            iec=config.get("iec", False), project=config.get("project", "")))
         revisions = []
         previous = interface_run.results
@@ -449,22 +508,31 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             after = None
             if entry.get("package"):
                 name = entry["package"]
+                if not requirements.get(name):
+                    skip(f"submittal_{Path(entry['new']).stem}", "check_submittal", f"no requirements for package {name}")
+                    skip(f"changes_{index}", "check_changes", f"no requirements for package {name}")
+                    continue
                 # A substitution gets its own full spec check (it may pass alone and still break an
                 # interface), and its cited ratings replace the package's for the interface re-run.
                 built = save(f"submittal_{Path(entry['new']).stem}",
                              check_submittal(requirements[name], entry["new"], name, definitions[name]["type"]))
                 checked.append(built)
-                after = [built.package if p.package == name else p for p in packages]
+                if built.error or built.package is None:
+                    skip(f"changes_{index}", "check_changes", f"new package record is missing for {name}")
+                    continue
+                after = [p for p in packages if p.package != name] + [built.package]
+                # Keep snapshot order stable for downstream rule ordering.
+                after.sort(key=lambda p: list(definitions).index(p.package))
             findings = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
-                        for result in checked if resolve_doc(result.doc) == resolve_doc(entry["old"])
+                        for result in checked if not result.error and same_doc(result.doc, entry["old"])
                         for f in result.findings if f.evidence]
-            if resolve_doc(entry["old"]) == resolve_doc(spec["doc"]):
+            if same_doc(entry["old"], spec["doc"]):
                 # A spec reissue: re-point every extracted requirement, so stale ones are named.
                 findings = [{"id": r.id, "page": r.page, "quote": r.quote} for r in extracted.requirements]
             revision = save(f"changes_{index}", check_changes(entry["old"], entry["new"], findings,
-                            packages if after else None, after, links, previous))
+                            screen_records(packages) if after else None, screen_records(after) if after else None, links, previous))
             revisions.append(revision)
-            if after and revision.same_document and not revision.addendum_like:
+            if after and not revision.error and revision.same_document and not revision.addendum_like:
                 packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
         combined = _change_report(revisions)
@@ -472,29 +540,43 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             (dest / "changes.json").write_text(_json(combined), encoding="utf-8")
             summary["paths"].append(str(dest / "changes.json"))
         level = None
-        if config.get("bids"):
-            bidding = config["bids"]
-            name = bidding["package"]
+        if bidding and not requirements.get(bid_name):
+            skip("level", "level_bids", f"no requirements for package {bid_name}")
+        elif bidding:
+            name = bid_name
             bids, found = [], {}
-            for index, entry in enumerate(bidding["bids"]):
-                result = save(f"submittal_{Path(entry['doc']).stem}", check_submittal(requirements[name], entry["doc"], name, definitions[name]["type"]))
-                price = None
-                if entry.get("price") is not None:
-                    cite = _price_cite(Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"]),
-                                       entry["price"], entry["currency"])
-                    price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
-                bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
+            bid_error = False
+            for entry, result in zip(bid_entries, bid_results):
+                save(f"submittal_{Path(entry['doc']).stem}", result)
+                if result.error:
+                    bid_error = True
                 found[entry["bidder"]] = result.findings
-            level = save("level", level_bids(requirements[name], bids, found))
+            if bid_error:
+                skip("level", "level_bids", "bid check output is missing; confirm every bid before leveling")
+            else:
+                def build_level() -> LevelResult:
+                    for entry, result in zip(bid_entries, bid_results):
+                        price = None
+                        if entry.get("price") is not None:
+                            cite = Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"])
+                            price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
+                        bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
+                    return level_bids(requirements[name], bids, found)
+                level = save("level", attempt(LevelResult(run=RunInfo(tool="level_bids")), build_level))
         if config.get("dates"):
-            save("dates", date_consequence([DateItem.model_validate(p) for p in config["dates"]]))
-        from interlock.export import to_xlsx
-        workbook = to_xlsx(dest / "interlock_report.xlsx", extract=extracted, submittals=checked,
-                           interfaces=interface_run, changes=combined, level=level)
-        summary["paths"].append(str(workbook))
+            save("dates", attempt(DateRun(run=RunInfo(tool="date_consequence")),
+                                  lambda: date_consequence([DateItem.model_validate(p) for p in config["dates"]])))
     except Exception as exc:  # noqa: BLE001 - manifest errors use the summary error field
         summary["error"] = _plain(str(exc)) if isinstance(exc, InputError) else f"project error ({type(exc).__name__})"
     finally:
+        if dest is not None:
+            try:
+                from interlock.export import to_xlsx
+                workbook = to_xlsx(dest / "interlock_report.xlsx", extract=extracted, submittals=checked,
+                                   interfaces=interface_run, changes=combined, level=level)
+                summary["paths"].append(str(workbook))
+            except Exception:  # noqa: BLE001 - report storage must not crash a tool caller
+                summary["steps"].append({"step": "interlock_report", "tool": "to_xlsx", "error": "workbook could not be written"})
         if token is not None:
             _folder.reset(token)
     summary["counts"] = dict(Counter(type(p).__name__ for p in outputs))
