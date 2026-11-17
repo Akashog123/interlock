@@ -5,6 +5,8 @@ description = "Specialist procurement agents for Amber: spec compliance, cross-p
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.9.0",
+    "google-genai>=3.4.0",
     "mcp>=2.3.0",
     "openai>=3.52.0",
     "openpyxl>=3.1.5",
@@ -19,6 +21,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "ruff>=0.17.5",
 ]
 
 [project.scripts]

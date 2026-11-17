@@ -8,3 +8,5 @@ logs/
 tasks/
 .cache/
 *.xlsx
+.deja/
+.pytest_cache/
