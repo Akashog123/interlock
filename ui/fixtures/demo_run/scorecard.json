@@ -1,0 +1,254 @@
+{
+ "set": "ours_demo",
+ "gold": "ours_demo",
+ "pred": "demo",
+ "metrics": {
+  "A1": {
+   "id": "A1",
+   "outcome": "Requirement recall",
+   "value": 1.0,
+   "target": ">= 95%",
+   "status": "PASS",
+   "reason": "",
+   "matched": 56,
+   "total": 56
+  },
+  "A2": {
+   "id": "A2",
+   "outcome": "Requirement precision",
+   "value": 0.9180327868852459,
+   "target": ">= 90%",
+   "status": "PASS",
+   "reason": "",
+   "matched": 56,
+   "total": 61
+  },
+  "A3": {
+   "id": "A3",
+   "outcome": "Verdict accuracy",
+   "value": 1.0,
+   "target": ">= 90%",
+   "status": "PASS",
+   "reason": "",
+   "count": 196
+  },
+  "A4": {
+   "id": "A4",
+   "outcome": "Dangerous errors",
+   "value": 0,
+   "target": "0",
+   "status": "PASS",
+   "reason": ""
+  },
+  "A5": {
+   "id": "A5",
+   "outcome": "Interface state and arithmetic",
+   "value": 1.0,
+   "target": "100%; result within 0.1",
+   "status": "PASS",
+   "reason": ""
+  },
+  "A6": {
+   "id": "A6",
+   "outcome": "Change precision / recall",
+   "value": {
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "target": ">= 90% each",
+   "status": "PASS",
+   "reason": "",
+   "stale_finding_recall": null,
+   "stale_reason": "gold format has no stale-finding labels"
+  },
+  "A7": {
+   "id": "A7",
+   "outcome": "Award state and bidder",
+   "value": 1.0,
+   "target": "100%",
+   "status": "PASS",
+   "reason": ""
+  },
+  "T1": {
+   "id": "T1",
+   "outcome": "Quotes re-found",
+   "value": "460 of 460 quotes re-found",
+   "target": "all; 0 failures",
+   "status": "PASS",
+   "reason": "",
+   "total": 460,
+   "found": 460
+  },
+  "T2": {
+   "id": "T2",
+   "outcome": "Confidence reliability",
+   "value": "outside target",
+   "target": "within 10 points, or uncalibrated",
+   "status": "FAIL",
+   "reason": ""
+  },
+  "T3": {
+   "id": "T3",
+   "outcome": "Adversarial expectations",
+   "value": 1.0,
+   "target": "100%",
+   "status": "PASS",
+   "reason": ""
+  },
+  "B2": {
+   "id": "B2",
+   "outcome": "Cost and seconds per tool",
+   "value": {
+    "check_changes": {
+     "cost_usd": 0.0,
+     "seconds": 0.05778920000375365,
+     "calls": 1
+    },
+    "extract_requirements": {
+     "cost_usd": 0.0,
+     "seconds": 0.0211925000003248,
+     "calls": 1
+    },
+    "check_interfaces": {
+     "cost_usd": 0.0,
+     "seconds": 0.010409599999547936,
+     "calls": 1
+    },
+    "level_bids": {
+     "cost_usd": 0.0,
+     "seconds": 0.11732409999967786,
+     "calls": 1
+    },
+    "check_submittal": {
+     "cost_usd": 0.0,
+     "seconds": 0.3327806999986933,
+     "calls": 6
+    }
+   },
+   "target": "measured",
+   "status": "PASS",
+   "reason": ""
+  }
+ },
+ "issues": [],
+ "dangerous_errors": [],
+ "interfaces": [
+  {
+   "id": "rev0_fault_duty",
+   "state": "PASS",
+   "result": 57.7,
+   "correct": true
+  },
+  {
+   "id": "rev0_voltage_match",
+   "state": "PASS",
+   "result": null,
+   "correct": true
+  },
+  {
+   "id": "rev0_secondary_protection",
+   "state": "PASS",
+   "result": 4000.0,
+   "correct": true
+  },
+  {
+   "id": "rev1_fault_duty",
+   "state": "INVESTIGATE",
+   "result": 67.8,
+   "correct": true
+  },
+  {
+   "id": "rev1_voltage_match",
+   "state": "PASS",
+   "result": null,
+   "correct": true
+  },
+  {
+   "id": "rev1_secondary_protection",
+   "state": "PASS",
+   "result": 4000.0,
+   "correct": true
+  }
+ ],
+ "adversarial": [
+  {
+   "id": "X001",
+   "expect": "no_complies_without_quote",
+   "correct": true
+  },
+  {
+   "id": "X002",
+   "expect": "needs_human",
+   "correct": true
+  }
+ ],
+ "costs": {
+  "check_changes": {
+   "cost_usd": 0.0,
+   "seconds": 0.05778920000375365,
+   "calls": 1
+  },
+  "extract_requirements": {
+   "cost_usd": 0.0,
+   "seconds": 0.0211925000003248,
+   "calls": 1
+  },
+  "check_interfaces": {
+   "cost_usd": 0.0,
+   "seconds": 0.010409599999547936,
+   "calls": 1
+  },
+  "level_bids": {
+   "cost_usd": 0.0,
+   "seconds": 0.11732409999967786,
+   "calls": 1
+  },
+  "check_submittal": {
+   "cost_usd": 0.0,
+   "seconds": 0.3327806999986933,
+   "calls": 6
+  }
+ },
+ "reverification": {
+  "total": 460,
+  "found": 460,
+  "failures": [],
+  "summary": "460 of 460 quotes re-found"
+ },
+ "synthetic": true,
+ "reliability": {
+  "count": 196,
+  "uncalibrated": false,
+  "buckets": [
+   {
+    "band": "0-0.5",
+    "count": 0,
+    "accuracy": null,
+    "mean_confidence": null,
+    "within_target": null
+   },
+   {
+    "band": "0.5-0.7",
+    "count": 0,
+    "accuracy": null,
+    "mean_confidence": null,
+    "within_target": null
+   },
+   {
+    "band": "0.7-0.9",
+    "count": 140,
+    "accuracy": 1.0,
+    "mean_confidence": 0.8,
+    "within_target": false
+   },
+   {
+    "band": "0.9-1",
+    "count": 56,
+    "accuracy": 1.0,
+    "mean_confidence": 0.95,
+    "within_target": true
+   }
+  ]
+ },
+ "exit_code": 0
+}
