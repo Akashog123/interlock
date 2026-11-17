@@ -561,6 +561,9 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                             cite = Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"])
                             price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
                         bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
+                    # The bids as levelled, for people and the UI (prices are otherwise only in reason text).
+                    (dest / "bids.json").write_text(_json(bids), encoding="utf-8")
+                    summary["paths"].append(str(dest / "bids.json"))
                     return level_bids(requirements[name], bids, found)
                 level = save("level", attempt(LevelResult(run=RunInfo(tool="level_bids")), build_level))
         if config.get("dates"):

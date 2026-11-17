@@ -306,7 +306,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     # The substitution (ours_replacement) gets its own full spec check.
     expected = {"extract.json", "package_source.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
-                "level.json", "dates.json", "interlock_report.xlsx", "summary.json"}
+                "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json"}
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result

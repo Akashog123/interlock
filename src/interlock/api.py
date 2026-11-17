@@ -9,6 +9,7 @@ Endpoints (JSON unless stated):
     POST /api/runs                         {"manifest": path, "name": run name} -> starts run_project in the background
     GET  /api/runs/{run}/status            {"state": "running" | "done" | "failed", "error"}
     POST /api/runs/{run}/reviews           {"key", "decision", "note", "reviewer"} -> appended to reviews.jsonl
+    GET  /api/runs/{run}/report.xlsx       the run's Excel report
     GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (header X-Highlight: found|none)
     GET  /api/doc?doc=                     {"name", "pages"}
 
@@ -118,6 +119,8 @@ async def start_run(request: Request) -> JSONResponse:
         body = await request.json()
         name, manifest = str(body.get("name", "")), str(body.get("manifest", ""))
         folder = _run_dir(name)
+        if manifest.endswith(".json") and not Path(manifest).is_absolute():
+            manifest = str(ROOT / manifest)  # "examples/demo/project.json" means the repository's copy
         manifest_path = Path(service.resolve_doc(manifest)) if manifest.endswith(".json") else None
     except (ValueError, service.InputError) as exc:
         return _error(str(exc) or "bad request")
@@ -149,6 +152,17 @@ async def run_status(request: Request) -> JSONResponse:
     except service.InputError as exc:
         return _error(str(exc))
     return JSONResponse({"state": "done" if exists else "unknown", "error": None})
+
+
+async def report(request: Request) -> Response:
+    try:
+        path = _run_dir(request.path_params["run"]) / "interlock_report.xlsx"
+    except service.InputError as exc:
+        return _error(str(exc))
+    if not path.is_file():
+        return _error("no report for this run", 404)
+    return FileResponse(path, filename=f"interlock_{request.path_params['run']}.xlsx",
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 async def add_review(request: Request) -> JSONResponse:
@@ -260,6 +274,7 @@ def create_app() -> Starlette:
         Route("/api/runs/{run}", run_detail),
         Route("/api/runs/{run}/status", run_status),
         Route("/api/runs/{run}/reviews", add_review, methods=["POST"]),
+        Route("/api/runs/{run}/report.xlsx", report),
         Route("/api/page", page_image),
         Route("/api/doc", doc_meta),
         Route("/api", api_not_found, methods=["GET", "POST"]),

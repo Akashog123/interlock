@@ -77,3 +77,17 @@ def test_unbuilt_ui_says_how_to_build(client, monkeypatch, tmp_path):
     monkeypatch.setattr(api, "DIST", tmp_path / "nothing")
     response = client.get("/runs/demo")
     assert response.status_code == 503 and "npm run build" in response.text
+
+
+def test_report_download(client, tmp_path):
+    assert client.get("/api/runs/demo/report.xlsx").status_code == 404
+    (tmp_path / "runs" / "demo" / "interlock_report.xlsx").write_bytes(b"PK\x03\x04")
+    got = client.get("/api/runs/demo/report.xlsx")
+    assert got.status_code == 200 and "spreadsheetml" in got.headers["content-type"]
+
+
+def test_repo_relative_demo_manifest_is_accepted(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(api.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: started.append(1)})())
+    got = client.post("/api/runs", json={"name": "demo-new", "manifest": "examples/demo/project.json"})
+    assert got.status_code == 202 and started == [1]
