@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
 
@@ -28,6 +29,8 @@ from interlock.schema import (
 PROMPTS = Path(__file__).with_name("prompts")
 # BUILD_PLAN / T7 comparison policy: equality allows 0.5% relative difference.
 EQUALITY_TOLERANCE = 0.005
+# T12 / schema confidence policy: certainty that code requires a person.
+HANDOFF_CONFIDENCE = 0.95
 
 
 class Candidate(BaseModel):
@@ -136,7 +139,7 @@ def _scalar(value: str | None, unit: str | None, target: str) -> float:
 
 def _human(req: Requirement, doc: str, reason: str, decided_by: str = "code") -> Finding:
     """Leave unsupported conclusions and unverified values out of the result."""
-    return Finding(requirement_id=req.id, doc=doc, verdict="needs_human", confidence=0,
+    return Finding(requirement_id=req.id, doc=doc, verdict="needs_human", confidence=HANDOFF_CONFIDENCE,
                    reason=reason, decided_by=decided_by, needs=[reason])
 
 
@@ -262,28 +265,35 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
     """Search every batch/page; incomplete searches never become positive findings."""
     size, prompt, shape = (15, "judge", Judgments) if words else (25, "locate", Locations)
     findings = []
-    for start in range(0, len(requirements), size):
-        batch = requirements[start:start + size]
-        collected = {req.id: [] for req in batch}
-        errors = {req.id: [] for req in batch}
-        for group in _page_groups(pages):
-            response, error = _ask(model, prompt, {
+    batches = [requirements[start:start + size] for start in range(0, len(requirements), size)]
+    groups = _page_groups(pages)
+    with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
+        pending = {
+            (batch_index, group_index): pool.submit(_ask, model, prompt, {
                 "requirements": [req.model_dump() for req in batch], "pages": group,
             }, shape)
+            for batch_index, batch in enumerate(batches)
+            for group_index, group in enumerate(groups)
+        }
+        for batch_index, batch in enumerate(batches):
+            collected = {req.id: [] for req in batch}
+            errors = {req.id: [] for req in batch}
+            for group_index in range(len(groups)):
+                response, error = pending[batch_index, group_index].result()
+                for req in batch:
+                    matches = [item for item in response.items if item.id == req.id] if response else []
+                    if len(matches) != 1:
+                        errors[req.id].append(error or "missing or duplicate outcome")
+                    else:
+                        collected[req.id].extend(matches)
             for req in batch:
-                matches = [item for item in response.items if item.id == req.id] if response else []
-                if len(matches) != 1:
-                    errors[req.id].append(error or "missing or duplicate outcome")
+                if errors[req.id]:
+                    findings.append(_human(req, doc, "not checked: " + "; ".join(dict.fromkeys(errors[req.id])),
+                                           "model" if words else "none"))
+                elif docs.empty_pages(pages):
+                    findings.append(_human(req, doc, "search incomplete: page has no text layer"))
                 else:
-                    collected[req.id].extend(matches)
-        for req in batch:
-            if errors[req.id]:
-                findings.append(_human(req, doc, "not checked: " + "; ".join(dict.fromkeys(errors[req.id])),
-                                       "model" if words else "none"))
-            elif docs.empty_pages(pages):
-                findings.append(_human(req, doc, "search incomplete: page has no text layer"))
-            else:
-                findings.append((_words if words else _numeric)(req, doc, pages, collected[req.id]))
+                    findings.append((_words if words else _numeric)(req, doc, pages, collected[req.id]))
     return findings
 
 
@@ -319,18 +329,20 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
     record = PackageRecord(package=package_name, type=package_type, doc=doc,
                            supplier_doc=supplier_doc, values=dict.fromkeys(params))
     collected = {name: [] for name in params}
-    for group in _page_groups(pages):
-        response, error = _ask(model, "package", {
+    with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
+        pending = [pool.submit(_ask, model, "package", {
             "package": package_name, "package_type": package_type,
             "parameters": params, "pages": group,
-        }, Ratings)
-        if error:
-            notes.append("package not checked: " + error)
-            continue
-        for name in params:
-            for item in response.values:
-                if item.name == name:
-                    collected[name].extend(_candidates(item))
+        }, Ratings) for group in _page_groups(pages)]
+        for future in pending:
+            response, error = future.result()
+            if error:
+                notes.append("package not checked: " + error)
+                continue
+            for name in params:
+                for item in response.values:
+                    if item.name == name:
+                        collected[name].extend(_candidates(item))
     if notes:
         return record, notes
     for name, candidates in collected.items():

@@ -5,9 +5,10 @@ from math import isfinite
 
 from interlock.docs import norm
 from interlock.schema import Award, Bid, Cite, Finding, LevelCell, LevelRow, Requirement
+from interlock.submittal import HANDOFF_CONFIDENCE
 
 # BUILD_PLAN / T4 policy: recommendation is limited by the winner's findings.
-CONFIDENCE = {"recommend_max": 0.90, "needs_human": 0.95, "not_checked": 0.0}
+CONFIDENCE = {"recommend_max": 0.90, "not_checked": 0.0}
 # ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
 # ponytail: common currencies only, extend this set when another currency is required.
 _CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
@@ -42,7 +43,7 @@ def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCe
             return LevelCell(bidder=bid.bidder, finding=finding)
     return LevelCell(bidder=bid.bidder, finding=Finding(
         requirement_id=requirement.id, doc=bid.doc, verdict="needs_human",
-        confidence=CONFIDENCE["needs_human"], reason=reason, decided_by="code"))
+        confidence=HANDOFF_CONFIDENCE, reason=reason, decided_by="code"))
 
 
 def _price(bid: Bid) -> str:
@@ -106,14 +107,14 @@ def level_bids(
     if open_items:
         return rows, Award(state="needs_human", reasons=open_items, open_items=open_items + [
             f"{bid.bidder}: {item}" for bid, blocked in zip(bids, blockers) for item in blocked
-        ], confidence=CONFIDENCE["needs_human"])
+        ], confidence=HANDOFF_CONFIDENCE)
 
     lowest = min(bids[i].price.value for i in eligible)
     winners = [i for i in eligible if bids[i].price.value == lowest]
     if len(winners) > 1:
         return rows, Award(state="needs_human", reasons=["lowest eligible price tie"],
                            open_items=[f"{bids[i].bidder}: {_price(bids[i])}" for i in winners],
-                           confidence=CONFIDENCE["needs_human"])
+                           confidence=HANDOFF_CONFIDENCE)
     winner = winners[0]
     reasons = [f"{bids[winner].bidder}: lowest eligible price {_price(bids[winner])}"]
     for index, bid in enumerate(bids):
