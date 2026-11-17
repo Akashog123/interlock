@@ -91,3 +91,8 @@ def test_repo_relative_demo_manifest_is_accepted(client, monkeypatch):
     monkeypatch.setattr(api.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: started.append(1)})())
     got = client.post("/api/runs", json={"name": "demo-new", "manifest": "examples/demo/project.json"})
     assert got.status_code == 202 and started == [1]
+
+
+def test_existing_run_name_is_refused(client, monkeypatch):
+    monkeypatch.setattr(api.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: None})())
+    assert client.post("/api/runs", json={"name": "demo", "manifest": "examples/demo/project.json"}).status_code == 409

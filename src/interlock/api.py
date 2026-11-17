@@ -129,6 +129,9 @@ async def start_run(request: Request) -> JSONResponse:
     with _lock:
         if _jobs.get(name, {}).get("state") == "running":
             return _error("this run is already running", 409)
+        if folder.exists():  # checked under the lock: two clients cannot claim one name
+            return _error("a run with this name already exists", 409)
+        folder.mkdir(parents=True)
         _jobs[name] = {"state": "running", "manifest": manifest_path.name, "error": None}
 
     def work() -> None:

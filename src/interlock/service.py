@@ -428,6 +428,9 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         manifest = Path(manifest_path).resolve()
         config = json.loads(manifest.read_text(encoding="utf-8"))
         summary["project"] = str(config.get("project", ""))[:200]
+        # The revisions in manifest order, so a reader can title each changes_<i> file.
+        summary["revisions"] = [{"old": Path(str(c.get("old", ""))).name, "new": Path(str(c.get("new", ""))).name,
+                                 "package": c.get("package")} for c in config.get("changes", [])]
         token = _folder.set(manifest.parent)
 
         def save(name: str, result: BaseModel) -> BaseModel:
@@ -560,6 +563,10 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                         price = None
                         if entry.get("price") is not None:
                             cite = Cite(doc=entry["doc"], page=entry["price_page"], quote=entry["price_quote"])
+                            try:  # verified here so bids.json carries checked prices; level_bids checks again
+                                cite = _price_cite(cite, entry["price"], entry["currency"])
+                            except InputError:
+                                pass  # stays unverified: level_bids then lists the bid's price as not verified
                             price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
                         bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
                     # The bids as levelled, for people and the UI (prices are otherwise only in reason text).
