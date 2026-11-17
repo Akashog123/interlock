@@ -5,13 +5,13 @@ needs_human for unrelated documents, empty text layers or instruction addenda.
 """
 from __future__ import annotations
 
-from difflib import SequenceMatcher
 import re
+from difflib import SequenceMatcher
 
 from interlock.docs import norm, on_page, running_keys, sentences, strip_running
 from interlock.schema import Change, PackageRecord, PageText, Repoint
 
-MODAL = re.compile(r"\b(shall|must|will|is to|are to|is required|are required|may not)\b", re.I)
+MODAL = re.compile(r"\b(shall|must|will|is to|are to|is required|are required|may not)\b", re.IGNORECASE)
 MONTH = re.compile(
     r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\b"
 )
@@ -41,12 +41,19 @@ def _ratio(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+def _close(a: str, b: str, threshold: float = 0.6) -> bool:
+    """ratio() >= threshold, after the two cheap upper bounds rule most pairs out.
+    Keeps whole-document comparisons fast on 100+ page reissues."""
+    m = SequenceMatcher(None, a, b, autojunk=False)
+    return m.real_quick_ratio() >= threshold and m.quick_ratio() >= threshold and m.ratio() >= threshold
+
+
 def same_document(old_pages: list[str], new_pages: list[str]) -> bool:
     """Require at least 30% of old sentences to have a 0.6-or-better match."""
     old, new = _versions(old_pages, new_pages)
     a, b = [norm(s) for _, s in old], [norm(s) for _, s in new]
     exact = set(b)
-    matches = sum(x in exact or any(_ratio(x, y) >= 0.6 for y in b) for x in a)
+    matches = sum(x in exact or any(_close(x, y) for y in b) for x in a)
     return bool(a and b) and matches * 10 >= len(a) * 3
 
 
@@ -158,7 +165,8 @@ def repoint(items: list[dict], old_pages: list[str], new_pages: list[str]) -> li
             point.new_page = min(hits, key=lambda p: (abs(p - page), p))
             point.status = "unchanged" if point.new_page == page else "moved"
         else:
-            near = [(p, _ratio(norm(quote), norm(text))) for p, text in candidates]
+            q = norm(quote)
+            near = [(p, _ratio(q, t)) for p, t in ((p, norm(text)) for p, text in candidates) if _close(q, t)]
             if near:
                 p, score = max(near, key=lambda x: (x[1], -abs(x[0] - page), -x[0]))
                 if norm(quote) and score >= 0.6:

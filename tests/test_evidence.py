@@ -145,8 +145,8 @@ def test_inline_references_are_not_headings():
 
 
 def test_related_sections_do_not_split_package():
-    pages = ["SECTION 26 12 19\nTRANSFORMERS\nRelated sections:\n1.\n"
-             "Section 26 24 13 - Switchboards\n1.2\nREFERENCES",
+    pages = [("SECTION 26 12 19\nTRANSFORMERS\nRelated sections:\n1.\n"
+             "Section 26 24 13 - Switchboards\n1.2\nREFERENCES"),
              "END OF SECTION", "Section 26 24 13 - SWITCHBOARDS\nEND OF SECTION"]
     assert section_ranges(pages) == [
         ("26 12 19", "TRANSFORMERS", 1, 2), ("26 24 13", "SWITCHBOARDS", 3, 3)]

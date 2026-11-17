@@ -3,8 +3,13 @@ from __future__ import annotations
 
 from math import isfinite, sqrt
 
-from interlock.schema import PARAMS, InterfaceInput, InterfaceResult, Link, PackageRecord
-
+from interlock.schema import (
+    PARAMS,
+    InterfaceInput,
+    InterfaceResult,
+    Link,
+    PackageRecord,
+)
 
 RULE_INPUTS: dict[str, dict[str, set[str]]] = {
     "fault_duty": {
@@ -266,6 +271,12 @@ def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResul
         checks.append(breaker <= mocp)
         calculations.append(f"breaker {breaker:g} A <= MOCP {mocp:g} A: {checks[-1]}")
     out.calc = "; ".join(calculations)
+    if checks and not all(checks):
+        # A half already computed out of range must not be hidden by a missing other half.
+        _finish(out, False)
+        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["INVESTIGATE"]
+        out.action = "Have an engineer review the interface before release for manufacture."
+        return out
     return _finish(out, all(checks))
 
 
@@ -280,12 +291,19 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link],
     outputs: list[InterfaceResult] = []
     checks = {"voltage_match": voltage_match, "secondary_protection": secondary_protection,
               "ups_bypass": ups_bypass, "chiller_feeder": chiller_feeder}
+    # A load with at least one linked source is wired; its other unlinked candidates are
+    # simply not connected. Only a load with no linked source at all needs the question.
+    fed = {to for frm, to in connected
+           for p in packages if p.package == frm
+           for q in packages if q.package == to and RULES_FOR.get((p.type, q.type))}
     for source in packages:
         for load in packages:
             if source is load:
                 continue
             rules = RULES_FOR.get((source.type, load.type), [])
             if not rules:
+                continue
+            if not duplicate_names and (source.package, load.package) not in connected and load.package in fed:
                 continue
             if duplicate_names or (source.package, load.package) not in connected:
                 out = _start(rules[0], source, load)

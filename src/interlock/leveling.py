@@ -6,12 +6,11 @@ from math import isfinite
 from interlock.docs import norm
 from interlock.schema import Award, Bid, Cite, Finding, LevelCell, LevelRow, Requirement
 
-
 # BUILD_PLAN / T4 policy: recommendation is limited by the winner's findings.
 CONFIDENCE = {"recommend_max": 0.90, "needs_human": 0.95, "not_checked": 0.0}
 # ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
 # ponytail: common currencies only, extend this set when another currency is required.
-_CURRENCIES = set("USD EUR GBP INR JPY CNY CAD AUD CHF NZD SEK NOK DKK SGD HKD AED SAR ZAR BRL MXN".split())
+_CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 
 
 def _verified(cite: Cite | None) -> bool:

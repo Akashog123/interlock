@@ -438,3 +438,30 @@ def test_invalid_source_wiring_and_frequency(name: str, value: float) -> None:
     source, load = ups_pair()
     source.values[name].value = value
     assert rules.ups_bypass(source, load).needs == [f"invalid input {name}"]
+
+
+def test_two_fed_boards_raise_no_cross_pair_questions() -> None:
+    """Planner review: T1->SB1 and T2->SB2 linked must not ask about T1->SB2 or T2->SB1."""
+    t1, t2 = transformer().model_copy(update={"package": "t1"}), transformer().model_copy(update={"package": "t2"})
+    b1, b2 = board().model_copy(update={"package": "sb1"}), board().model_copy(update={"package": "sb2"})
+    results = rules.check_interfaces([t1, t2, b1, b2], [caller(t1, b1), caller(t2, b2)])
+    pairs = {(r.from_package, r.to_package) for r in results}
+    assert pairs == {("t1", "sb1"), ("t2", "sb2")}
+    assert not any(rules.LINK_NEED in r.needs for r in results)
+
+
+def test_unfed_board_still_asks_which_feeds_it() -> None:
+    t1, b1 = transformer().model_copy(update={"package": "t1"}), board().model_copy(update={"package": "sb1"})
+    b2 = board().model_copy(update={"package": "sb2"})
+    results = rules.check_interfaces([t1, b1, b2], [caller(t1, b1)])
+    asks = [r for r in results if r.to_package == "sb2"]
+    assert len(asks) == 1 and asks[0].state == "INDETERMINATE" and asks[0].needs == [rules.LINK_NEED]
+
+
+def test_chiller_known_problem_not_hidden_by_missing_half() -> None:
+    """Planner review: ampacity below MCA with MOCP missing is INVESTIGATE, not INDETERMINATE."""
+    feeder = package("feeder", "feeder", ampacity_a=80, ocpd_a=125)
+    chiller = package("chiller", "chiller", mca_a=100)
+    out = rules.chiller_feeder(feeder, chiller)
+    assert out.state == "INVESTIGATE"
+    assert "mocp_a" in out.needs

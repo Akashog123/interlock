@@ -5,8 +5,13 @@ from pathlib import Path
 import pytest
 
 from interlock.changes import (
-    addendum_like, affected_rules, changed_values, diff_versions, link_findings,
-    repoint, same_document,
+    addendum_like,
+    affected_rules,
+    changed_values,
+    diff_versions,
+    link_findings,
+    repoint,
+    same_document,
 )
 from interlock.docs import load, norm, on_page
 from interlock.schema import Change, Cite, PackageRecord, PackageValue

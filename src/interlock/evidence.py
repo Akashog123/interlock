@@ -1,9 +1,9 @@
 """Verify page quotes and their numeric evidence before a value can be used."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 import re
+from dataclasses import dataclass
 
 from interlock import docs, units
 from interlock.schema import Cite
@@ -116,7 +116,7 @@ def verify(cite: Cite, pages: list[str], **kw) -> Cite:
 
 
 # CSI MasterFormat section numbers consist of three two-digit groups.
-_SECTION = re.compile(r"^section\s+(\d{2})\s*(\d{2})\s*(\d{2})(?:\s*[-‐-―−�]\s*(.+))?$", re.I)
+_SECTION = re.compile(r"^section\s+(\d{2})\s*(\d{2})\s*(\d{2})(?:\s*[-‐-―−�]\s*(.+))?$", re.IGNORECASE)
 
 
 def section_ranges(pages: list[str]) -> list[tuple[str, str, int, int]]:

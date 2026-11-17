@@ -1,9 +1,9 @@
 """Read explicit engineering quantities without inferring missing units or ratings."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
 import re
+from dataclasses import dataclass, field
 
 from interlock.docs import norm
 
@@ -157,7 +157,7 @@ def parse(text: str) -> list[Quantity]:
     """Return quantities in order, explaining missing or unsupported input."""
     source = norm(text)
     quantities = []
-    previous = None
+    previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):
         # W means wires only immediately after an explicit phase count.
         wires = bool(

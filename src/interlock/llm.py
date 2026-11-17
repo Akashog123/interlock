@@ -7,7 +7,7 @@ import math
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +120,7 @@ class LLM:
         """Return a validated proposal or a plain error, including cache/storage errors."""
         try:
             return self._json(system, user, schema, retries)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a tool never raises to its caller; the error is returned
             return None, _error(exc)
 
     def _json(
@@ -218,7 +218,7 @@ class LLM:
                 raise ValueError("model returned no complete text")
             parsed = schema.model_validate_json(text)
             entry = {"text": text, "usage": {"prompt_tokens": tokens_in, "completion_tokens": tokens_out}}
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - logged and classified by the caller
             exc = error
         elapsed = time.perf_counter() - started
         cost = (
@@ -230,7 +230,7 @@ class LLM:
         self.seconds += elapsed
         self.cost_usd += cost
         record = {
-            "time": datetime.now(timezone.utc).isoformat(), "model": self.model,
+            "time": datetime.now(UTC).isoformat(), "model": self.model,
             "prompt_hash": hashlib.sha256(json.dumps(messages).encode("utf-8")).hexdigest(),
             "input_tokens": tokens_in, "output_tokens": tokens_out, "seconds": elapsed,
             "error": _error(exc) if exc else None,

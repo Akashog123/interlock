@@ -8,8 +8,8 @@ from interlock.schema import DateItem
 
 
 def item(**changes) -> DateItem:
-    fields = dict(item="equipment", required_on_site=date(2027, 3, 1),
-                  lead_time_weeks_min=4, lead_time_weeks_max=6, review_days=3)
+    fields = {"item": "equipment", "required_on_site": date(2027, 3, 1),
+                  "lead_time_weeks_min": 4, "lead_time_weeks_max": 6, "review_days": 3}
     return DateItem(**(fields | changes))
 
 

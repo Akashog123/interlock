@@ -10,7 +10,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from openai import APITimeoutError, BadRequestError, InternalServerError, RateLimitError, UnprocessableEntityError
+from openai import (
+    APITimeoutError,
+    BadRequestError,
+    InternalServerError,
+    RateLimitError,
+    UnprocessableEntityError,
+)
 from pydantic import BaseModel, Field
 
 from interlock import llm
