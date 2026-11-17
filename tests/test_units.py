@@ -1,0 +1,116 @@
+"""Every units row in BUILD_PLAN section 4, plus conservative boundary cases."""
+import pytest
+
+from interlock.units import canonical_unit, convert, parse, parse_value, to_canonical
+
+
+@pytest.mark.parametrize("text", ["500 kVA", "500kVA", "500 KVA", "0.5 MVA", "500,000 VA"])
+def test_apparent_power(text):
+    q = parse_value(text)
+    assert (q.value, q.unit, q.dim) == (500, "kVA", "apparent_power")
+
+
+@pytest.mark.parametrize("text", ["480Y/277V", "480Y/277 V", "480/277 V"])
+def test_wye(text):
+    q = parse_value(text)
+    assert (q.value, q.unit) == (480, "V")
+    assert q.extra == {"line_neutral_v": 277, "wye": True}
+
+
+@pytest.mark.parametrize("text", ["4.16 kV", "4160V", "4,160 volts"])
+def test_voltage(text):
+    assert parse_value(text).value == 4160
+
+
+@pytest.mark.parametrize("text", ["65 kA", "65,000 A", "65,000 amperes rms symmetrical", "65kAIC", "65 kA SCCR", "65000 AIC"])
+def test_fault_current(text):
+    q = parse_value(text)
+    assert q.dim == "current"
+    assert (q.value, q.unit) == (65, "kA")
+    assert convert(q.value, q.unit, "kA") == 65
+
+
+@pytest.mark.parametrize("text", ["5.75%", "5.75 percent", "Z = 5.75 %", "5,75 %"])
+def test_percent(text):
+    assert (parse_value(text).value, parse_value(text).unit) == (5.75, "%")
+
+
+@pytest.mark.parametrize("text,low,high", [
+    ("±7.5%", -7.5, 7.5), ("+/-10%", -10, 10), ("-5% to +10%", -5, 10),
+    ("380-415 V", 380, 415), ("380 to 415 V", 380, 415),
+    ("380–415 V", 380, 415), ("0.38 kV to 415 V", 380, 415),
+])
+def test_ranges(text, low, high):
+    q = parse_value(text)
+    assert (q.value, q.low, q.high) == (None, low, high)
+    assert q.reason
+    if q.dim == "percent":
+        assert q.extra["tolerance_pct"] == (low, high)
+
+
+def test_frequency():
+    assert parse_value("60 Hz").value == 60
+    q = parse_value("50/60 Hz")
+    assert q.value is None
+    assert q.extra["hz_set"] == [50, 60]
+
+
+@pytest.mark.parametrize("text", ["3 phase, 4 wire", "3Ø 4W", "3ø 4W", "3φ 4W", "3ph 4W", "3-phase, 4 wires"])
+def test_phase_and_wires(text):
+    quantities = parse(text)
+    assert [(q.value, q.unit) for q in quantities] == [(3, "count"), (4, "count")]
+    assert quantities[0].extra["phases"] == 3
+    assert quantities[1].extra["wires"] == 4
+
+
+def test_phase_only_and_watts():
+    assert parse_value("3-phase").extra["phases"] == 3
+    assert parse_value("4 W").dim == "real_power"
+    assert parse("3 phase; power is 4 W")[1].dim == "real_power"
+
+
+@pytest.mark.parametrize("text,value", [("80°C rise", 80), ("150 °C", 150), ("80 degrees C", 80), ("80 C", 80)])
+def test_temperature(text, value):
+    q = parse_value(text)
+    assert (q.value, q.unit, q.dim) == (value, "degC", "temperature")
+    assert convert(value, q.unit, "K") is None
+
+
+@pytest.mark.parametrize("text", ["N/A", "TBD", "by others", "see drawings", ""])
+def test_missing(text):
+    q = parse_value(text)
+    assert q.value is None and q.reason
+
+
+def test_dimensions_and_conversion():
+    assert parse_value("5 kVA").dim != parse_value("5 kV").dim
+    assert convert(5, "kVA", "kV") is None
+    assert convert(500, "kVA", "MVA") == .5
+    assert to_canonical(.5, "MVA") == (500, "kVA")
+    assert canonical_unit("amperes") == "kA"
+    assert canonical_unit("bananas") is None
+    assert to_canonical(5, "bananas") is None
+    assert convert(1, "bananas", "V") is None
+
+
+@pytest.mark.parametrize("text,value", [(".5 kW", .5), ("500 W", .5), (".0005 MW", .5), ("1,500 kVA", 1500), ("1,500.5 kVA", 1500.5)])
+def test_other_numbers(text, value):
+    assert parse_value(text).value == value
+
+
+def test_order_and_filter():
+    text = "480Y/277 V, 3 phase, 4 wire, 60 Hz, 500 kVA"
+    assert [q.dim for q in parse(text)] == ["voltage", "count", "count", "frequency", "apparent_power"]
+    assert parse_value(text, "frequency").value == 60
+    assert parse_value(text, "temperature") is None
+
+
+@pytest.mark.parametrize("text", ["5 bananas", "5", "415-380 V", "5 kVA to 6 V", "50/60 A", "1,2,3 V", "120/240 V", "4.16 kV/480 V"])
+def test_unresolved(text):
+    q = parse_value(text)
+    assert q.value is None and q.reason
+
+
+def test_nonfinite():
+    assert to_canonical(float("inf"), "V") is None
+    assert convert(float("nan"), "V", "V") is None
