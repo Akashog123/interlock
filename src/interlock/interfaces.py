@@ -1,0 +1,304 @@
+"""Screen linked equipment using cited canonical quantities and deterministic rules."""
+from __future__ import annotations
+
+from math import isfinite, sqrt
+
+from interlock.schema import PARAMS, InterfaceInput, InterfaceResult, Link, PackageRecord
+
+
+RULE_INPUTS: dict[str, dict[str, set[str]]] = {
+    "fault_duty": {
+        "from": {"kva", "secondary_v", "impedance_pct", "impedance_min_pct"},
+        "to": {"sccr_ka", "series_rated"},
+    },
+    "voltage_match": {
+        "from": {"secondary_v", "voltage_v", "phases", "hz"},
+        "to": {"voltage_v", "voltage_tol_pct", "phases", "hz"},
+    },
+    "secondary_protection": {
+        "from": {"kva", "secondary_v"}, "to": {"main_breaker_a"},
+    },
+    "ups_bypass": {
+        "from": {"secondary_v", "voltage_v", "hz", "phases", "wires"},
+        "to": {"bypass_v_min", "bypass_v_max", "bypass_hz_min", "bypass_hz_max", "phases", "wires"},
+    },
+    "chiller_feeder": {"from": {"ampacity_a", "ocpd_a"}, "to": {"mca_a", "mocp_a"}},
+}
+
+RULES_FOR: dict[tuple[str, str], list[str]] = {
+    ("transformer", board): ["fault_duty", "voltage_match", "secondary_protection"]
+    for board in ("switchboard", "switchgear", "panelboard")
+}
+RULES_FOR.update({(source, "ups"): ["ups_bypass"]
+                  for source in ("transformer", "utility", "generator", "other")})
+RULES_FOR[("feeder", "chiller")] = ["chiller_feeder"]
+RULES_FOR.update({(source, load): ["voltage_match"]
+                  for source in ("transformer", "switchboard", "switchgear", "panelboard", "generator", "other")
+                  for load in ("chiller", "other")})
+
+# Screening confidence policy supplied by the task, pending calibration on hand labels.
+CONFIDENCE = {"PASS": 0.90, "INVESTIGATE": 0.80, "INDETERMINATE": 0.95}
+# Our screening margin, not a standards requirement; motor contribution is omitted.
+PASS_FRACTION = 0.90
+# ANSI C84.1 / NEMA MG-1 nominal system -> utilization voltages.
+UTILIZATION = {480: 460, 208: 200, 240: 230, 4160: 4000, 600: 575}
+# NEC 240.6(A), standard ampere ratings through 6000 A.
+STANDARD_AMPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110,
+                 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500, 600,
+                 700, 800, 1000, 1200, 1600, 2000, 2500, 3000, 4000, 5000, 6000)
+# NEC 450.3(B), secondary protection screening multiplier.
+SECONDARY_FACTOR = 1.25
+FAULT_ACTION = ("The fault study assumed different values. Update it with this submittal's "
+                "values before release for manufacture.")
+LINK_NEED = "which package feeds which (one-line diagram or caller)"
+
+
+def _start(rule: str, source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Start without a verdict until the required inputs have been checked."""
+    return InterfaceResult(rule=rule, from_package=source.package, to_package=load.package,
+                           state="INDETERMINATE", confidence=CONFIDENCE["INDETERMINATE"])
+
+
+def _read(out: InterfaceResult, package: PackageRecord, name: str,
+          optional: bool = False) -> float | None:
+    """Admit only verified, finite canonical values and retain their evidence."""
+    item = package.values.get(name)
+    if item is None or not item.cite.verified:
+        if not optional:
+            out.needs.append(name)
+        return None
+    # Source wiring/Hz can be supplied in values despite omissions in per-type PARAMS.
+    source_units = {"wires": "count", "phases": "count", "hz": "Hz"}
+    unit = PARAMS[package.type].get(name, source_units.get(name))
+    if unit is None or item.unit != unit:
+        out.needs.append(f"unknown unit for {name}: {item.unit} (expected {unit})")
+        return None
+    value = item.value
+    valid = isfinite(value) and (value >= 0 if name in {"series_rated", "voltage_tol_pct"} else value > 0)
+    if name == "series_rated":
+        valid = valid and value in (0, 1)
+    if name in {"phases", "wires"}:
+        valid = valid and value.is_integer()
+    if not valid:
+        out.needs.append(f"invalid input {name}")
+        return None
+    out.inputs.append(InterfaceInput(package=package.package, name=name, value=value,
+                                     unit=item.unit, cite=item.cite))
+    return value
+
+
+def _finish(out: InterfaceResult, passed: bool, result: float | None = None,
+            limit: float | None = None) -> InterfaceResult:
+    """Round display values only after comparison, and use one confidence policy."""
+    if result is not None and limit is not None:
+        if not isfinite(result) or not isfinite(limit) or result <= 0 or limit <= 0:
+            out.needs.append("calculation outside supported numeric range")
+        else:
+            margin = (limit - result) / limit * 100
+            if isfinite(margin):
+                out.result, out.limit = round(result, 1), round(limit, 1)
+                out.margin_pct = round(margin, 1)
+            else:
+                out.needs.append("calculation outside supported numeric range")
+    if not out.needs:
+        out.state = "PASS" if passed else "INVESTIGATE"
+        out.action = "" if passed else "Have an engineer review the interface before release for manufacture."
+    out.confidence = CONFIDENCE[out.state]
+    return out
+
+
+def fault_duty(source: PackageRecord, load: PackageRecord,
+               utility: PackageRecord | None = None, series_forbidden: bool = False,
+               iec: bool = False) -> InterfaceResult:
+    """Screen transformer current against board rating, including stated tolerances."""
+    return _fault_duty([source], load, utility, series_forbidden, iec)
+
+
+def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
+                utility: PackageRecord | None, series_forbidden: bool,
+                iec: bool) -> InterfaceResult:
+    """Sum linked transformer contributions for the conservative tie-closed case."""
+    out = _start("fault_duty", sources[0], load)
+    out.assumptions = ["motor contribution not included",
+                       "three-phase symmetrical only; not valid for arc flash or ground faults",
+                       "PASS line is 90% of rating: our screening margin, not a standard requirement"]
+    if len(sources) > 1:
+        out.assumptions.append("both sources in parallel (tie operation unknown)")
+    mva = _read(out, utility, "fault_mva", optional=True) if utility is not None else None
+    out.assumptions.append("utility treated as unlimited" if mva is None else
+                           "utility MVA included; reactance-only approximation")
+    rating = _read(out, load, "sccr_ka")
+    series = _read(out, load, "series_rated") if series_forbidden else None
+    currents: list[float] = []
+    calculations: list[str] = []
+    for source in sources:
+        kva = _read(out, source, "kva")
+        volts = _read(out, source, "secondary_v")
+        minimum = _read(out, source, "impedance_min_pct", optional=True)
+        nominal = _read(out, source, "impedance_pct", optional=minimum is not None)
+        # IEEE C57.12.00 / C57.12.01: 7.5% above 2.5% Z, otherwise 10%; IEC 60076-1: 10%.
+        tolerance = 0.10 if iec or (nominal is not None and nominal <= 2.5) else 0.075
+        standard = "IEC 60076-1" if iec else "IEEE C57.12.00 / C57.12.01"
+        if minimum is not None:
+            out.assumptions.append(f"{source.package}: guaranteed minimum %Z used; {standard} tolerance not applied")
+        else:
+            out.assumptions.append(f"{source.package}: {standard} two-winding tolerance -{tolerance * 100:g}%")
+        if out.needs:
+            continue
+        try:
+            fla = kva * 1000 / (sqrt(3) * volts)
+            zmin = minimum if minimum is not None else nominal * (1 - tolerance)
+            zu = 100 * kva / (mva * 1000) if mva is not None else 0.0
+            current = fla / ((zmin + zu) / 100) / 1000
+        except ArithmeticError:
+            out.needs.append("calculation outside supported numeric range")
+            continue
+        if not all(isfinite(value) and value > 0 for value in (fla, zmin, current)) or not isfinite(zu):
+            out.needs.append("calculation outside supported numeric range")
+            continue
+        currents.append(current)
+        zcalc = f"{minimum:g}" if minimum is not None else f"{nominal:g} x {1 - tolerance:g}"
+        calculations.append(
+            f"{source.package}: FLA = {kva:g} x 1000 / (sqrt(3) x {volts:g}) = {fla:.1f} A; "
+            f"Zmin = {zcalc} = {zmin:.4f} %; "
+            + (f"Zu = 100 x {kva:g} / ({mva:g} x 1000) = {zu:.4f} %; " if mva is not None else "")
+            + f"Isc = {fla:.4f} / (({zmin:.4f} + {zu:.4f}) / 100) / 1000 = {current:.1f} kA")
+    out.calc = "; ".join(calculations)
+    if out.needs:
+        return out
+    total = sum(currents)
+    out.calc += ("; summed Isc = " + " + ".join(f"{v:.4f}" for v in currents)
+                 + f" = {total:.1f} kA" if len(currents) > 1 else "")
+    out.calc += f"; PASS line = 0.9 x {rating:g} = {PASS_FRACTION * rating:.1f} kA"
+    _finish(out, total <= PASS_FRACTION * rating and not (series_forbidden and series == 1), total, rating)
+    if series_forbidden and series == 1:
+        out.assumptions.append("series rating shown; specification requires a fully rated board")
+    if out.state == "INVESTIGATE":
+        out.action = FAULT_ACTION
+    return out
+
+
+def _voltage_name(source: PackageRecord) -> str:
+    """Transformers expose secondary voltage; other sources expose system voltage."""
+    return "secondary_v" if source.type == "transformer" else "voltage_v"
+
+
+def voltage_match(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Compare voltage, phase count and frequency without inferring absent values."""
+    out = _start("voltage_match", source, load)
+    volts = _read(out, source, _voltage_name(source))
+    rated = _read(out, load, "voltage_v")
+    tolerance = _read(out, load, "voltage_tol_pct", optional=True)
+    phases = _read(out, source, "phases"), _read(out, load, "phases")
+    hz = _read(out, source, "hz"), _read(out, load, "hz")
+    out.assumptions = ["ANSI C84.1 / NEMA MG-1 nominal system/utilization voltage table"]
+    if out.needs:
+        return out
+    if tolerance is not None:
+        low, high = rated * (1 - tolerance / 100), rated * (1 + tolerance / 100)
+        if not isfinite(low) or not isfinite(high) or low <= 0:
+            out.needs.append("invalid input voltage_tol_pct: band outside supported positive voltage range")
+            return out
+        voltage_ok = low <= volts <= high
+        out.calc = f"voltage band = {rated:g} x (1 +/- {tolerance:g} / 100) = {low:.1f} to {high:.1f} V; source = {volts:g} V"
+    else:
+        voltage_ok = volts == rated or UTILIZATION.get(volts) == rated
+        out.calc = f"source = {volts:g} V; load = {rated:g} V; equal or listed utilization pair = {voltage_ok}"
+    out.calc += f"; phases {phases[0]:g} vs {phases[1]:g}; Hz {hz[0]:g} vs {hz[1]:g}"
+    return _finish(out, voltage_ok and phases[0] == phases[1] and hz[0] == hz[1])
+
+
+def secondary_protection(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Compare the main breaker with the next standard size at 125% of FLA."""
+    out = _start("secondary_protection", source, load)
+    kva, volts = _read(out, source, "kva"), _read(out, source, "secondary_v")
+    breaker = _read(out, load, "main_breaker_a")
+    out.assumptions = ["NEC 450.3(B): 125% secondary FLA; NEC 240.6(A): next standard size up",
+                       "adopted code edition and applicability require engineer review"]
+    if out.needs:
+        return out
+    try:
+        fla = kva * 1000 / (sqrt(3) * volts)
+        raw = SECONDARY_FACTOR * fla
+    except ArithmeticError:
+        out.needs.append("calculation outside supported numeric range")
+        return out
+    limit = next((size for size in STANDARD_AMPS if size >= raw), None)
+    out.calc = f"FLA = {kva:g} x 1000 / (sqrt(3) x {volts:g}) = {fla:.1f} A; 1.25 x {fla:.4f} = {raw:.1f} A"
+    if limit is None or not isfinite(raw) or raw <= 0:
+        out.needs.append("secondary protection limit above 6000 A or outside supported numeric range")
+        return out
+    out.calc += f"; next NEC 240.6(A) standard size = {limit:g} A; main breaker = {breaker:g} A"
+    return _finish(out, breaker <= limit, breaker, limit)
+
+
+def ups_bypass(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Check both printed bypass ranges and the stated phase and wire counts."""
+    out = _start("ups_bypass", source, load)
+    volts, hz = _read(out, source, _voltage_name(source)), _read(out, source, "hz")
+    low_v, high_v = _read(out, load, "bypass_v_min"), _read(out, load, "bypass_v_max")
+    low_hz, high_hz = _read(out, load, "bypass_hz_min"), _read(out, load, "bypass_hz_max")
+    phases = _read(out, source, "phases"), _read(out, load, "phases")
+    wires = _read(out, source, "wires"), _read(out, load, "wires")
+    if out.needs:
+        return out
+    if low_v > high_v or low_hz > high_hz:
+        out.needs.append("invalid input bypass range: minimum exceeds maximum")
+        return out
+    out.calc = (f"{low_v:g} <= {volts:g} <= {high_v:g} V; {low_hz:g} <= {hz:g} <= {high_hz:g} Hz; "
+                f"phases {phases[0]:g} vs {phases[1]:g}; wires {wires[0]:g} vs {wires[1]:g}")
+    return _finish(out, low_v <= volts <= high_v and low_hz <= hz <= high_hz
+                   and phases[0] == phases[1] and wires[0] == wires[1])
+
+
+def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
+    """Keep both feeder comparisons visible, including when only one is complete."""
+    out = _start("chiller_feeder", source, load)
+    ampacity, mca = _read(out, source, "ampacity_a"), _read(out, load, "mca_a")
+    breaker, mocp = _read(out, source, "ocpd_a"), _read(out, load, "mocp_a")
+    out.assumptions = ["scheduled ampacity taken as printed; heat and grouping corrections are the engineer's"]
+    checks: list[bool] = []
+    calculations: list[str] = []
+    if ampacity is not None and mca is not None:
+        checks.append(ampacity >= mca)
+        calculations.append(f"ampacity {ampacity:g} A >= MCA {mca:g} A: {checks[-1]}")
+    if breaker is not None and mocp is not None:
+        checks.append(breaker <= mocp)
+        calculations.append(f"breaker {breaker:g} A <= MOCP {mocp:g} A: {checks[-1]}")
+    out.calc = "; ".join(calculations)
+    return _finish(out, all(checks))
+
+
+def check_interfaces(packages: list[PackageRecord], links: list[Link],
+                     utility: PackageRecord | None = None, series_forbidden: bool = False,
+                     iec: bool = False) -> list[InterfaceResult]:
+    """Run only supported directed interfaces, using verified or caller-supplied links."""
+    connected = {(link.from_package, link.to_package) for link in links
+                 if link.source == "caller" or (link.cite is not None and link.cite.verified)}
+    names = [package.package for package in packages]
+    duplicate_names = len(names) != len(set(names))
+    outputs: list[InterfaceResult] = []
+    checks = {"voltage_match": voltage_match, "secondary_protection": secondary_protection,
+              "ups_bypass": ups_bypass, "chiller_feeder": chiller_feeder}
+    for source in packages:
+        for load in packages:
+            if source is load:
+                continue
+            rules = RULES_FOR.get((source.type, load.type), [])
+            if not rules:
+                continue
+            if duplicate_names or (source.package, load.package) not in connected:
+                out = _start(rules[0], source, load)
+                out.needs = ["ambiguous duplicate package names" if duplicate_names else LINK_NEED]
+                outputs.append(out)
+                continue
+            for rule in rules:
+                if rule == "fault_duty":
+                    sources = [p for p in packages if p.type == "transformer"
+                               and (p.package, load.package) in connected]
+                    if source is not sources[0]:
+                        continue
+                    outputs.append(_fault_duty(sources, load, utility, series_forbidden, iec))
+                else:
+                    outputs.append(checks[rule](source, load))
+    return outputs
