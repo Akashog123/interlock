@@ -36,6 +36,7 @@ _UNITS = {
     # and lead-time comparisons, and "5 years" vs "60 months" compare equal.
     "day": (1, "day", "time"), "week": (7, "day", "time"),
     "month": (365.2425 / 12, "day", "time"), "year": (365.2425, "day", "time"),
+    "hour": (1 / 24, "day", "time"), "minute": (1 / 1440, "day", "time"), "second": (1 / 86400, "day", "time"),
     "db": (1, "dB", "sound"),
     # 1 in = 25.4 mm exactly (international yard and pound agreement, 1959).
     "inch": (1, "in", "length"), "mm": (1 / 25.4, "in", "length"), "ft": (12, "in", "length"),
@@ -52,7 +53,11 @@ _ALIASES = {
     "inches": "inch", "feet": "ft", "foot": "ft",
     "days": "day", "weeks": "week", "wk": "week", "wks": "week",
     "months": "month", "years": "year", "yr": "year", "yrs": "year",
+    "hours": "hour", "hr": "hour", "hrs": "hour", "minutes": "minute", "seconds": "second", "sec": "second",
 }
+# Canonical names resolve to themselves ("in" is how inches are stored), but are not added to the
+# text pattern: a bare "in" in prose is the preposition ("3 in series").
+_CANONICAL = {norm(c): (1.0, c, d) for _, c, d in _UNITS.values()}
 _NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
 _UNIT = "(?:" + "|".join(
     re.escape(u).replace(r"\ ", r"\s+")
@@ -68,7 +73,7 @@ _TOKEN = re.compile(
 
 def _unit(unit: str) -> tuple[float, str, str] | None:
     key = norm(unit)
-    return _UNITS.get(_ALIASES.get(key, key))
+    return _UNITS.get(_ALIASES.get(key, key)) or _CANONICAL.get(key)
 
 
 def canonical_unit(unit: str) -> str | None:
@@ -174,6 +179,11 @@ def parse(text: str) -> list[Quantity]:
     source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
                     lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
                     norm(text))
+    # Shop fractions before a unit ("1/2-inch", "3/8-in"); binary denominators only, so "277/480 V"
+    # keeps its wye meaning. A hyphen-attached "in" is inches ("1-in high"); a bare "in" is not.
+    source = re.sub(r"(?<![\d/.])(\d+)/(2|4|8|16|32|64)\b(?=\s*-?\s*[a-z\"])",
+                    lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], source)
+    source = re.sub(r"(\d)-in\b", r"\1 inch", source)
     # "65,000 rms symmetrical amperes": the qualifier sits between number and unit. Symmetrical rms
     # is how short-circuit ratings are stated, so it is dropped. "Asymmetrical" is a different
     # quantity and is left in place, so it does not parse and goes to a person.

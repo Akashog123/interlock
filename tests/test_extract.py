@@ -556,3 +556,29 @@ def test_withstand_ratings_are_minimums(quote, value, unit, expected) -> None:
     """Planner review (EBMUD p98): a 100 kA board meets a 65 kA requirement; '=' would flag it."""
     result = run(proposed(quote, value=value, unit=unit))
     assert [(r.kind, r.operator) for r in result.requirements] == [("numeric", expected)]
+
+
+def test_leading_list_numbers_left_from_a_stripped_heading_are_dropped_from_the_quote(monkeypatch) -> None:
+    # EBMUD p.93: the repeated heading "FIELD QUALITY CONTROL" is stripped as running text, so the
+    # unit reads "3.1 A. Manufacturer ..." although the page never prints those words together.
+    page = ("3.1\nFIELD QUALITY CONTROL\nA.\nManufacturer shall visit the site before start-up to certify "
+            "the installation.")
+    monkeypatch.setattr(extract.docs, "strip_running", lambda pages, keys: [p.replace("FIELD QUALITY CONTROL\n", "") for p in pages])
+    quote = "3.1 A. Manufacturer shall visit the site before start-up to certify the installation."
+    result = run(proposed(quote, kind="words", operator="text", value=None, unit=None,
+                          parameter="site_certification"), text=page)
+    assert result.coverage.rejected_quotes == 0, result.needs_human
+    assert [r.quote for r in result.requirements] == [quote[7:]]
+
+
+def test_list_numbers_are_not_dropped_when_the_full_quote_is_on_the_page() -> None:
+    quote = "A. Manufacturer shall visit the site before start-up to certify the installation."
+    result = run(proposed(quote, kind="words", operator="text", value=None, unit=None, parameter="site_certification"))
+    assert [r.quote for r in result.requirements] == [quote]
+
+
+def test_model_unit_in_means_inches() -> None:
+    # EBMUD p.102: the model writes the unit field as "in"; in a unit field it can only be inches.
+    quote = "Letters shall be not less than 1-in high, 1/4-in stroke."
+    result = run(proposed(quote, parameter="sign_letter_stroke", operator=">=", value="1/4", unit="in"))
+    assert [(r.kind, r.operator, r.unit) for r in result.requirements] == [("numeric", ">=", "in")], result.needs_human

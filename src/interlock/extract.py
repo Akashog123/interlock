@@ -121,7 +121,8 @@ def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
         text += f" to {proposal.value_max}"
     parsed = units.parse(text)
     if proposal.unit and all(q.dim is None for q in parsed):
-        text = f"{text} {proposal.unit}"
+        # In prose a bare "in" is the preposition, so the parser ignores it; in a unit field it is inches.
+        text = f"{text} {'inch' if units.canonical_unit(proposal.unit) == 'in' else proposal.unit}"
         parsed = units.parse(text)
     elif not proposal.unit and len(parsed) == 1 and parsed[0].dim is None and "number" in parsed[0].extra:
         # No unit from the model: use the quote's own printing of that exact number, if unique.
@@ -242,6 +243,8 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
     return rows
 
 
+_LEADING_MARKERS = re.compile(rf"^(?:(?:{docs._MARKER.pattern})\s+)+")
+
 def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str],
                   result: ExtractResult, heading: str, expand: bool) -> list[Requirement]:
     """Reject unsupported proposals and retain only page-verified values."""
@@ -252,6 +255,14 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
 
     if not docs.on_page(proposal.quote, item.text):
         return reject("quote is not in its assigned text unit")
+    # A heading stripped as running text ("FIELD QUALITY CONTROL" repeats in every section) leaves
+    # the list numbers on both sides of it together in the unit ("3.1 A. Manufacturer ..."), which
+    # the page never prints. List numbers carry no requirement, so the quote is kept without them
+    # when that, and only that, makes it verbatim on its page.
+    page_text = pages[item.page - 1] if 0 < item.page <= len(pages) else ""
+    bare = _LEADING_MARKERS.sub("", proposal.quote)
+    if bare != proposal.quote and not docs.on_page(proposal.quote, page_text) and docs.on_page(bare, page_text):
+        proposal = proposal.model_copy(update={"quote": bare})
     if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", proposal.parameter):
         return reject("parameter needs a specific snake_case name")
     if len(proposal.quote) > 300:

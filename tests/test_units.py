@@ -1,6 +1,7 @@
 """Every units row in BUILD_PLAN section 4, plus conservative boundary cases."""
 import pytest
 
+from interlock import units
 from interlock.units import canonical_unit, convert, parse, parse_value, to_canonical
 
 
@@ -127,3 +128,31 @@ def test_short_circuit_qualifier_between_number_and_unit(text):
 
 def test_asymmetrical_is_not_treated_as_symmetrical():
     assert parse_value("65,000 asymmetrical amperes", "current") is None
+
+
+def test_canonical_inch_is_itself_a_unit():
+    # EBMUD p.91: "Width: 70 inches" parsed to "in", and "in" could not be looked up again.
+    assert units.canonical_unit("in") == "in" and units.convert(1, "in", "inches") == 1
+
+
+@pytest.mark.parametrize("text, value", [("1/2-inch minimum", 0.5), ("3/8-in high", 0.375),
+                                         ("1-in high, 1/4-in stroke", 1.0), ("8-inch diameter", 8.0)])
+def test_fractions_and_hyphenated_inches(text, value):
+    q = units.parse(text)[0]
+    assert (q.value, q.unit, q.dim) == (value, "in", "length")
+
+
+def test_inch_abbreviation_needs_the_hyphen():
+    # "3 in series" is not three inches.
+    assert units.parse("3 in series")[0].dim is None
+
+
+def test_voltage_and_alternatives_keep_their_slash_meaning():
+    assert units.parse("277/480 V")[0].extra["wye"] is True
+    assert units.parse("55/65 degrees Celsius")[0].value is None
+
+
+@pytest.mark.parametrize("text, days", [("8 hours", 8 / 24), ("3 seconds", 3 / 86400), ("30 minutes", 30 / 1440)])
+def test_hours_minutes_seconds(text, days):
+    q = units.parse(text)[0]
+    assert q.dim == "time" and abs(q.value - days) < 1e-12
