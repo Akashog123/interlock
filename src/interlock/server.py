@@ -155,6 +155,11 @@ def cli(argv: list[str] | None = None) -> int:
     reverify = commands.add_parser("reverify", help="Recheck saved page evidence")
     reverify.add_argument("directory", type=Path)
     commands.add_parser("models", help="Show provider/model and whether a key is configured")
+    ui = commands.add_parser("ui", help="Serve the review UI and its API on this machine")
+    ui.add_argument("--port", type=int, default=8770)
+    ui.add_argument("--host", default="127.0.0.1")
+    ui.add_argument("--allow", action="append", default=[], type=Path,
+                    help="Another folder whose documents the UI may show (repeatable). examples/ is always allowed.")
     args = parser.parse_args(argv)
     # Keep the CLI output to results; request lines from the HTTP client are noise here.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -164,6 +169,19 @@ def cli(argv: list[str] | None = None) -> int:
                 mcp.run(transport="streamable-http", host=args.host, port=args.port)
             else:
                 mcp.run(transport="stdio")
+            return 0
+        if args.command == "ui":
+            import os
+
+            import uvicorn
+
+            from interlock import api
+
+            allowed = [str(api.ROOT / "examples"), *map(str, args.allow)]
+            existing = os.environ.get("INTERLOCK_ALLOWED_DIRS", "")
+            os.environ["INTERLOCK_ALLOWED_DIRS"] = os.pathsep.join([*filter(None, existing.split(os.pathsep)), *allowed])
+            print(f"Interlock UI on http://{args.host}:{args.port}")
+            uvicorn.run(api.app, host=args.host, port=args.port, log_level="warning")
             return 0
         if args.command == "models":
             model = service.LLM()
