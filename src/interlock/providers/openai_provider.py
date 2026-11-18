@@ -21,7 +21,7 @@ def _strict_schema(value: Any) -> Any:
         return [_strict_schema(item) for item in value]
     if not isinstance(value, dict):
         return value
-    result = {}
+    result: dict[str, Any] = {}
     for key, item in value.items():
         if key == "default":
             continue

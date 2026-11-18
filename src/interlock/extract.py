@@ -75,10 +75,10 @@ def _without_notes(pages: list[str]) -> tuple[list[str], bool]:
 
 def _text_units(pages: list[str], first: int, last: int) -> list[TextUnit]:
     """Keep page ownership and recover newlines flattened by docs.sentences."""
-    result = []
+    result: list[TextUnit] = []
     for page in range(first, last + 1):
         source = docs.dehyphen(pages[page - 1])
-        sentences = []
+        sentences: list[str] = []
         for _, sentence in docs.sentences([source], min_len=1):
             # docs splits at colons; keep a table label with its following value.
             if sentences and sentences[-1].endswith(":"):
@@ -146,14 +146,7 @@ def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
     return parsed
 
 
-def _values(quantity: units.Quantity) -> list[float]:
-    """Return explicit scalars or both printed range endpoints for checking."""
-    return [n for n in (quantity.value, quantity.low, quantity.high,
-                        quantity.extra.get("line_neutral_v"),
-                        *quantity.extra.get("hz_set", [])) if n is not None]
-
-
-def _number(value: float) -> str:
+def _format_number(value: float) -> str:
     """Keep full parsed precision without exponent notation in evidence values."""
     text = format(Decimal(str(value)), "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
@@ -182,7 +175,7 @@ def _checked_value(cite: Cite, pages: list[str], value: float, unit: str, shown:
         converted = units.convert(value, unit, shown)
         if converted is not None:
             value, unit = round(converted, 9), shown
-    if evidence.check_cite(cite, pages, value=_number(value), unit=unit).ok:
+    if evidence.check_cite(cite, pages, value=_format_number(value), unit=unit).ok:
         return True
     match = re.search(r"\bbetween\s+([+-]?[\d.,]+)\s+and\s+[+-]?[\d.,]+", cite.quote, re.IGNORECASE)
     if match and any(q.unit == unit and q.low == value for q in _quote_quantities(cite.quote)):
@@ -217,7 +210,7 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
     for i, q in enumerate(parsed):
         for source in printed:
             if source.unit == q.unit and source.low is not None and any(
-                n in _values(source) for n in _values(q)
+                n in evidence._numbers(source) for n in evidence._numbers(q)
             ):
                 parsed[i] = source
                 break
@@ -296,17 +289,18 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     if known:
         if proposal.unit and not _leading_unit(proposal.unit):
             known = False
-        elif proposal.unit and any(units.convert(1, q.unit, _leading_unit(proposal.unit)) is None for q in parsed):
+        elif proposal.unit and any(units.convert(1, q.unit or "", _leading_unit(proposal.unit) or "") is None for q in parsed):
             return reject("proposed units have different dimensions")
     if known:
         for q in parsed:
-            for value in _values(q):
+            assert q.unit is not None  # _comparable established canonical units.
+            for value in evidence._numbers(q):
                 if not _checked_value(cite, pages, value, q.unit, _leading_unit(proposal.unit)):
                     return reject("quote does not contain the value")
     else:
-        for value in (proposal.value, proposal.value_max):
-            if value is not None and (not docs.on_page(value, proposal.quote) or not re.search(
-                r"(?<![\w.,])" + re.escape(docs.norm(value)) + r"(?!\w|[.,]\d)", docs.norm(proposal.quote)
+        for proposed_value in (proposal.value, proposal.value_max):
+            if proposed_value is not None and (not docs.on_page(proposed_value, proposal.quote) or not re.search(
+                r"(?<![\w.,])" + re.escape(docs.norm(proposed_value)) + r"(?!\w|[.,]\d)", docs.norm(proposal.quote)
             )):
                 return reject("quote does not contain the proposed value")
 
@@ -335,6 +329,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
 
     output = []
     for parameter, q in _numeric_rows(proposal, parsed, expand):
+        assert q.unit is not None  # Only comparable quantities reach numeric rows.
         operator = _operator(proposal.quote, q)
         if operator is None:
             result.needs_human.append(f"{item.id}: comparison cues are ambiguous; check the comparison")
@@ -350,8 +345,14 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         if not shown or units.convert(1, q.unit, shown) is None:
             shown = units.canonical_unit(q.unit)
 
-        def as_shown(v: float | None, q: units.Quantity = q, shown: str = shown) -> str | None:
-            return None if v is None else _number(round(units.convert(v, q.unit, shown), 9))
+        assert shown is not None
+
+        def as_shown(v: float | None, unit: str = q.unit, shown: str = shown) -> str | None:
+            if v is None:
+                return None
+            converted = units.convert(v, unit, shown)
+            assert converted is not None  # Compatible units checked immediately above.
+            return _format_number(round(converted, 9))
 
         output.append(Requirement(**{**base, "parameter": parameter, "kind": "numeric",
                                     "confidence": CONFIDENCE["requirement_numeric"],
@@ -376,7 +377,7 @@ def _attach_qualifying_standards(items: list[Requirement]) -> list[Requirement]:
     tolerance per IEEE C57.12.00") says how that value is measured; it is not a separate
     demand that the supplier cite the standard. Attach it to the numeric requirement.
     A standard standing alone ("designed in accordance with IEEE C57.12.00") stays its own."""
-    numeric = {}
+    numeric: dict[str, list[Requirement]] = {}
     for r in items:
         if r.kind == "numeric":
             numeric.setdefault(docs.norm(r.quote), []).append(r)
@@ -466,15 +467,15 @@ def extract_requirements(doc: str, first_page: int | None = None,
         result.coverage.accounted = len(classified)
         missed_obligations = 0
         for item in items:
-            entry = classified.get(item.id)
-            if entry is None:
+            final_entry = classified.get(item.id)
+            if final_entry is None:
                 result.coverage.unaccounted.append(item.text[:80])
                 result.needs_human.append(f"{item.id} on page {item.page} remains unaccounted: {item.text[:80]}")
                 continue
-            if entry.category:
-                result.not_requirements.append(NotRequirement(page=item.page, text=item.text[:120], category=entry.category))
+            if final_entry.category:
+                result.not_requirements.append(NotRequirement(page=item.page, text=item.text[:120], category=final_entry.category))
                 text = docs.norm(item.text)
-                if (not (entry.category == "heading" and len(text.split()) < 4) and
+                if (not (final_entry.category == "heading" and len(text.split()) < 4) and
                         re.search(r"\b(shall|must|is required|are required|required to|provide|furnish)\b", text)):
                     missed_obligations += 1
                     if missed_obligations <= 25:
@@ -486,7 +487,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
             heading = titles[0] if len(titles) == 1 else ""
             if len(titles) > 1:
                 result.needs_human.append(f"{item.id}: multiple sections share this page: {', '.join(titles)}")
-            proposals = sorted(entry.requirements, key=lambda p: (docs.norm(item.text).find(docs.norm(p.quote)), p.parameter, p.value or ""))
+            proposals = sorted(final_entry.requirements, key=lambda p: (docs.norm(item.text).find(docs.norm(p.quote)), p.parameter, p.value or ""))
             seen = set()
             built = []
             first_requirement = len(result.requirements)

@@ -123,7 +123,7 @@ def test_bad_documents_are_structured(tmp_path, bad, tool):
     calls = {
         "extract": lambda: service.extract(bad),
         "check_submittal": lambda: service.check_submittal([], bad, "source", "transformer"),
-        "build_package": lambda: service.build_package(bad, "source", "transformer"),
+        "build_package": lambda: service.build_package_result(bad, "source", "transformer"),
         "check_changes": lambda: service.check_changes(bad, bad),
         "check_interfaces": lambda: service.check_interfaces([source], []),
         "level_bids": lambda: service.level_bids([], [Bid(bidder="ours", doc=bad)], {}),
@@ -131,10 +131,9 @@ def test_bad_documents_are_structured(tmp_path, bad, tool):
             lead_time_weeks_min=1, lead_time_weeks_max=2, cite=cite)]),
     }
     result = calls[tool]()
-    error = result[1][0] if tool == "build_package" else result.error
+    error = result.error
     assert error == ("document not found" if bad == "missing" else "document outside allowed folders")
-    if tool != "build_package":
-        assert result.run.log_id and result.run.seconds >= 0
+    assert result.run.log_id and result.run.seconds >= 0
     assert len(Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()) == 1
 
 
@@ -323,7 +322,9 @@ def test_forged_package_flag_and_price_are_rejected(tmp_path):
 def test_build_spec_side_and_fully_rated_board(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "LLM", FakeLLM)
     doc = page_file(tmp_path, "spec", "Capacity Rating: 500 kVA")
-    record, _notes = service.build_package(doc, "source", "transformer", supplier_doc=False)
+    result = service.build_package_result(doc, "source", "transformer", supplier_doc=False)
+    assert result.error is None
+    record = result.package
     assert not record.supplier_doc and record.values["kva"].value == 500
     assert record.values["kva"].cite.verified
     board_doc = page_file(tmp_path, "fully", "The switchboard shall be fully-rated.")
@@ -926,3 +927,11 @@ def test_project_reads_spec_ratings_in_range_and_only_when_used(tmp_path, monkey
     assert all(page == 1 for request in pages_seen for page in request), pages_seen
     # A package with a submittal takes its ratings from it; only "board" needs the spec's values.
     assert "package_board.json" in names and "package_source.json" not in names
+
+
+def test_malformed_finding_stays_inside_service_error_boundary(tmp_path):
+    """A malformed direct caller payload must still return a tool error envelope."""
+    doc = page_file(tmp_path, "bad_finding", "The transformer shall be rated 500 kVA.")
+    result = service.check_changes(doc, doc, [{"requirement_id": "R001"}])
+    assert result.error == "tool error (ValidationError)"
+    assert result.run.log_id

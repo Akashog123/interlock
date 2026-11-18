@@ -29,6 +29,80 @@ def test_all_saved_quotes_valid(saved):
                                       "summary": "1 of 1 quotes re-found"}
 
 
+@pytest.mark.parametrize(("quote", "value", "unit", "reason"), [
+    ("Capacity Rating: 500 kVA", "500", "kVA", None),
+    ("Capacity Rating: 0.5 MVA", "500", "kVA", None),  # saved values are canonical: an SI prefix step
+    ("Primary Voltage: 13.8 kV", "13800", "V", None),
+    ("Pipe cap, 1/2-inch minimum", "0.5", "inch", None),
+    ("Washer, 1-1/2 inch", "1.5", "inch", None),
+    ("Capacity Rating: 0.5 MVA", "50", "kVA", "quote does not contain the value"),
+    ("Capacity Rating: 0.5 MVA; printed equivalent 500 kVA", "500", "kVA", None),
+    ("Current: 65,000 A", "65000", "A", None),
+    ("Current: 65000 A", "65,000", "A", None),
+    ("Impedance: 15.75 %", "5.75", "%", "quote does not contain the value"),
+    ("Current: 650 A", "65", "A", "quote does not contain the value"),
+    ("Impedance: 5.750 %", "5.75", "%", None),
+    ("Temperature: -5 C", "5", "C", "quote does not contain the value"),
+    ("Current: .5 A", "0.5", "A", None),
+    ("Price: 1,000 USD", 1000, "USD", None),
+    ("Price: 1,000 USD", 2000, "USD", "quote does not contain the value"),
+    ("Protection fitted", 1, "bool", None),
+])
+def test_printed_numeric_tokens(saved, quote, value, unit, reason):
+    _, doc = saved
+    doc.write_text(json.dumps(["OURS synthetic page for independent verification. " + quote]), encoding="utf-8")
+    cite = {"doc": str(doc), "page": 1, "quote": quote}
+    assert reverify.verify_citation(cite, {"value": value, "unit": unit}) == reason
+    assert reverify.verify_citation(dict(cite, value=value, unit=unit), {}) == reason
+
+
+def test_unit_conversion_is_independent_of_evidence(saved):
+    from interlock import evidence
+    from interlock.schema import Cite
+
+    _, doc = saved
+    quote = "Length: 1 ft"  # the production parser converts feet to inches; an SI prefix step cannot
+    pages = ["OURS synthetic page for independent verification. " + quote]
+    doc.write_text(json.dumps(pages), encoding="utf-8")
+    cite = Cite(doc=str(doc), page=1, quote=quote)
+    assert evidence.check_cite(cite, pages, "12", "in").ok
+    assert reverify.verify_citation(cite.model_dump(), {"value": "12", "unit": "in"}) == \
+        "quote does not contain the value"
+
+
+def test_recheck_does_not_trust_production_matcher(saved, monkeypatch):
+    from interlock import evidence
+
+    _, doc = saved
+    def accept_everything(*args, **kwargs):
+        return evidence.CiteCheck(True, 1, "quote verified")
+    monkeypatch.setattr(evidence, "check_cite", accept_everything)
+    raw = {"doc": str(doc), "page": 1, "quote": "An invented quote absent from this page."}
+    assert reverify.verify_citation(raw, {}) == "quote not found on page 1"
+
+
+@pytest.mark.parametrize(("pages", "page", "quote", "reason"), [
+    (["OURS synthetic page. " + "x" * 60], 1, "", "quote is empty"),
+    (["OURS synthetic page. " + "x" * 60], 1, "...", "quote contains an ellipsis"),
+    (["OURS synthetic page. " + "x" * 60], 2, "quote", "page is out of range"),
+    ([""], 1, "quote", "page has no text layer"),
+    (["x" * 60, "quote " + "x" * 60], 1, "quote", "quote is on page 2, not saved page 1"),
+    (["x" * 60, "quote " + "x" * 60, "quote " + "x" * 60], 1, "quote", "quote is ambiguous across pages"),
+    (["OURS synthetic typography: \u201cRated\u201d\u00a0500\n kVA. " + "x" * 60], 1, '"rated" 500 kVA', None),
+])
+def test_independent_page_matching(saved, pages, page, quote, reason):
+    _, doc = saved
+    doc.write_text(json.dumps(pages), encoding="utf-8")
+    assert reverify.verify_citation({"doc": str(doc), "page": page, "quote": quote}, {}) == reason
+
+
+def test_range_checks_both_printed_endpoints(saved):
+    _, doc = saved
+    raw = {"doc": str(doc), "page": 1, "quote": "Capacity Rating: 500 kVA"}
+    assert reverify.verify_citation(raw, {"value": "500", "value_max": "750", "unit": "kVA"}) == \
+        "quote does not contain the value"
+
+
 def test_edited_quote_has_filename_page_reason_and_no_absolute_path(saved):
     pred, doc = saved
     path = pred / "extract.json"

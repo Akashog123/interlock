@@ -16,6 +16,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv run ruff check src tests eval examples mock_amber.py
+      - run: uv run mypy
       - run: uv run pytest -q
       # Replays the recorded model answers (examples/demo/recorded_cache): no key, no network.
       - run: uv run python scripts/replay_demo.py

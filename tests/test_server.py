@@ -282,3 +282,28 @@ def test_mock_amber_offline_warm_cache(tmp_path, monkeypatch, capsys):
         assert f"{name}:" in text
     # Offline replay: every step narrated from recorded answers, none missing.
     assert "complies=1" in text and "level_bids: award" in text and "no model configured" not in text
+
+
+@pytest.mark.parametrize("transport", ["memory", "stdio", "http"])
+@pytest.mark.parametrize("compact", [False, True])
+def test_change_finding_dict_is_parsed_by_mcp(tmp_path, transport, compact):
+    """Both typed Finding JSON and the original quote-reference JSON keep their ids."""
+    quote = "The transformer shall have Capacity Rating: 500 kVA."
+    old = page_file(tmp_path, "revision_old", quote)
+    new = page_file(tmp_path, "revision_new", quote.replace("500", "750"))
+    finding = ({"id": "R001", "page": 1, "quote": quote} if compact else {
+        "requirement_id": "R001", "doc": old, "verdict": "complies", "confidence": 0.95,
+        "reason": "quoted rating", "decided_by": "code",
+        "evidence": {"doc": old, "page": 1, "quote": quote, "value": "500", "unit": "kVA"},
+    })
+
+    async def check():
+        async with session_for(transport, tmp_path) as session:
+            reply = await session.call_tool("check_changes", {
+                "old_doc": old, "new_doc": new, "findings": [finding]})
+            assert not reply.is_error
+            result = ChangeResult.model_validate(reply.structured_content)
+            assert result.error is None
+            assert [(r.id, r.status) for r in result.repointed] == [("R001", "stale")]
+            assert result.changes[0].affected_findings == ["R001"]
+    run_async(check())

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from interlock import docs
-from interlock.evidence import check_cite, find_section, section_ranges, verify
+from interlock.evidence import check_cite, section_ranges
 from interlock.schema import Cite, Evidence
 
 
@@ -17,11 +17,11 @@ def cite(quote, number=1):
     return Cite.model_construct(doc="ours", page=number, quote=quote, verified=False)
 
 
-def test_exact_and_copy():
+def test_exact_does_not_mutate_evidence():
     original = Evidence(doc="ours", page=1, quote="Rated 500 kVA.", value="500", unit="kVA")
-    checked = verify(original, [page(original.quote)], value="500", unit="kVA")
-    assert checked.verified and isinstance(checked, Evidence)
-    assert not original.verified and checked.value == "500"
+    checked = check_cite(original, [page(original.quote)], value="500", unit="kVA")
+    assert checked.ok
+    assert not original.verified and original.value == "500"
 
 
 def test_document_normalisation():
@@ -41,7 +41,7 @@ def test_corrected():
     result = check_cite(original, pages)
     assert result.ok and result.page == 2 and result.page_corrected
     assert "page_corrected" in result.reason
-    assert verify(original, pages).page == 2 and original.page == 1
+    assert original.page == 1
 
 
 def test_ambiguous():
@@ -108,7 +108,7 @@ def test_empty_page(text):
 def test_section_bounds_after_correction():
     pages = [page("SECTION 26 12 19 - TRANSFORMERS\nEND OF SECTION"),
              page("SECTION 26 24 13 - SWITCHBOARDS\nRated 500 kVA.\nEND OF SECTION")]
-    section = find_section(pages, ["transformers"])
+    section = section_ranges(pages)[0][2:]
     result = check_cite(cite("Rated 500 kVA."), pages, section=section)
     assert not result.ok and result.page == 2
     assert result.reason == "outside the section for this package"
@@ -116,6 +116,7 @@ def test_section_bounds_after_correction():
 
 
 def test_sections():
+    assert section_ranges([]) == []
     pages = ["SECTION 26 12 19\n\nPAD-MOUNTED TRANSFORMERS\nSome equipment.",
              "SECTION 26 12 19\nRepeated heading.\nEND OF SECTION",
              "Section 262413 - SWITCHBOARDS\nEND OF SECTION",
@@ -123,11 +124,6 @@ def test_sections():
     assert section_ranges(pages) == [
         ("26 12 19", "PAD-MOUNTED TRANSFORMERS", 1, 2),
         ("26 24 13", "SWITCHBOARDS", 3, 3), ("26 24 16", "PANELBOARDS", 4, 4)]
-    assert find_section(pages, ["TRANSFORMERS", "transformers"]) == (1, 2)
-    assert find_section(pages, ["boards"]) is None
-    assert find_section(pages, ["missing"]) is None
-    assert find_section(pages, [""]) is None
-    assert find_section([], ["transformer"]) is None
 
 
 def test_new_section_closes_unterminated_previous():
@@ -150,12 +146,11 @@ def test_related_sections_do_not_split_package():
              "END OF SECTION", "Section 26 24 13 - SWITCHBOARDS\nEND OF SECTION"]
     assert section_ranges(pages) == [
         ("26 12 19", "TRANSFORMERS", 1, 2), ("26 24 13", "SWITCHBOARDS", 3, 3)]
-    assert find_section(pages, ["transformers"]) == (1, 2)
 
 
-def test_rejected_verification_clears_flag():
+def test_supplied_flag_does_not_bypass_verification():
     original = Cite(doc="ours", page=1, quote="Not in the document", verified=True)
-    assert not verify(original, [page("Other text")]).verified
+    assert not check_cite(original, [page("Other text")]).ok
 
 
 def test_corrected_page_must_have_text_layer():

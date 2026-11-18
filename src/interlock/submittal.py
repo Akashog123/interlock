@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -153,7 +154,10 @@ class Ratings(BaseModel):
 
 
 def _plain(text: str) -> str:
-    """Keep model explanations within the screening vocabulary."""
+    """Remove credentials and keep explanations within the screening vocabulary."""
+    for name, value in os.environ.items():
+        if value and name.endswith(("KEY", "TOKEN", "SECRET")):
+            text = text.replace(value, "[redacted]")
     return re.sub(r"\b(?:unsafe|fails|violation|non-compliant)\b", "requires review", text,
                   flags=re.IGNORECASE)
 
@@ -167,9 +171,8 @@ def _ask(model: LLM, prompt: str, payload: dict, shape: type[BaseModel]) -> tupl
         )
         if error or proposal is None:
             return None, _plain(error or "model returned no outcome")
-        if isinstance(proposal, BaseModel):
-            proposal = proposal.model_dump()
-        return shape.model_validate(proposal), None
+        payload = proposal.model_dump() if isinstance(proposal, BaseModel) else proposal
+        return shape.model_validate(payload), None
     except Exception as exc:  # noqa: BLE001 - a broken batch must not stop the run
         return None, f"model response error ({type(exc).__name__})"
 
@@ -209,15 +212,16 @@ def _scalar(value: str | None, unit: str | None, target: str) -> float:
     quantity = quantities[0]
     if quantity.reason is None and quantity.value is not None:
         number, source = quantity.value, quantity.unit
+        assert source is not None
         if units.convert(1, source, unit) is None:
             raise ValueError("units not comparable")
     else:
         reason = quantity.reason if quantity.dim or "number" in quantity.extra else None
         raise ValueError(reason or "value is not a single finite quantity")
-    number = units.convert(number, source, target)
-    if number is None or not math.isfinite(number):
+    converted = units.convert(number, source, target)
+    if converted is None or not math.isfinite(converted):
         raise ValueError("units not comparable")
-    return number
+    return converted
 
 
 def _human(req: Requirement, doc: str, reason: str, decided_by: str = "code") -> Finding:
@@ -338,6 +342,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         reason = f"document states {actual:g} {req.unit}; required {comparison} {required:g} {req.unit}"
         if different:
             reason += f"; candidates: {alternatives}; lower impedance used because it gives the higher fault current"
+        assert cite.unit is not None and req.unit is not None
         converted = docs.norm(cite.unit) != docs.norm(req.unit)
         conflict = _unreported_conflict(req, doc, pages, checked, actual)
         if conflict:
@@ -400,8 +405,8 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
             for group_index, group in enumerate(groups)
         }
         for batch_index, batch in enumerate(batches):
-            collected = {req.id: [] for req in batch}
-            errors = {req.id: [] for req in batch}
+            collected: dict[str, list[Located | Judgment]] = {req.id: [] for req in batch}
+            errors: dict[str, list[str]] = {req.id: [] for req in batch}
             for group_index in range(len(groups)):
                 response, error = pending[batch_index, group_index].result()
                 for req in batch:
@@ -415,7 +420,9 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
                     findings.append(_human(req, doc, "not checked: " + "; ".join(dict.fromkeys(errors[req.id])),
                                            "model" if words else "none"))
                 else:
-                    finding = (_words if words else _numeric)(req, doc, pages, collected[req.id])
+                    # _ask validates Judgments or Locations according to the words flag.
+                    finding = (_words(req, doc, pages, cast(list[Judgment], collected[req.id])) if words else
+                               _numeric(req, doc, pages, cast(list[Located], collected[req.id])))
                     blank = docs.empty_pages(pages)
                     if blank and finding.verdict == "missing":
                         # Not found, but it may be on a page we cannot read. A value verified
@@ -483,7 +490,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
     params = PARAMS[package_type]
     record = PackageRecord(package=package_name, type=package_type, doc=doc,
                            supplier_doc=supplier_doc, values=dict.fromkeys(params))
-    collected = {name: [] for name in params}
+    collected: dict[str, list[Candidate]] = {name: [] for name in params}
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
         pending = [pool.submit(_ask, model, "package", {
             "package": package_name, "package_type": package_type,

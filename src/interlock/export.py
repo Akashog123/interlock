@@ -221,13 +221,13 @@ def to_xlsx(
     if results:
         _sheet(book, "Interfaces", ["rule", "from", "to", "state", "result", "limit", "margin %",
                                     "calc", "inputs", "assumptions", "action", "needs"], _interface_rows(results))
-    for r in results:
-        if r.state != "PASS" or not _checked(r):
-            text = "; ".join([r.action, *r.needs]).strip("; ")
-            if not _checked(r):
+    for result in results:
+        if result.state != "PASS" or not _checked(result):
+            text = "; ".join([result.action, *result.needs]).strip("; ")
+            if not _checked(result):
                 text = "; ".join(filter(None, [text, "Confirm verified input evidence"]))
-            needs("Interfaces", f"{r.rule}:{r.from_package}->{r.to_package}",
-                  "needs_human" if r.state == "PASS" else r.state, text or "Review interface")
+            needs("Interfaces", f"{result.rule}:{result.from_package}->{result.to_package}",
+                  "needs_human" if result.state == "PASS" else result.state, text or "Review interface")
 
     if changes:
         change_rows = [[c.type, c.class_, c.requirement, c.old.page if c.old else None,
@@ -251,7 +251,7 @@ def to_xlsx(
     if level and (level.rows or level.award):
         bidders = list(dict.fromkeys(cell.bidder for row in level.rows for cell in row.cells))
         table = to_table(level.rows, [Bid(bidder=b, doc="") for b in bidders])
-        bid_rows: list[list[object]] = list(table[1:])
+        bid_rows: list[list[object]] = [list(row) for row in table[1:]]
         if level.award:
             award = level.award
             bid_rows.extend([[], ["Award state", award.state], ["Bidder", award.bidder],

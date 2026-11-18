@@ -4,8 +4,20 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from typing import TypedDict
 
 from interlock.docs import norm
+
+
+class QuantityExtra(TypedDict, total=False):
+    """Metadata printed alongside a quantity; keys describe distinct parsed forms."""
+    number: float
+    line_neutral_v: float
+    wye: bool
+    hz_set: list[float]
+    tolerance_pct: tuple[float, float]
+    phases: float | None
+    wires: float | None
 
 
 @dataclass
@@ -16,7 +28,7 @@ class Quantity:
     unit: str | None = None
     dim: str | None = None
     text: str = ""
-    extra: dict = field(default_factory=dict)
+    extra: QuantityExtra = field(default_factory=QuantityExtra)
     reason: str | None = None
 
 

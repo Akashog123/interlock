@@ -4,6 +4,7 @@ from __future__ import annotations
 from math import isfinite, sqrt
 
 from interlock.schema import (
+    CONFIDENCE,
     PARAMS,
     InterfaceInput,
     InterfaceResult,
@@ -49,12 +50,10 @@ RULES_FOR.update({(source, load): ["voltage_match"]
                   for source in ("transformer", "switchboard", "switchgear", "panelboard", "generator", "other")
                   for load in ("chiller", "other")})
 
-# Screening confidence policy supplied by the task, pending calibration on hand labels.
-CONFIDENCE = {"PASS": 0.90, "INVESTIGATE": 0.80, "INDETERMINATE": 0.95}
 # Our screening margin, not a standards requirement; motor contribution is omitted.
 PASS_FRACTION = 0.90
 # ANSI C84.1 / NEMA MG-1 nominal system -> utilization voltages.
-UTILIZATION = {480: 460, 208: 200, 240: 230, 4160: 4000, 600: 575}
+UTILIZATION: dict[float, float] = {480: 460, 208: 200, 240: 230, 4160: 4000, 600: 575}
 # NEC 240.6(A), standard ampere ratings through 6000 A.
 STANDARD_AMPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110,
                  125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500, 600,
@@ -73,10 +72,15 @@ FAULT_ACTION = ("The fault study assumed different values. Update it with this s
 LINK_NEED = "which package feeds which (one-line diagram or caller)"
 
 
+def _fla(kva: float, volts: float, phases: float = 3) -> float:
+    """Full-load amperes from the single/three-phase apparent-power relation (SI units)."""
+    return kva * 1000 / (sqrt(3) * volts if phases == 3 else volts)
+
+
 def _start(rule: str, source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     """Start without a verdict until the required inputs have been checked."""
     return InterfaceResult(rule=rule, from_package=source.package, to_package=load.package,
-                           state="INDETERMINATE", confidence=CONFIDENCE["INDETERMINATE"])
+                           state="INDETERMINATE", confidence=CONFIDENCE["screen_indeterminate"])
 
 
 def _read(out: InterfaceResult, package: PackageRecord, name: str,
@@ -123,7 +127,7 @@ def _finish(out: InterfaceResult, passed: bool, result: float | None = None,
     if not out.needs:
         out.state = "PASS" if passed else "INVESTIGATE"
         out.action = "" if passed else "Have an engineer review the interface before release for manufacture."
-    out.confidence = CONFIDENCE[out.state]
+    out.confidence = CONFIDENCE[f"screen_{out.state.lower()}"]
     return out
 
 
@@ -176,9 +180,14 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
         out.assumptions.append(f"{source.package}: {basis}")
         if out.needs:
             continue
+        assert kva is not None and volts is not None
         try:
-            fla = kva * 1000 / (sqrt(3) * volts)
-            zmin = minimum if minimum is not None else nominal * (1 - tolerance)
+            fla = _fla(kva, volts)
+            if minimum is not None:
+                zmin = minimum
+            else:
+                assert nominal is not None  # _read records missing impedance in out.needs.
+                zmin = nominal * (1 - tolerance)
             zu = 100 * kva / (mva * 1000) if mva is not None else 0.0
             current = fla / ((zmin + zu) / 100) / 1000
         except ArithmeticError:
@@ -197,6 +206,7 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
     out.calc = "; ".join(calculations)
     if out.needs:
         return out
+    assert rating is not None
     total = sum(currents)
     out.calc += ("; summed Isc = " + " + ".join(f"{v:.4f}" for v in currents)
                  + f" = {total:.1f} kA" if len(currents) > 1 else "")
@@ -227,6 +237,7 @@ def voltage_match(source: PackageRecord, load: PackageRecord) -> InterfaceResult
                        ["ANSI C84.1 / NEMA MG-1 nominal system/utilization voltage table (motors and control)"])
     if out.needs:
         return out
+    assert volts is not None and rated is not None
     if equipment:
         # NEC 240.85: conductor-to-conductor voltage must not exceed the straight rating.
         voltage_ok = volts <= rated
@@ -262,8 +273,9 @@ def secondary_protection(source: PackageRecord, load: PackageRecord) -> Interfac
         out.assumptions[0] = f"NEC Table {table}: primary {primary:g} V; 125% secondary FLA screened here"
     if out.needs:
         return out
+    assert kva is not None and volts is not None and breaker is not None
     try:
-        fla = kva * 1000 / (sqrt(3) * volts)
+        fla = _fla(kva, volts)
         raw = SECONDARY_FACTOR * fla
     except ArithmeticError:
         out.needs.append("calculation outside supported numeric range")
@@ -300,6 +312,9 @@ def ups_bypass(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     wires = source_wires, _read(out, load, "wires")
     if out.needs:
         return out
+    assert low_v is not None and high_v is not None and volts is not None
+    assert low_hz is not None and high_hz is not None and hz is not None
+    assert wires[0] is not None and wires[1] is not None
     if low_v > high_v or low_hz > high_hz:
         out.needs.append("invalid input bypass range: minimum exceeds maximum")
         return out
@@ -329,7 +344,7 @@ def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResul
     if checks and not all(checks):
         # A half already computed out of range must not be hidden by a missing other half.
         _finish(out, False)
-        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["INVESTIGATE"]
+        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["screen_investigate"]
         out.action = "Have an engineer review the interface before release for manufacture."
         return out
     return _finish(out, all(checks))
@@ -373,8 +388,7 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     current = None
     if kva is not None and volts is not None and phases in (1, 3):
         # Single/three-phase apparent-power relation; kVA to VA and A to kA are SI conversions.
-        divisor = sqrt(3) * volts if phases == 3 else volts
-        fla = kva * 1000 / divisor
+        fla = _fla(kva, volts, phases)
         if not isfinite(fla) or fla <= 0:
             out.needs.append("full-load current outside supported numeric range")
         else:
@@ -407,10 +421,11 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     out.calc = "; ".join(calculations)
     _finish(out, all(checks), current, rating)
     if out.result is not None:
+        assert current is not None  # _finish only sets result when this calculation is present.
         out.result = round(current, 2)
     if checks and not all(checks):
         # A computed out-of-range half remains visible even if another half is missing.
-        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["INVESTIGATE"]
+        out.state, out.confidence = "INVESTIGATE", CONFIDENCE["screen_investigate"]
         out.action = "Have an engineer review the interface before release for manufacture."
     return out
 

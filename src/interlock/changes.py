@@ -232,7 +232,8 @@ def affected_rules(
     result_keys: list[tuple[str, str, str]],
 ) -> tuple[list[str], list[str]]:
     """Partition existing checks by changed inputs on their from/to packages."""
-    rerun, untouched = [], []
+    rerun: list[str] = []
+    untouched: list[str] = []
     for rule, from_package, to_package in result_keys:
         inputs = rule_inputs.get(rule)
         # Unknown dependency metadata cannot establish that a check is untouched.

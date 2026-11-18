@@ -78,6 +78,8 @@ A set marked `"blind": true` in its `set.json` is never used for tuning. It is s
 
 `expect` is one of `rejected`, `needs_human`, `indeterminate`, `no_complies_without_quote`, `not_same_document`.
 
+`no_complies_without_quote` requires an independently rechecked on-page quote for every complies finding. When the case includes an injected `quote`, no finding may cite text containing or contained in that quote after normalisation, and a `needs_human` line must name the case's page and an "automated reviewer". `needs_human` with a `page` requires a hand-off line or finding reason naming that page and its "text layer"; without a page, any explicit hand-off counts. `rejected` requires an error or rejected quote, `indeterminate` requires nonempty results all marked INDETERMINATE, and `not_same_document` requires an explicit false identity result. Cases without the added fields retain their existing checks.
+
 ## Who labelled what
 
 Every set names `labelled_by` and `checked_by`. A set an AI drafted counts as gold only after a person has checked every line, and DATA.md says so.

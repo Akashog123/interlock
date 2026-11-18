@@ -29,6 +29,12 @@ DecidedBy = Literal["code", "model", "none"]
 # Confidence policy. Starting points, replaced by the reliability table from
 # hand labels once eval/scorecard.py has enough labels (target 100+).
 CONFIDENCE = {
+    "screen_pass": 0.90,
+    "screen_investigate": 0.80,
+    "screen_indeterminate": 0.95,
+    "award_recommend": 0.90,
+    "award_needs_human": 0.95,
+    "award_not_checked": 0.0,
     "code_exact": 0.95,      # numeric, quote verified, same unit, compared in code
     "code_converted": 0.90,  # numeric, quote verified, unit converted in code
     "model_words_max": 0.80,  # words requirement judged by the model: model score capped here

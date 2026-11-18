@@ -47,10 +47,6 @@ def negated(text: str, start: int) -> bool:
     return bool(re.search(r"\b(?:not|no|without|never|except|excluding)\b|n't\b", clause))
 
 
-def doc_id(path: str | Path) -> str:
-    return Path(path).stem
-
-
 def sha256(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 

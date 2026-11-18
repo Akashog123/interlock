@@ -146,7 +146,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live (recorded 19 Nov) | $0.145 | 200 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 200 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 458 quotes in that output is re-found on its page by a separate pass that uses no model. We have not timed a person doing the same check.
+**What 200 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 458 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
@@ -166,12 +166,12 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py
-tests/           1536 tests covering the edge cases listed in the build plan
+tests/           1597 tests covering the edge cases listed in the build plan
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
 
-CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. It has not run yet: the repository is not published.
+CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, mypy, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. It has not run yet: the repository is not published.
 
 ## License
 

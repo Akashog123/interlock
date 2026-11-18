@@ -53,6 +53,8 @@ def _settings() -> dict[str, str]:
 
 def _price(value: str | None) -> float | None:
     """Unknown or invalid prices cannot produce a credible cost estimate."""
+    if value is None:
+        return None
     try:
         price = float(value)
         return price if math.isfinite(price) and price >= 0 else None
@@ -156,13 +158,13 @@ class LLM:
         path = self.cache_dir / f"{key}.json"
         try:
             cached = json.loads(path.read_text(encoding="utf-8"))
-            parsed = schema.model_validate_json(cached["text"])
+            cached_model = schema.model_validate_json(cached["text"])
         except (OSError, ValueError, TypeError, KeyError):
             pass
         else:
             with self._lock:
                 self.cache_hits += 1
-            return parsed, None
+            return cached_model, None
         if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
             return None, NO_MODEL
         if self.client is None:
@@ -231,7 +233,7 @@ class LLM:
         elapsed = time.perf_counter() - started
         cost = (
             (tokens_in * self.price_in + tokens_out * self.price_out) / 1_000_000
-            if self.cost_known else 0.0
+            if self.cost_known and self.price_in is not None and self.price_out is not None else 0.0
         )
         record = {
             "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,

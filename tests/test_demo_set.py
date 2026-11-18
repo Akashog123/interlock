@@ -48,7 +48,8 @@ def checked(raw: dict, pages: dict[str, list[str]], value: str | None = None,
     cite = Cite(**{key: raw[key] for key in ("doc", "page", "quote")})
     result = evidence.check_cite(cite, pages[cite.doc], value=value, unit=unit)
     assert result.ok and result.page == cite.page, (raw, result)
-    return evidence.verify(cite, pages[cite.doc], value=value, unit=unit)
+    check = evidence.check_cite(cite, pages[cite.doc], value=value, unit=unit)
+    return cite.model_copy(update={"verified": check.ok, "page": check.page or cite.page})
 
 
 def test_files_text_layers_and_reproducibility(demo: tuple, tmp_path: Path) -> None:
@@ -116,8 +117,8 @@ def test_spec_edge_cases_and_complete_findings(demo: tuple) -> None:
     assert all(row["quote"] not in {make_demo.EDITOR_NOTE, make_demo.ADMIN, make_demo.CONNECTION} for row in rows)
     assert make_demo.EDITOR_NOTE in pages["ours_spec"][0]
     assert make_demo.ADMIN in pages["ours_spec"][5]
-    assert evidence.find_section(pages["ours_spec"], ["transformer"]) == (1, 3)
-    assert evidence.find_section(pages["ours_spec"], ["switchboard"]) == (4, 5)
+    assert evidence.section_ranges(pages["ours_spec"])[0][2:] == (1, 3)
+    assert evidence.section_ranges(pages["ours_spec"])[1][2:] == (4, 5)
     labels = jsonl(gold / "findings.jsonl")
     for doc in ("ours_t1_submittal_rev0", "ours_t1_submittal_rev1_substitution", "ours_msb1_submittal",
                 "ours_bid_a", "ours_bid_b", "ours_bid_c"):

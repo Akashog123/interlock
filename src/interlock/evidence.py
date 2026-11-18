@@ -66,7 +66,7 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
                for q in quantities):
             return False
         tokens = re.findall(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", docs.norm(quote))
-        return any(math.isclose(units.parse_value(token).extra["number"], expected,
+        return any(math.isclose(units.parse(token)[0].extra["number"], expected,
                                 rel_tol=1e-6, abs_tol=0) for token in tokens)
     conflicting = any(q.unit and units.convert(1, q.unit, target_unit) is None
                       for q in quantities)
@@ -79,6 +79,7 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
             if actual is not None and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0):
                 return True
         elif q.reason is None or q.low is not None or q.extra.get("hz_set"):
+            assert q.unit is not None
             if units.convert(1, q.unit, target_unit) is None:
                 continue
             if any(math.isclose(n, expected, rel_tol=1e-6, abs_tol=0) for n in _numbers(q)):
@@ -106,12 +107,12 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
     page = cite.page
     corrected = False
     if not docs.on_page(cite.quote, pages[page - 1]):
-        found = [n for n, text in enumerate(pages, 1) if docs.on_page(cite.quote, text)]
-        if len(found) > 1:
+        hits = [n for n, text in enumerate(pages, 1) if docs.on_page(cite.quote, text)]
+        if len(hits) > 1:
             return reject("quote is ambiguous across pages")
-        if not found:
+        if not hits:
             return reject(f"quote not found on page {cite.page}")
-        page, corrected = found[0], True
+        page, corrected = hits[0], True
         if page in empty:
             return reject("page has no text layer", page)
     if value is not None and not _contains(cite.quote, value, unit, pages[page - 1]):
@@ -132,12 +133,6 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
         return reject("outside the section for this package", page)
     return CiteCheck(True, page, "page_corrected: quote found on another page" if corrected
                      else "quote verified", page_corrected=corrected)
-
-
-def verify(cite: Cite, pages: list[str], **kw) -> Cite:
-    """Return a copy; verification never changes the caller's evidence object."""
-    result = check_cite(cite, pages, **kw)
-    return cite.model_copy(update={"verified": result.ok, "page": result.page or cite.page})
 
 
 # CSI MasterFormat section numbers consist of three two-digit groups.
@@ -176,10 +171,3 @@ def section_ranges(pages: list[str]) -> list[tuple[str, str, int, int]]:
     if active:
         ranges.append((*active, len(pages)))
     return ranges
-
-
-def find_section(pages: list[str], keywords: list[str]) -> tuple[int, int] | None:
-    """Select a section only when a title keyword identifies exactly one range."""
-    matches = [(first, last) for _, title, first, last in section_ranges(pages)
-               if any(docs.norm(word) and docs.norm(word) in docs.norm(title) for word in keywords)]
-    return matches[0] if len(matches) == 1 else None

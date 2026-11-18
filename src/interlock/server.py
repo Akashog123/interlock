@@ -6,9 +6,11 @@ import json
 import logging
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BeforeValidator
 
 from interlock import service
 from interlock.schema import (
@@ -91,14 +93,14 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
 
 
 @mcp.tool()
-def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None,
+def check_changes(old_doc: str, new_doc: str, findings: Annotated[list[Finding] | None, BeforeValidator(service.change_findings)] = None,
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
                   links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
                   series_forbidden: bool | None = None, iec: bool | None = None,
                   utility: PackageRecord | None = None, project: str = "") -> ChangeResult:
     """Find what a reissue, addendum or new submittal changed, and what that breaks.
 
-    Input: old_doc and new_doc; optional earlier findings as {id, page, quote}; optional old and
+    Input: old_doc and new_doc; optional earlier Finding objects (their evidence supplies the quote); optional old and
     new package snapshots plus previous interface results. Output: changed sentences (layout,
     value or wording, each with both pages), earlier findings re-pointed, moved or stale, and
     only the interface checks touched by a changed value re-run; the rest are listed as untouched.
@@ -137,7 +139,7 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
 
 
 @mcp.tool()
-def run_project(manifest_path: str, out_dir: str) -> dict[str, object]:
+def run_project(manifest_path: str, out_dir: str) -> service.ProjectSummary:
     """Run a whole project from a JSON manifest: extract, check every submittal, screen interfaces,
     process revisions, level bids, compute dates, and write each step's JSON plus an Excel report.
 
@@ -219,13 +221,13 @@ def cli(argv: list[str] | None = None) -> int:
                 print(text)
             return 2 if result.error else 0
         if args.command == "run":
-            result = service.run_project(args.manifest, args.out)
-            print(json.dumps(result, indent=2))
-            return 2 if result["error"] else 0
-        from interlock.reverify import reverify
-        result = reverify(args.directory)
-        print(result["summary"])
-        return 2 if result["failures"] else 0
+            summary = service.run_project(args.manifest, args.out)
+            print(json.dumps(summary, indent=2))
+            return 2 if summary["error"] else 0
+        from interlock.reverify import reverify as verify_run
+        proof = verify_run(args.directory)
+        print(proof["summary"])
+        return 2 if proof["failures"] else 0
     except Exception as exc:  # noqa: BLE001 - CLI errors have a consistent exit code
         print(f"command error ({type(exc).__name__})")
         return 2

@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator
+from decimal import Decimal
 from pathlib import Path, PureWindowsPath
 
-from interlock import docs, evidence, units
+from interlock import docs
 from interlock.schema import Cite
 
 
@@ -40,26 +41,57 @@ def pages_for(doc: str, gold: Path | None = None) -> list[str]:
     return pages
 
 
+_NUMBER = re.compile(r"(?<![\w.,])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\d|[.,]\d)")
+
+
+def _fractions(quote: str) -> set[Decimal]:
+    """Shop fractions as printed in specs: "1/2-inch" is 0.5 and "1-1/2" or "1 1/2" is 1.5."""
+    found = {Decimal(a) / Decimal(b) for a, b in re.findall(r"(?<![\d.])(\d+)/(\d+)(?![\d.])", quote) if int(b)}
+    found |= {Decimal(w) + Decimal(a) / Decimal(b)
+              for w, a, b in re.findall(r"(?<![\d.])(\d+)[- ](\d+)/(\d+)(?![\d.])", quote) if int(b)}
+    return found
+
+
+def _printed(value: Decimal, numbers: set[Decimal]) -> bool:
+    """A saved value is in canonical units ("13800" V for "13.8 kV", "65" kA for "65,000 A"), so it
+    counts as printed when a number in the quote equals it at an SI prefix step (milli to giga).
+    Kept apart from interlock.units on purpose: this check must not share the parser it audits."""
+    # ponytail: SI prefix steps only; a value converted any other way (inches from fractions,
+    # minutes from hours) is reported as not re-found, which sends it to review, never passes it.
+    return any(value == number * Decimal(1000) ** step for number in numbers for step in range(-3, 4))
+
+
 def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | None:
-    """Require the saved page itself to verify, even if check_cite can repoint it."""
+    """Check printed text and numbers independently of the production evidence parser."""
     try:
         cite = Cite.model_validate(raw)
         pages = pages_for(cite.doc, gold)
+        quote = docs.norm(cite.quote)
+        if not quote:
+            return "quote is empty"
+        if "..." in quote or "\u2026" in quote:
+            return "quote contains an ellipsis"
+        if cite.page > len(pages):
+            return "page is out of range"
+        if cite.page in docs.empty_pages(pages):
+            return "page has no text layer"
+        if quote not in docs.norm(pages[cite.page - 1]):
+            found = [n for n, text in enumerate(pages, 1) if quote in docs.norm(text)]
+            if len(found) > 1:
+                return "quote is ambiguous across pages"
+            if found:
+                return f"quote is on page {found[0]}, not saved page {cite.page}"
+            return f"quote not found on page {cite.page}"
         context = raw if "value" in raw else parent
-        value, unit = context.get("value"), context.get("unit")
-        # Prices have units outside the engineering parser; still verify their page quote.
-        if context.get("kind") == "words" or (
-                "value" not in raw and unit and units.canonical_unit(unit) is None):
-            value = None
-        check = evidence.check_cite(cite, pages, None if value is None else str(value), unit)
-        if not check.ok:
-            return check.reason
-        if check.page != cite.page:
-            return f"quote is on page {check.page}, not saved page {cite.page}"
-        if context.get("value_max") is not None:
-            upper = evidence.check_cite(cite, pages, str(context["value_max"]), unit)
-            if not upper.ok:
-                return upper.reason
+        if context.get("kind") != "words" and context.get("unit") != "bool":
+            numbers = {Decimal(token.replace(",", "")) for token in _NUMBER.findall(quote)}
+            numbers |= _fractions(quote)
+            for key in ("value", "value_max"):
+                value = context.get(key)
+                if value is not None:
+                    printed = docs.norm(str(value))
+                    if not _NUMBER.fullmatch(printed) or not _printed(Decimal(printed.replace(",", "")), numbers):
+                        return "quote does not contain the value"
     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         # Decoder and validation errors can include full source paths and input values.
         return f"citation could not be checked ({type(exc).__name__})"

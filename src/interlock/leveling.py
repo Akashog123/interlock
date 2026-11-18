@@ -3,19 +3,27 @@ from __future__ import annotations
 
 from math import isfinite
 from pathlib import Path
+from typing import TypeGuard
 
 from interlock.docs import norm
-from interlock.schema import Award, Bid, Cite, Finding, LevelCell, LevelRow, Requirement
-from interlock.submittal import HANDOFF_CONFIDENCE
+from interlock.schema import (
+    CONFIDENCE,
+    Award,
+    Bid,
+    Cite,
+    Finding,
+    LevelCell,
+    LevelRow,
+    Requirement,
+)
 
 # BUILD_PLAN / T4 policy: recommendation is limited by the winner's findings.
-CONFIDENCE = {"recommend_max": 0.90, "not_checked": 0.0}
 # ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
 # ponytail: common currencies only, extend this set when another currency is required.
 _CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 
 
-def _verified(cite: Cite | None) -> bool:
+def _verified[T: Cite](cite: T | None) -> TypeGuard[T]:
     """Trust only populated citations marked by the upstream evidence check."""
     return bool(cite and cite.verified and cite.doc.strip() and cite.quote.strip())
 
@@ -30,7 +38,7 @@ def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCe
     reason = ""
     if not matches:
         finding = Finding(requirement_id=requirement.id, doc=bid.doc, verdict="missing",
-                          confidence=CONFIDENCE["not_checked"], reason="not checked", decided_by="none")
+                          confidence=CONFIDENCE["award_not_checked"], reason="not checked", decided_by="none")
         return LevelCell(bidder=bid.bidder, finding=finding)
     if len(matches) != 1:
         reason = "multiple findings for this requirement"
@@ -44,11 +52,12 @@ def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCe
             return LevelCell(bidder=bid.bidder, finding=finding)
     return LevelCell(bidder=bid.bidder, finding=Finding(
         requirement_id=requirement.id, doc=bid.doc, verdict="needs_human",
-        confidence=HANDOFF_CONFIDENCE, reason=reason, decided_by="code"))
+        confidence=CONFIDENCE["award_needs_human"], reason=reason, decided_by="code"))
 
 
 def _price(bid: Bid) -> str:
     """Describe a usable price with its source, for an award explanation."""
+    assert bid.price is not None
     value = str(bid.price.value).removesuffix(".0")
     return f"{value} {bid.price.unit}" + _cite(bid.price.cite)
 
@@ -108,14 +117,19 @@ def level_bids(
     if open_items:
         return rows, Award(state="needs_human", reasons=open_items, open_items=open_items + [
             f"{bid.bidder}: {item}" for bid, blocked in zip(bids, blockers) for item in blocked
-        ], confidence=HANDOFF_CONFIDENCE)
+        ], confidence=CONFIDENCE["award_needs_human"])
 
-    lowest = min(bids[i].price.value for i in eligible)
-    winners = [i for i in eligible if bids[i].price.value == lowest]
+    prices = {}
+    for i in eligible:
+        eligible_price = bids[i].price
+        assert eligible_price is not None  # Eligibility above excludes missing prices.
+        prices[i] = eligible_price.value
+    lowest = min(prices.values())
+    winners = [i for i in eligible if prices[i] == lowest]
     if len(winners) > 1:
         return rows, Award(state="needs_human", reasons=["lowest eligible price tie"],
                            open_items=[f"{bids[i].bidder}: {_price(bids[i])}" for i in winners],
-                           confidence=HANDOFF_CONFIDENCE)
+                           confidence=CONFIDENCE["award_needs_human"])
     winner = winners[0]
     reasons = [f"{bids[winner].bidder}: lowest eligible price {_price(bids[winner])}"]
     for index, bid in enumerate(bids):
@@ -124,7 +138,7 @@ def level_bids(
             if bid.price and _verified(bid.price.cite) and bid.price.cite.doc == bid.doc and isfinite(bid.price.value) and bid.price.value >= 0:
                 price = f": {_price(bid)}"
             reasons.append(f"{bid.bidder}{price} excluded: " + "; ".join(blockers[index]))
-    confidence = min(CONFIDENCE["recommend_max"], *(row.cells[winner].finding.confidence for row in rows))
+    confidence = min(CONFIDENCE["award_recommend"], *(row.cells[winner].finding.confidence for row in rows))
     return rows, Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence)
 
 
@@ -139,7 +153,7 @@ def to_table(rows: list[LevelRow], bids: list[Bid]) -> list[list[str]]:
             if finding is None:
                 values.append("missing")
                 continue
-            value = finding.verdict
+            value: str = finding.verdict
             if _verified(finding.evidence):
                 evidence = finding.evidence
                 if finding.verdict == "deviates" and evidence.value is not None:

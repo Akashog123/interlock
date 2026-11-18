@@ -31,7 +31,7 @@ def date_consequence(items: list[DateItem], today: date) -> list[DateResult]:
         spare_min, spare_max = (earliest - today).days, (latest - today).days
         state = "past_order_by" if spare_max < 0 else "at_risk" if spare_min < 0 else "on_track"
         cited = item.cite is not None and item.cite.verified
-        source = (f"lead time from {item.cite.doc}, page {item.cite.page}" if cited else
+        source = (f"lead time from {item.cite.doc}, page {item.cite.page}" if item.cite is not None and cited else
                   "lead time typed by the caller, no cite")
         calc = (
             f"earliest: {item.required_on_site} - ceil({item.lead_time_weeks_max} weeks * 7) "
@@ -43,5 +43,5 @@ def date_consequence(items: list[DateItem], today: date) -> list[DateResult]:
         )
         results.append(DateResult(item=item.item, order_by_earliest=earliest, order_by_latest=latest,
                                   spare_days_min=spare_min, spare_days_max=spare_max, state=state, calc=calc,
-                                  confidence=CONFIDENCE["code_calc" if cited else "code_calc_uncited"]))
+                                  confidence=CONFIDENCE["code_calc" if item.cite is not None and cited else "code_calc_uncited"]))
     return results
