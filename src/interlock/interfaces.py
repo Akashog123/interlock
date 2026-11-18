@@ -13,7 +13,7 @@ from interlock.schema import (
 
 RULE_INPUTS: dict[str, dict[str, set[str]]] = {
     "fault_duty": {
-        "from": {"kva", "secondary_v", "impedance_pct", "impedance_min_pct"},
+        "from": {"kva", "secondary_v", "impedance_pct", "impedance_min_pct", "dry_type"},
         "to": {"sccr_ka", "series_rated"},
     },
     "voltage_match": {
@@ -21,7 +21,7 @@ RULE_INPUTS: dict[str, dict[str, set[str]]] = {
         "to": {"voltage_v", "voltage_tol_pct", "phases", "hz"},
     },
     "secondary_protection": {
-        "from": {"kva", "secondary_v"}, "to": {"main_breaker_a"},
+        "from": {"kva", "secondary_v", "primary_v"}, "to": {"main_breaker_a"},
     },
     "ups_bypass": {
         "from": {"secondary_v", "voltage_v", "hz", "phases", "wires", "secondary_ln_v"},
@@ -29,7 +29,7 @@ RULE_INPUTS: dict[str, dict[str, set[str]]] = {
     },
     "chiller_feeder": {"from": {"ampacity_a", "ocpd_a"}, "to": {"mca_a", "mocp_a"}},
     "generator_ats": {
-        "from": {"kva", "voltage_v", "phases", "hz", "subtransient_x_pct"},
+        "from": {"kva", "voltage_v", "phases", "hz", "subtransient_x_pct", "x_base_kva"},
         "to": {"voltage_v", "phases", "hz", "ampere_a", "wcr_ka"},
     },
     "ground_fault": {
@@ -142,7 +142,7 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
     out.assumptions = ["motor contribution not included",
                        "three-phase symmetrical only; not valid for arc flash or ground faults",
                        "PASS line is 90% of rating: our screening margin, not a standard requirement; does not cover every motor load",
-                       "dry-type units may have a wider impedance tolerance; use the guaranteed minimum %Z when the supplier states one"]
+                       "use the guaranteed minimum %Z when the supplier states one"]
     if len(sources) > 1:
         out.assumptions.append("both sources in parallel (tie operation unknown)")
     mva = _read(out, utility, "fault_mva", optional=True) if utility is not None else None
@@ -157,14 +157,23 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
         volts = _read(out, source, "secondary_v")
         minimum = _read(out, source, "impedance_min_pct", optional=True)
         nominal = _read(out, source, "impedance_pct", optional=minimum is not None)
+        dry_type = _read(out, source, "dry_type", optional=True)
         # IEEE C57.12.00 cl. 9.2: 7.5% above 2.5% Z, otherwise 10% (two-winding liquid units).
         # IEC 60076-1 Table 1: 10% below 10% Z, 7.5% at/above; this screen retains 10%.
-        tolerance = 0.10 if iec or (nominal is not None and nominal <= 2.5) else 0.075
-        standard = "IEC 60076-1" if iec else "IEEE C57.12.00"
+        # UL 1561 listed dry-type units, 25 kVA and larger: 10% impedance tolerance.
+        tolerance = 0.10
         if minimum is not None:
-            out.assumptions.append(f"{source.package}: guaranteed minimum %Z used; {standard} tolerance not applied")
+            basis = "guaranteed minimum %Z used; no tolerance applied" + (" (IEC 60076-1 flag set)" if iec else "")
+        elif iec:
+            basis = "IEC 60076-1 tolerance -10% (IEC flag set)"
+        elif dry_type == 1:
+            basis = "UL 1561 listed dry-type tolerance -10% (25 kVA and larger)"
+        elif dry_type == 0:
+            tolerance = 0.10 if nominal is not None and nominal <= 2.5 else 0.075
+            basis = f"IEEE C57.12.00 liquid-immersed two-winding tolerance -{tolerance * 100:g}%"
         else:
-            out.assumptions.append(f"{source.package}: {standard} two-winding tolerance -{tolerance * 100:g}%")
+            basis = "construction not stated: -10% used, which covers UL 1561 dry-type and IEEE liquid-immersed"
+        out.assumptions.append(f"{source.package}: {basis}")
         if out.needs:
             continue
         try:
@@ -182,7 +191,7 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
         zcalc = f"{minimum:g}" if minimum is not None else f"{nominal:g} x {1 - tolerance:g}"
         calculations.append(
             f"{source.package}: FLA = {kva:g} x 1000 / (sqrt(3) x {volts:g}) = {fla:.1f} A; "
-            f"Zmin = {zcalc} = {zmin:.4f} %; "
+            f"Zmin = {zcalc} = {zmin:.4f} % ({basis}); "
             + (f"Zu = 100 x {kva:g} / ({mva:g} x 1000) = {zu:.4f} %; " if mva is not None else "")
             + f"Isc = {fla:.4f} / (({zmin:.4f} + {zu:.4f}) / 100) / 1000 = {current:.1f} kA")
     out.calc = "; ".join(calculations)
@@ -241,11 +250,16 @@ def secondary_protection(source: PackageRecord, load: PackageRecord) -> Interfac
     out = _start("secondary_protection", source, load)
     kva, volts = _read(out, source, "kva"), _read(out, source, "secondary_v")
     breaker = _read(out, load, "main_breaker_a")
+    primary = _read(out, source, "primary_v", optional=True)
     out.assumptions = ["NEC 450.3(A) for primaries over 1000 V; 450.3(B) for 1000 V or less; 125% secondary FLA screened here",
                        "next size up per Table Note 1, sizes from NEC 240.6(A); under 450.3(B) for fuses and non-adjustable breakers only",
                        "adjustable trip counts at its maximum setting (NEC 240.6(B)); restricted-access settings require review (240.6(C))",
                        "secondary protection is not always required: primary-only protection or supervised-location exceptions may apply; utility-owned transformers are outside NEC 450",
                        "adopted code edition and applicability require engineer review"]
+    if primary is not None:
+        # NEC Tables 450.3(A)/(B) split at 1000 V primary; the 125% screen is unchanged.
+        table = "450.3(A)" if primary > 1000 else "450.3(B)"
+        out.assumptions[0] = f"NEC Table {table}: primary {primary:g} V; 125% secondary FLA screened here"
     if out.needs:
         return out
     try:
@@ -327,7 +341,6 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     out.assumptions = [
         "transfer switch continuous rating compared with generator full-load current (sizing practice, not a code minimum)",
         "X″d -10% tolerance applied (PT-6008)",
-        "current is a lower bound because the X″d base is not known",
         "the withstand rating's basis (time-based, specific breaker or fuse) is not checked",
         "utility-side fault current is not screened here and often governs",
         "motor contribution not included; line-to-ground current can exceed this three-phase value (PT-6008 / IEEE 142)",
@@ -339,6 +352,11 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     phases, load_phases = _read(out, source, "phases"), _read(out, load, "phases")
     hz, load_hz = _read(out, source, "hz"), _read(out, load, "hz")
     reactance = _read(out, source, "subtransient_x_pct")
+    base = _read(out, source, "x_base_kva", optional=True)
+    if base is None:
+        out.assumptions.append("current is a lower bound because the X″d base is not known")
+    elif kva is not None and base < kva:
+        out.needs.append("x_base_kva is below the generator rating; check the data sheet basis")
     out.needs = [need.replace("subtransient_x_pct", "subtransient reactance (subtransient_x_pct)") for need in out.needs]
     amps, rating = _read(out, load, "ampere_a"), _read(out, load, "wcr_ka")
     if phases is not None and phases not in (1, 3):
@@ -364,21 +382,27 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
             if amps is not None:
                 checks.append(amps >= fla)
                 calculations.append(f"continuous rating {amps:g} A >= FLA {fla:.1f} A: {checks[-1]}")
-            if reactance is not None:
+            if reactance is not None and (base is None or base >= kva):
                 try:
+                    # Per-unit reactance changes in proportion to the new / stated kVA base (PT-6008).
+                    gen_reactance = reactance if base is None else reactance * (kva / base)
                     # PT-6008, Generator reactances: use the worst-case minus 10% X″d tolerance.
-                    current = fla / (0.9 * reactance / 100) / 1000
+                    current = fla / (0.9 * gen_reactance / 100) / 1000
                 except ArithmeticError:
                     current = float("inf")
                 if not isfinite(current) or current <= 0:
                     out.needs.append("fault current outside supported numeric range")
                     current = None
                 else:
-                    calculations.append(f"I (lower bound) = {fla:.4f} / (0.9 x {reactance:g} / 100) / 1000 = {current:.2f} kA")
+                    if base is not None:
+                        calculations.append(f"X″d_gen = {reactance:g} x {kva:g} / {base:g} = {gen_reactance:.6f} %; "
+                                            f"X″d min = 0.9 x {gen_reactance:.6f} = {0.9 * gen_reactance:.6f} % (PT-6008 -10% tolerance)")
+                    label = "I (lower bound)" if base is None else "I"
+                    calculations.append(f"{label} = {fla:.4f} / (0.9 x {gen_reactance:g} / 100) / 1000 = {current:.2f} kA")
                     if rating is not None:
                         checks.append(current <= PASS_FRACTION * rating)
                         calculations.append(f"PASS line = {PASS_FRACTION:g} x WCR {rating:g} = {PASS_FRACTION * rating:g} kA (UL 1008)")
-                    if rating is None or current <= PASS_FRACTION * rating:
+                    if base is None and (rating is None or current <= PASS_FRACTION * rating):
                         out.needs.append("kVA base of the printed subtransient reactance (alternator rating); the computed current is a lower bound")
     out.calc = "; ".join(calculations)
     _finish(out, all(checks), current, rating)

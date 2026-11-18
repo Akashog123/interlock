@@ -12,7 +12,7 @@ import pytest
 from openai import APITimeoutError, RateLimitError
 
 from interlock import docs, extract, llm
-from interlock.schema import ExtractResult
+from interlock.schema import CONFIDENCE, NEEDS_HUMAN_BELOW, ExtractResult
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -101,6 +101,53 @@ def test_table_row_is_numeric() -> None:
     assert requirement.verified
     assert result.coverage.accounted == result.coverage.units
     assert result.coverage.requirements == 1
+
+
+@pytest.mark.parametrize("proposal, policy", [
+    (proposed("Capacity Rating: 500 kVA", confidence=0.01), "requirement_numeric"),
+    (proposed("Provide copper windings.", kind="words", value=None, unit=None, confidence=1),
+     "requirement_words"),
+    (proposed("Equipment shall meet IEEE C57.12.00.", kind="words", operator="standard",
+              value=None, unit=None, standard="IEEE C57.12.00", confidence=0.01), "requirement_numeric"),
+])
+def test_requirement_confidence_comes_from_policy(proposal, policy) -> None:
+    result = run(proposal)
+    assert len(result.requirements) == 1 and not result.needs_human
+    assert result.requirements[0].confidence == CONFIDENCE[policy]
+
+
+@pytest.mark.parametrize("proposal, text, reason", [
+    (proposed("Capacity Rating: 500 kVA", package=""), None, "package is missing"),
+    (proposed("Capacity Rating: 500 widgets", unit="widgets"), None, "cannot be parsed"),
+    (proposed("Minimum and maximum capacity: 500 kVA"), None, "ambiguous"),
+    (proposed("Capacity Rating: 500 kVA | 750 kVA"),
+     "Model | Alpha | Beta\nCapacity Rating: 500 kVA | 750 kVA\nSelect the required model column.",
+     "select the model column"),
+    (proposed("Capacity Rating: 500 kVA"),
+     "First schedule. Capacity Rating: 500 kVA\nSecond schedule. Capacity Rating: 500 kVA",
+     "appears 2 times"),
+])
+def test_handoff_confidence_names_every_returned_requirement(proposal, text, reason) -> None:
+    result = run(proposal, text)
+    assert result.requirements
+    for requirement in result.requirements:
+        assert requirement.confidence == 0.60 < NEEDS_HUMAN_BELOW
+        assert any(requirement.id in note and reason in note for note in result.needs_human)
+
+
+def test_handoff_applies_to_all_expanded_values_only_in_its_unit() -> None:
+    quote = "Supply: 480Y/277 V, 3 phase, 4 wire, 60 Hz"
+    clean = "Capacity Rating: 500 kVA"
+    fake = FakeClient(lambda items: {"units": [
+        {"id": item["id"], "requirements": [
+            proposed(quote, value="480", unit="V", package="") if quote in item["text"] else proposed(clean)
+        ], "category": None} for item in items
+    ]})
+    result = extract.extract_requirements(document(quote + ". " + clean), llm=llm.LLM(client=fake))
+    assert len(result.requirements) == 5
+    assert [r.confidence for r in result.requirements] == [0.60] * 4 + [CONFIDENCE["requirement_numeric"]]
+    assert all(any(r.id in note for note in result.needs_human) for r in result.requirements[:4])
+    assert not any(result.requirements[-1].id in note for note in result.needs_human)
 
 
 def test_informational_shall_units_need_review_without_changing_coverage() -> None:

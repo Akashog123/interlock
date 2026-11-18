@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from interlock import docs, evidence, units
 from interlock.llm import LLM, NO_MODEL
 from interlock.schema import (
+    CONFIDENCE,
     Cite,
     Coverage,
     ExtractResult,
@@ -313,7 +314,8 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
             "package": (heading or proposal.package).lower(), "heading": heading,
             "quote": proposal.quote, "parameter": proposal.parameter,
             "kind": "words", "operator": "text", "value": proposal.value,
-            "value_max": None, "unit": None, "standard": proposal.standard, "verified": True}
+            "value_max": None, "unit": None, "standard": proposal.standard, "verified": True,
+            "confidence": CONFIDENCE["requirement_words"]}
     if not base["package"]:
         result.needs_human.append(f"{item.id}: equipment package is missing")
     if numeric and not known:
@@ -328,6 +330,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     if not known:
         if proposal.operator == "standard" and proposal.standard:
             base["operator"] = "standard"
+            base["confidence"] = CONFIDENCE["requirement_numeric"]
         return [Requirement(**base)]
 
     output = []
@@ -351,6 +354,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
             return None if v is None else _number(round(units.convert(v, q.unit, shown), 9))
 
         output.append(Requirement(**{**base, "parameter": parameter, "kind": "numeric",
+                                    "confidence": CONFIDENCE["requirement_numeric"],
                                     "operator": operator, "value": as_shown(low),
                                     "value_max": as_shown(high), "unit": shown}))
     return output
@@ -485,6 +489,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
             proposals = sorted(entry.requirements, key=lambda p: (docs.norm(item.text).find(docs.norm(p.quote)), p.parameter, p.value or ""))
             seen = set()
             built = []
+            first_requirement = len(result.requirements)
             for proposal in proposals:
                 expand = sum(docs.norm(p.quote) == docs.norm(proposal.quote) for p in proposals) == 1
                 built.extend(_requirements(proposal, item, pages, result, heading, expand))
@@ -495,6 +500,17 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     requirement.id = f"R{len(result.requirements) + 1:03}"
                     result.requirements.append(requirement)
                     seen.add(key)
+            returned = result.requirements[first_requirement:]
+            notes = [i for i, note in enumerate(result.needs_human)
+                     if re.match(rf"{re.escape(item.id)}\b", note)]
+            if returned and notes:
+                # Below NEEDS_HUMAN_BELOW: this unit needs a person even with a verified quote.
+                HANDOFF_CONFIDENCE = 0.60
+                ids = ", ".join(requirement.id for requirement in returned)
+                for requirement in returned:
+                    requirement.confidence = HANDOFF_CONFIDENCE
+                for i in notes:
+                    result.needs_human[i] = f"{ids}: {result.needs_human[i]}"
         if missed_obligations > 25:
             result.needs_human.append(
                 f"and {missed_obligations - 25} more units with obligation words were not extracted"

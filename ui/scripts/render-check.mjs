@@ -35,6 +35,9 @@ const steps = Object.fromEntries(readdirSync(folder)
   .filter(name => name.endsWith('.json') && name !== 'summary.json')
   .map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 const run = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
+// The old recording predates server drafts; supply server text without rebuilding it here.
+const serverDraft = 'OURS server-authored revision draft.\nThis screen is not a fault study.'
+run.steps.changes_1.study_update_request = serverDraft
 const { getRun } = await import('../src/api.ts')
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => Response.json(run)
@@ -53,7 +56,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
   if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
-  if (name === 'Interfaces') { assert.match(html, /67.8/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
+  if (name === 'Interfaces') { assert.match(html, /69.7/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
   if (name === 'Changes') {
     assert.match(html, /Show unchanged \(59\)/)
@@ -87,7 +90,8 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.match(html, /Replayed from recorded answers/)
     assert.match(html, /Errors and skipped steps/)
     assert.match(html, /Run notes/)
-    assert.match(html, /U006 on page 1/)
+    // Extraction notes appear when the recording has any; the package note below always does.
+    if (steps.extract.needs_human.length) assert.ok(html.includes(steps.extract.needs_human[0].split(":")[0]))
     assert.match(html, /Guaranteed minimum impedance/)
     assert.doesNotMatch(html, /<details[^>]*\bopen\b/)
   }
@@ -163,7 +167,7 @@ const { latestInterfaces } = await import('../src/derive.ts')
 const phoneMap = render(ConnectionMap, { rows: latestInterfaces(decoded.data),
   records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
-assert.match(phoneMap, /67.8 \/ 65.*kA/)
+assert.match(phoneMap, /69.7 \/ 65.*kA/)
 assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
@@ -184,7 +188,7 @@ const proofHtml = renderRun(decoded.data)
 const scoreTable = html => html.match(/<table[^>]*aria-label="Scorecard"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 const reliabilityTable = html => html.match(/<table[^>]*aria-label="Reliability buckets"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.match(proofHtml, /<h2>Proof<\/h2>/)
-assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">469 of 469 quotes re-found on their pages/)
+assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">458 of 458 quotes re-found on their pages/)
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
 assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours_demo<\/h3>/)
@@ -193,7 +197,7 @@ assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
 assert.match(scoreTable(proofHtml), /91\.8%/)
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
-assert.match(scoreTable(proofHtml), /469 of 469 quotes re-found/)
+assert.match(scoreTable(proofHtml), /458 of 458 quotes re-found/)
 assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
@@ -203,7 +207,7 @@ assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Acc
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
-assert.match(overview, /Quotes re-found<\/p><div><p class="">469 of 469<\/p>/)
+assert.match(overview, /Quotes re-found<\/p><div><p class="">458 of 458<\/p>/)
 
 const legacyRun = structuredClone(decoded.data)
 delete legacyRun.steps.reverify
@@ -229,7 +233,7 @@ incompleteProof.steps.scorecard.metrics.A1 = {
 }
 incompleteProof.steps.scorecard.reliability.buckets = []
 const incompleteHtml = renderRun(incompleteProof)
-assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">468 of 469/)
+assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">457 of 458/)
 assert.match(incompleteHtml, /Quote checks to review: <span class="text-negative">2<\/span>/)
 assert.match(incompleteHtml, /<th[^>]*>File<\/th><th[^>]*text-right[^>]*>Page<\/th><th[^>]*>Reason<\/th>/)
 assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
@@ -238,7 +242,7 @@ assert.doesNotMatch(incompleteHtml, /private|Labels written by our team/)
 assert.match(incompleteHtml, /Labels pending/)
 assert.match(scoreTable(incompleteHtml), /data-score-status="not run" class="text-muted-foreground">not run/)
 assert.match(reliabilityTable(incompleteHtml), /class="[^"]*text-muted-foreground" colSpan="4">not run/i)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">468 of 469/)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">457 of 458/)
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
@@ -249,7 +253,7 @@ for (const key of ['reverify', 'scorecard']) {
   delete onlyOne.steps[key]
   const html = renderRun(onlyOne)
   assert.match(html, key === 'reverify' ? /Not re-verified/ : /No labelled set/)
-  assert.match(html, key === 'reverify' ? /Scored against/ : /469 of 469 quotes re-found on their pages/)
+  assert.match(html, key === 'reverify' ? /Scored against/ : /458 of 458 quotes re-found on their pages/)
 }
 const unreadableProof = structuredClone(decoded.data)
 unreadableProof.steps.reverify = { error: 'Quote check could not be read.' }
@@ -258,7 +262,7 @@ const unreadableHtml = renderRun(unreadableProof)
 assert.match(unreadableHtml, /Quote check could not be read\./)
 assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
-assert.doesNotMatch(unreadableHtml, /469 of 469|0 of 0|Not re-verified|No labelled set/)
+assert.doesNotMatch(unreadableHtml, /458 of 458|0 of 0|Not re-verified|No labelled set/)
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
   'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
@@ -340,7 +344,7 @@ const selectedHtml = render(Interfaces, {
   run: decoded.data, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(selectedHtml, /data-back[^>]*[\s\S]*Back to interfaces/)
-assert.match(selectedHtml, /Result \/ limit[\s\S]*67.8 \/ 65 kA[\s\S]*Margin[\s\S]*−4.4%/)
+assert.match(selectedHtml, /Result \/ limit[\s\S]*69.7 \/ 65 kA[\s\S]*Margin[\s\S]*−7.3%/)
 assert.match(selectedHtml, /How it was calculated/)
 assert.doesNotMatch(selectedHtml, /All interfaces|<table/)
 const revisionHtml = render(Interfaces, {
@@ -523,3 +527,31 @@ const createdSwitcher = render(RunSwitcher, { selected: 'ours-created', created:
 assert.match(createdSwitcher, new RegExp(`title="${longProject}"`))
 console.log('T24 render checks passed: selectors, evidence order, filters, evidence gates, ' +
   'queue actions, change cap, bid sources and boolean inputs.')
+
+// T33: the request is server text, confidence is visible, and an unset price is not free.
+assert.ok(interfaceHtml.includes(serverDraft))
+const legacyDraft = structuredClone(decoded.data)
+delete legacyDraft.steps.changes_1.study_update_request
+assert.doesNotMatch(render(Interfaces, { run: legacyDraft, retry() {}, query: new URLSearchParams() }), /Copy request/)
+const earlierDraft = structuredClone(decoded.data)
+earlierDraft.steps.changes_0.study_update_request = 'OURS earlier server draft'
+earlierDraft.steps.interfaces.results[0].state = 'INVESTIGATE'
+const earlierHtml = render(Interfaces, { run: earlierDraft, retry() {}, query: new URLSearchParams({ revision: 'changes_0' }) })
+assert.match(earlierHtml, /OURS earlier server draft/)
+assert.doesNotMatch(earlierHtml, /OURS server-authored revision draft/)
+
+const disclosed = structuredClone(decoded.data)
+disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = .8123 })
+disclosed.steps.changes_0.changes.forEach(change => { change.confidence = .9123 })
+disclosed.steps.extract.run.cost_known = false
+assert.match(render(Overview, { run: disclosed, retry() {} }), /unknown \(price not set\)/)
+assert.match(renderRun(disclosed), /unknown \(price not set\)/)
+assert.match(render(SavedRow, { row: { id: 'reference' }, run: disclosed, choose() {} }), /unknown \(price not set\)/)
+assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Specification[\s\S]*Confidence 0\.8123/)
+assert.match(render(Bids, { run: disclosed, retry() {} }), /Confidence 0\.8123/)
+assert.match(render(Changes, { run: disclosed, retry() {} }), /Confidence 0\.9123/)
+disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = 0 })
+assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence 0</)
+disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = null })
+assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence not recorded/)
+console.log('T33 render checks passed: server drafts, revision selection, confidence and unknown prices.')

@@ -19,7 +19,7 @@ def package(name: str, kind: str, **values: float) -> PackageRecord:
 
 def transformer(kva: float = 3000, **values: float) -> PackageRecord:
     return package("source", "transformer", **{
-        "kva": kva, "secondary_v": 480, "impedance_pct": 5.75, "phases": 3, "hz": 60,
+        "kva": kva, "secondary_v": 480, "impedance_pct": 5.75, "phases": 3, "hz": 60, "dry_type": 0,
         **values,
     })
 
@@ -129,6 +129,102 @@ def test_guaranteed_minimum_needs_no_nominal() -> None:
     source = transformer(impedance_min_pct=5.75)
     source.values.pop("impedance_pct")
     assert rules.fault_duty(source, board()).result == 62.8
+
+
+@pytest.mark.parametrize("dry_type,iec,nominal,minimum,current,basis", [
+    (0, False, 5.75, None, 67.8, "IEEE C57.12.00 liquid-immersed two-winding tolerance -7.5%"),
+    (0, False, 2.5, None, 160.4, "IEEE C57.12.00 liquid-immersed two-winding tolerance -10%"),
+    (1, False, 5.75, None, 69.7, "UL 1561 listed dry-type tolerance -10%"),
+    (None, False, 5.75, None, 69.7, "construction not stated: -10% used, which covers UL 1561 dry-type and IEEE liquid-immersed"),
+    (0, True, 5.75, None, 69.7, "IEC 60076-1 tolerance -10%"),
+    (1, True, 5.75, None, 69.7, "IEC 60076-1 tolerance -10%"),
+    (None, True, 5.75, None, 69.7, "IEC 60076-1 tolerance -10%"),
+    (0, False, 5.75, 5.75, 62.8, "guaranteed minimum %Z used; no tolerance applied"),
+    (1, False, 5.75, 5.75, 62.8, "guaranteed minimum %Z used; no tolerance applied"),
+    (None, False, 5.75, 5.75, 62.8, "guaranteed minimum %Z used; no tolerance applied"),
+    (1, True, 5.75, 5.75, 62.8, "guaranteed minimum %Z used; no tolerance applied"),
+])
+def test_fault_construction_tolerance(dry_type: int | None, iec: bool, nominal: float,
+                                      minimum: float | None, current: float, basis: str) -> None:
+    """FLA is 3608.439 A; divide by 0.0531875, 0.0225, 0.05175 or 0.0575, then 1000."""
+    source = transformer(impedance_pct=nominal)
+    if dry_type is None:
+        source.values.pop("dry_type")
+    else:
+        source.values["dry_type"].value = dry_type
+    if minimum is not None:
+        source.values.update(package("source", "transformer", impedance_min_pct=minimum).values)
+    out = rules.fault_duty(source, board(), iec=iec)
+    assert (out.result, out.state, out.needs) == (current, "INVESTIGATE", [])
+    assert basis in out.calc and any(basis in text for text in out.assumptions)
+    if iec:
+        # Change reruns recover the IEC flag from the previous screen's assumptions.
+        assert any("IEC 60076-1" in text for text in out.assumptions)
+    assert any(item.name == "dry_type" for item in out.inputs) == (dry_type is not None)
+
+
+@pytest.mark.parametrize("primary,table", [(13800, "450.3(A)"), (1000.001, "450.3(A)"),
+                                        (1000, "450.3(B)"), (480, "450.3(B)"), (None, None)])
+def test_secondary_table_uses_primary_voltage(primary: float | None, table: str | None) -> None:
+    source = transformer(kva=500)
+    if primary is not None:
+        source.values.update(package("source", "transformer", primary_v=primary).values)
+    out = rules.secondary_protection(source, board())
+    assert (out.state, out.result, out.limit, out.needs) == ("PASS", 600, 800, [])
+    if table is None:
+        assert "450.3(A)" in out.assumptions[0] and "450.3(B)" in out.assumptions[0]
+    else:
+        assert f"NEC Table {table}: primary {primary:g} V" in out.assumptions[0]
+        assert ("450.3(B)" if table == "450.3(A)" else "450.3(A)") not in out.assumptions[0]
+    assert any(item.name == "primary_v" for item in out.inputs) == (primary is not None)
+
+
+@pytest.mark.parametrize("rule,pair,name,value", [
+    (rules.fault_duty, lambda: (transformer(), board()), "dry_type", 1),
+    (rules.generator_ats, generator_pair, "x_base_kva", 600),
+    (rules.secondary_protection, lambda: (transformer(kva=500), board()), "primary_v", 13800),
+])
+@pytest.mark.parametrize("problem", ["unverified", "unit", "negative", "nan", "inf"])
+def test_optional_rule_inputs_keep_evidence_validation(rule, pair, name, value, problem) -> None:
+    source, load = pair()
+    source.values.update(package(source.package, source.type, **{name: value}).values)
+    item = source.values[name]
+    if problem == "unverified":
+        item.cite.verified = False
+    elif problem == "unit":
+        item.unit = "unknown"
+    else:
+        item.value = {"negative": -1, "nan": float("nan"), "inf": float("inf")}[problem]
+    out = rule(source, load)
+    assert not any(item.name == name for item in out.inputs)
+    if problem == "unverified":
+        if name == "dry_type":
+            assert out.result == 69.7 and not out.needs
+            assert "construction not stated" in out.calc
+        elif name == "x_base_kva":
+            assert out.state == "INDETERMINATE" and "lower bound" in out.calc
+        else:
+            assert out.state == "PASS" and "450.3(A)" in out.assumptions[0] and "450.3(B)" in out.assumptions[0]
+    else:
+        assert out.state == "INDETERMINATE" and any(name in need for need in out.needs)
+
+
+@pytest.mark.parametrize("name,value,rule,pair", [
+    ("dry_type", 2, rules.fault_duty, lambda: (transformer(), board())),
+    ("x_base_kva", 0, rules.generator_ats, generator_pair),
+    ("primary_v", 0, rules.secondary_protection, lambda: (transformer(kva=500), board())),
+])
+def test_optional_rule_inputs_reject_invalid_values(name, value, rule, pair) -> None:
+    source, load = pair()
+    source.values.update(package(source.package, source.type, **{name: value}).values)
+    out = rule(source, load)
+    assert out.state == "INDETERMINATE" and f"invalid input {name}" in out.needs
+
+
+@pytest.mark.parametrize("rule,name", [("fault_duty", "dry_type"), ("generator_ats", "x_base_kva"),
+                                    ("secondary_protection", "primary_v")])
+def test_new_inputs_trigger_change_reruns(rule: str, name: str) -> None:
+    assert name in rules.RULE_INPUTS[rule]["from"]
 
 
 def test_fault_pass_boundary_uses_unrounded_current() -> None:
@@ -391,10 +487,11 @@ def test_every_dispatch_pair_runs_without_exception(source_kind: str, load_kind:
 @pytest.mark.parametrize(("rule", "pair", "name", "state"), [
     (rule, pair, name, state) for rule, pair, name in RULE_CASES
     for state in ("PASS", "INVESTIGATE", "INDETERMINATE")
-    if not (rule is rules.generator_ats and state == "PASS")  # X″d base cannot be established by these inputs.
 ])
 def test_output_policy_and_evidence(rule, pair, name: str, state: str) -> None:
     source, load = pair()
+    if rule is rules.generator_ats and state == "PASS":
+        source.values.update(package(source.package, source.type, x_base_kva=500).values)
     if state == "INDETERMINATE":
         source.values.pop(name)
     elif state == "INVESTIGATE":
@@ -429,10 +526,10 @@ def test_fault_assumptions_on_all_states() -> None:
         assumptions = " ".join(out.assumptions)
         for phrase in ("utility treated as unlimited", "motor contribution not included",
                        "three-phase symmetrical only", "not valid for arc flash or ground faults",
-                       "IEEE C57.12.00", "90%", "our screening margin", "does not cover every motor load",
-                       "dry-type units may have a wider impedance tolerance",
+                       "90%", "our screening margin", "does not cover every motor load",
                        "use the guaranteed minimum %Z when the supplier states one"):
             assert phrase in assumptions
+        assert ("IEEE C57.12.00" if source.values.get("dry_type") else "construction not stated") in assumptions
         assert "upper bound" not in assumptions
 
 
@@ -548,6 +645,65 @@ def test_generator_review_example_remains_a_lower_bound() -> None:
         "FLA = 3125 x 1000 / (sqrt(3) x 480) = 3758.8 A; continuous rating 4000 A >= FLA 3758.8 A: True; "
         "I (lower bound) = 3758.7908 / (0.9 x 11.9 / 100) / 1000 = 35.10 kA; PASS line = 0.9 x WCR 42 = 37.8 kA (UL 1008)"
     )
+
+
+@pytest.mark.parametrize("base,rating,state,current", [
+    (4464, 65, "PASS", 50.13),
+    (4464, 42, "INVESTIGATE", 50.13),
+    (3125, 42, "PASS", 35.10),
+    (3124, 65, "INDETERMINATE", None),
+])
+def test_generator_stated_base_example(base: float, rating: float, state: str, current: float | None) -> None:
+    """Public example: 3758.7908 A / (11.9% x 3125/4464 x 0.9) / 1000 = 50.13 kA."""
+    source = package("generator", "generator", kva=3125, voltage_v=480, phases=3, hz=60,
+                     subtransient_x_pct=11.9, x_base_kva=base)
+    load = package("transfer", "ats", voltage_v=480, phases=3, hz=60, ampere_a=4000, wcr_ka=rating)
+    out = rules.check_interfaces([source, load], [caller(source, load)])[0]
+    assert (out.state, out.result) == (state, current)
+    assert any(item.name == "x_base_kva" and item.cite.verified for item in out.inputs)
+    assert "lower bound" not in out.model_dump_json()
+    if base < 3125:
+        assert out.needs == ["x_base_kva is below the generator rating; check the data sheet basis"]
+        assert "FLA" in out.calc and "continuous rating" in out.calc and "PASS line" not in out.calc
+    else:
+        assert not out.needs
+        assert f"X″d_gen = 11.9 x 3125 / {base:g}" in out.calc
+        assert "X″d min = 0.9 x" in out.calc and "PT-6008 -10% tolerance" in out.calc
+        if base == 4464:
+            assert out.result == pytest.approx(50.1, abs=0.5)
+            assert "8.330533 %" in out.calc and "7.497480 %" in out.calc
+
+
+def test_generator_stated_base_boundary_uses_unrounded_current() -> None:
+    source, load = generator_pair()
+    source.values.update(package("generator", "generator", x_base_kva=600).values)
+    # 601.40653 A / (12% x 500/600 x 0.9) / 1000 = 6.682294782 kA.
+    current = (500 * 1000 / (sqrt(3) * 480)) / (0.9 * (12 * (500 / 600)) / 100) / 1000
+    load.values["wcr_ka"].value = current / rules.PASS_FRACTION
+    assert rules.generator_ats(source, load).state == "PASS"
+    load.values["wcr_ka"].value -= 0.00001
+    assert rules.generator_ats(source, load).state == "INVESTIGATE"
+    load.values["wcr_ka"].value += 0.00002
+    assert rules.generator_ats(source, load).state == "PASS"
+
+
+@pytest.mark.parametrize("amps,state", [(400, "INVESTIGATE"), (800, "INDETERMINATE")])
+def test_generator_below_rating_base_keeps_other_checks(amps: float, state: str) -> None:
+    source, load = generator_pair()
+    source.values.update(package("generator", "generator", x_base_kva=499).values)
+    load.values["ampere_a"].value = amps
+    out = rules.generator_ats(source, load)
+    assert out.state == state and out.result is None
+    assert out.needs == ["x_base_kva is below the generator rating; check the data sheet basis"]
+
+
+def test_generator_base_conversion_underflow_is_indeterminate() -> None:
+    source, load = generator_pair()
+    source.values.update(package("generator", "generator", x_base_kva=1e308).values)
+    source.values["subtransient_x_pct"].value = 1e-300
+    out = rules.generator_ats(source, load)
+    assert out.state == "INDETERMINATE" and out.result is None
+    assert "fault current outside supported numeric range" in out.needs
 
 
 def test_generator_tolerance_moves_lower_bound_above_screening_line() -> None:

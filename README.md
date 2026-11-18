@@ -10,7 +10,7 @@ Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students div
 
 On a data center job, the transformer and the switchboard are often bought from different suppliers. A public RFQ says it outright: the two bids "will be considered and awarded separately" (EBMUD RFQ 2406, p. 3). Each supplier's submittal is checked against its own section of the spec. Nobody owns the interface.
 
-Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. But IEEE C57.12.00 allows -7.5% on impedance, so the fault current at the switchboard can reach 3,608 A ÷ 5.32% = **67.8 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
+Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. The submittal does not say whether the unit is liquid-filled or dry-type, so the screen uses the wider -10% impedance tolerance (UL 1561 dry-type; it also covers IEEE C57.12.00's -7.5% for liquid-filled units). The fault current at the switchboard can then reach 3,608 A ÷ 5.175% = **69.7 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
 
 ## Run it
 
@@ -82,6 +82,8 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 ## How it decides
 
 - **The model proposes, code decides the numbers.** The model reads documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model from a quote that code has found on the page; it carries a lower confidence and `decided_by: "model"`, so a reviewer can filter for it. In the demo, 147 of 209 findings are of this kind.
+- **Every output states its confidence.** Findings and interface screens as before; requirements 0.90 (numeric, parsed in code) or 0.80 (words); changes, re-pointed findings and dates 0.95 when code computed them from verified inputs, 0.75 for a date whose lead time has no cite, and 0.60 for anything also handed to a person. These are policy values, not yet calibrated on real labels.
+- **Cost is never shown as free by mistake.** When a model is called without a configured price, the run says the cost is unknown instead of $0.
 - **No value without its quote.** A quote must be on its cited page and must contain the value (numbers compared after unit conversion, token by token, so 5.75 never matches 15.75). Anything else is rejected and counted. The service re-checks every quote again at the tool boundary; it never trusts a "verified" flag it receives.
 - **The extractor only classifies text we give it.** Every sentence, list item and table row in the page range gets an id. The model must classify each one, so coverage is counted, not estimated.
 - **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, a value negated in its own sentence ("is not rated 65 kA"), a standard named only in an exception, a "shall" sentence the model did not extract, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check. New package ratings are still screened: the text comparison and the interface re-run are separate.
@@ -89,12 +91,12 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 | Rule | Check | Basis |
 |---|---|---|
-| Fault duty | Available fault current at the transformer secondary vs the switchboard's short-circuit rating (NEC 110.9, 110.10) | FLA ÷ Zmin; IEEE C57.12.00 impedance tolerance for liquid-immersed units (-7.5% above 2.5% Z, else -10%), or the guaranteed minimum if stated. A UL 1561 dry-type allows -10% (about 2.7% more current); X/R is not checked |
+| Fault duty | Available fault current at the transformer secondary vs the switchboard's short-circuit rating (NEC 110.9, 110.10) | FLA ÷ Zmin. Tolerance from the construction the submittal states: liquid-immersed, IEEE C57.12.00 (-7.5% above 2.5% Z, else -10%); dry-type, UL 1561 (-10%); not stated, -10%. A guaranteed minimum %Z replaces the tolerance. X/R is not checked |
 | Voltage match | Source vs load voltage, phases, frequency | ANSI C84.1 / NEMA MG-1 utilization voltages (460 V motors on 480 V systems); a board's or transfer switch's voltage rating is a maximum (a 600 V board on a 480 V system) |
-| Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(A) for primaries over 1000 V, 450.3(B) otherwise; next standard size per NEC 240.6(A) for fuses and fixed-trip breakers only; an adjustable trip counts at its highest setting |
+| Secondary protection | Main breaker vs 125% of transformer secondary current | NEC Table 450.3(A) or 450.3(B), chosen from the quoted primary voltage (over or up to 1000 V); next standard size per NEC 240.6(A) for fuses and fixed-trip breakers only; an adjustable trip counts at its highest setting |
 | UPS bypass | Source within the UPS bypass voltage and frequency range; the UPS needs no more wires than the source has (a quoted wye secondary such as 480Y/277 V counts as 4-wire) | UPS data sheet values |
 | Chiller feeder | Conductor ampacity ≥ MCA; breaker ≤ MOCP | Chiller data sheet values |
-| Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice. Fault current = FLA ÷ (X″d less 10% tolerance): a lower bound, because data sheets print X″d on the alternator's kVA base, which our inputs do not carry. It can show a problem but cannot clear one. UL 1008 withstand and closing rating with our 10% margin; the rating's basis (time-based, specific breaker or fuse) is the engineer's |
+| Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice. Fault current = FLA ÷ (X″d less 10% tolerance), with X″d moved to the generator's kVA base when the data sheet states its base. Without that base the current is a lower bound: it can show a problem but cannot clear one. UL 1008 withstand and closing rating with our 10% margin; the rating's basis (time-based, specific breaker or fuse) is the engineer's |
 | Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 1000 V phase-to-phase | NEC 230.95, 215.10 and 240.13 (2023 and 2026 thresholds; under the 2020 NEC, 215.10 stops at 600 V). Solid grounding assumed (a wye rating does not exclude high-resistance grounding, which is exempt); the breaker counts at its highest setting; engineer reviews exceptions |
 
 ## Results so far
@@ -111,7 +113,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 457 of 457 | all |
+| Quotes re-found on their page | 458 of 458 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
@@ -141,10 +143,10 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | `check_submittal`, one supplier document | about $0.019 | about 46 s |
 | `build_package`, one document | about $0.004 | about 13 s |
 | Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
-| Whole demo project, live | $0.150 | 209 s |
+| Whole demo project, live (recorded 19 Nov) | $0.145 | 200 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 209 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 457 quotes in that output is re-found on its page by a separate pass that uses no model. We have not timed a person doing the same check.
+**What 200 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 458 quotes in that output is re-found on its page by a separate pass that uses no model. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
@@ -164,7 +166,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py
-tests/           1341 tests covering the edge cases listed in the build plan
+tests/           1536 tests covering the edge cases listed in the build plan
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.

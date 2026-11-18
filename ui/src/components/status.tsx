@@ -27,6 +27,11 @@ export function StatusBadge({ value }: { value: StatusValue }) {
   return <Tooltip content={status.meaning}><Badge tone={status.tone}>{status.label}</Badge></Tooltip>
 }
 
+/** Confidence metadata uses the same treatment for findings, requirements and changes. */
+export function Confidence({ value }: { value?: number | null }) {
+  return <span className="text-xs text-muted-foreground">Confidence {value ?? 'not recorded'}</span>
+}
+
 export const interfaceStates: State[] = ['PASS', 'INVESTIGATE', 'INDETERMINATE']
 export const verdictStates: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 

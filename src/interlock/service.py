@@ -29,7 +29,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from interlock import (
     changes,
@@ -316,10 +316,12 @@ def _change_report(results: list[ChangeResult]) -> ChangeResult | None:
         same_document=all(r.same_document for r in results), addendum_like=any(r.addendum_like for r in results),
         changes=[c for r in results for c in r.changes], repointed=[p for r in results for p in r.repointed],
         rerun=[i for r in results for i in r.rerun], untouched=[k for r in results for k in r.untouched],
+        study_update_request=next((r.study_update_request for r in reversed(results)
+                                   if r.study_update_request is not None), None),
         counts=dict(sum((Counter(r.counts) for r in results), Counter())),
         needs_human=[n for r in results for n in r.needs_human],
         run=RunInfo(tool="check_changes", seconds=sum(r.run.seconds for r in results),
-                    cost_usd=sum(r.run.cost_usd for r in results)))
+                    cost_usd=sum(r.run.cost_usd for r in results), cost_known=all(r.run.cost_known for r in results)))
 
 
 def _previous_settings(previous: list[InterfaceResult]) -> tuple[bool, bool, PackageRecord | None]:
@@ -340,7 +342,7 @@ def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
                   links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
                   series_forbidden: bool | None = None, iec: bool | None = None,
-                  utility: PackageRecord | None = None) -> ChangeResult:
+                  utility: PackageRecord | None = None, project: str = "") -> ChangeResult:
     """Diff the text unless it is an instruction addendum or unrelated; re-screen touched rules.
 
     The text diff and the interface re-run are independent: package snapshots carry their own
@@ -349,7 +351,7 @@ def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None
     it replaces; a utility is re-verified from its quoted fault level. An explicit value wins."""
     inputs = {"old_doc": old_doc, "new_doc": new_doc, "findings": findings, "old_packages": old_packages,
                   "new_packages": new_packages, "links": links, "previous": previous,
-                  "series_forbidden": series_forbidden, "iec": iec, "utility": utility}
+                  "series_forbidden": series_forbidden, "iec": iec, "utility": utility, "project": project}
     empty = ChangeResult(same_document=False, run=RunInfo(tool="check_changes"))
     def action() -> ChangeResult:
         _, old = _load(old_doc)
@@ -389,6 +391,9 @@ def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None
             for change in output.changes:
                 if change.class_ != "layout":
                     change.affected_interfaces = [_key(r) for r in output.rerun]
+        if any(item.state == "INVESTIGATE" for item in output.rerun):
+            from interlock.export import study_update_request
+            output.study_update_request = study_update_request(output.rerun, project)
         output.counts = dict(Counter(c.class_ for c in output.changes) + Counter(r.status for r in output.repointed))
         return output
     return _call("check_changes", inputs, empty, action)
@@ -496,13 +501,69 @@ def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: dict) 
     summary["steps"].append(step)
 
 
+def _manifest_fields(config: dict) -> None:
+    """Name malformed manifest fields before orchestration dereferences them."""
+    def fields(value: object, where: str, required: dict, optional: dict | None = None) -> None:
+        if not isinstance(value, dict):
+            raise InputError(f"{where} must be an object")
+        for name, kind in (required | (optional or {})).items():
+            if name not in value:
+                if name in required:
+                    verb = "is missing" if where == "manifest" else "has no"
+                    raise InputError(f"{where} {verb} '{name}'")
+                continue
+            if type(value[name]) is not kind:
+                description = {dict: "an object", list: "a list", str: "text", int: "an integer", bool: "true or false"}
+                raise InputError(f"{where} '{name}' must be {description[kind]}")
+
+    fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
+           "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool})
+    fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
+    names = set()
+    for index, entry in enumerate(config.get("packages", [])):
+        where = f"package '{entry['name']}'" if isinstance(entry, dict) and "name" in entry else f"package {index + 1}"
+        fields(entry, where, {"name": str, "type": str, "spec_section": str}, {"submittal": str})
+        if entry["type"] not in PARAMS:
+            raise InputError(f"{where} has unknown type '{entry['type']}'")
+        names.add(entry["name"])
+    for index, entry in enumerate(config.get("links", [])):
+        fields(entry, f"link {index + 1}", {"from": str, "to": str})
+        for name in (entry["from"], entry["to"]):
+            if name not in names:
+                raise InputError(f"link {index + 1} names unknown package '{name}'")
+    for index, entry in enumerate(config.get("changes", [])):
+        fields(entry, f"change {index + 1}", {"old": str, "new": str}, {"package": str})
+    if config.get("bids"):
+        fields(config["bids"], "bids", {"package": str, "bids": list})
+        for index, entry in enumerate(config["bids"]["bids"]):
+            where = f"bid {index + 1}"
+            fields(entry, where, {"bidder": str, "doc": str})
+            if entry.get("price") is not None:
+                if type(entry["price"]) not in (int, float):
+                    raise InputError(f"{where} 'price' must be a number")
+                fields(entry, where, {"currency": str, "price_page": int, "price_quote": str})
+
+
+def _project_reason(exc: Exception) -> str:
+    """Expose input field problems while keeping unexpected implementation details private."""
+    if isinstance(exc, InputError):
+        return _plain(str(exc))
+    if isinstance(exc, KeyError):
+        return _plain(f"manifest is missing '{exc.args[0]}'")
+    if isinstance(exc, ValidationError):
+        error = exc.errors(include_url=False, include_input=False)[0]
+        field = ".".join(str(part) for part in error["loc"]) or "value"
+        return _plain(f"manifest field '{field}': {error['msg']}")
+    return "project could not finish; check the manifest and document files"
+
+
 def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
     """Save each project step, a workbook and an audited summary without raising."""
     from concurrent.futures import ThreadPoolExecutor
     from contextvars import copy_context
 
     started = time.perf_counter()
-    summary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "seconds": 0.0, "error": None}
+    summary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "cost_known": True, "seconds": 0.0, "error": None}
     token = None
     dest = None
     manifest = None
@@ -520,17 +581,23 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         try:
             return action()
         except Exception as exc:  # noqa: BLE001 - one malformed step must not stop the project
-            empty.error = _plain(str(exc)) if isinstance(exc, InputError) else f"step error ({type(exc).__name__})"
+            empty.error = _project_reason(exc)
             return empty
 
     try:
         dest = resolve_out_dir(out_dir)
         dest.mkdir(parents=True, exist_ok=True)
         manifest = Path(manifest_path).resolve()
-        config = json.loads(manifest.read_text(encoding="utf-8"))
+        try:
+            config = json.loads(manifest.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise InputError("manifest file was not found") from None
+        except (UnicodeError, json.JSONDecodeError):
+            raise InputError("manifest is not UTF-8 JSON") from None
         if not isinstance(config, dict):
             config = {}
             raise InputError("manifest must be an object")
+        _manifest_fields(config)
         summary["project"] = str(config.get("project", ""))[:200]
         # The revisions in manifest order, so a reader can title each changes_<i> file.
         summary["revisions"] = [{"old": Path(str(c.get("old", ""))).name, "new": Path(str(c.get("new", ""))).name,
@@ -642,7 +709,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                 findings = [{"id": r.id, "page": r.page, "quote": r.quote} for r in extracted.requirements]
             revision = save(f"changes_{index}", check_changes(entry["old"], entry["new"], findings,
                             screen_records(packages) if after else None, screen_records(after) if after else None, links, previous,
-                            config.get("series_forbidden", False), config.get("iec", False)))
+                            config.get("series_forbidden", False), config.get("iec", False), project=config.get("project", "")))
             revisions.append(revision)
             if after and not revision.error:  # the substitution's ratings stand even when its text is a new document
                 packages = after
@@ -686,7 +753,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             save("dates", attempt(DateRun(run=RunInfo(tool="date_consequence")),
                                   lambda: date_consequence([DateItem.model_validate(p) for p in config["dates"]])))
     except Exception as exc:  # noqa: BLE001 - manifest errors use the summary error field
-        summary["error"] = _plain(str(exc)) if isinstance(exc, InputError) else f"project error ({type(exc).__name__})"
+        summary["error"] = _project_reason(exc)
     finally:
         if dest is not None:
             try:
@@ -701,6 +768,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
             _folder.reset(token)
     summary["counts"] = dict(Counter(type(p).__name__ for p in outputs))
     summary["cost_usd"] = sum(p.run.cost_usd for p in outputs)
+    summary["cost_known"] = all(p.run.cost_known for p in outputs)
     summary["seconds"] = time.perf_counter() - started
     try:
         dest = resolve_out_dir(out_dir)

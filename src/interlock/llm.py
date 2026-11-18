@@ -120,6 +120,7 @@ class LLM:
         self.output_tokens = 0
         self.seconds = 0.0
         self.cache_hits = 0
+        self._live_called = False
         self.cost_usd = 0.0
         default_prices = self.provider == "anthropic" and self.model == "claude-opus-5-5"
         self.price_in = _price(self.settings.get("INTERLOCK_PRICE_IN") or ("4.00" if default_prices else None))
@@ -214,6 +215,8 @@ class LLM:
         started = time.perf_counter()
         tokens_in = tokens_out = 0
         parsed = entry = exc = None
+        with self._lock:
+            self._live_called = True
         try:
             reply = complete(self.client, self.model, system, user, schema, self.effort)
             tokens_in, tokens_out = reply.input_tokens, reply.output_tokens
@@ -258,5 +261,6 @@ class LLM:
         return RunInfo(
             tool=tool, model=self.model, input_tokens=self.input_tokens,
             output_tokens=self.output_tokens, cost_usd=self.cost_usd,
+            cost_known=self.cost_known or not self._live_called,
             seconds=self.seconds, cache_hits=self.cache_hits, log_id=self.log_id,
         )

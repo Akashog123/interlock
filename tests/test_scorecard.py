@@ -375,7 +375,7 @@ def _predicted(pred: Path, kva: float) -> None:
                               cite=Cite(doc="ours_x", page=1, quote=f"{key}: {value}", verified=True))
             for key, value in values.items()})
     results = interfaces.check_interfaces(
-        [record("source", "transformer", kva=kva, secondary_v=480, impedance_pct=5.75),
+        [record("source", "transformer", kva=kva, secondary_v=480, impedance_pct=5.75, dry_type=0),
          record("board", "switchboard", sccr_ka=65)], [Link(from_package="source", to_package="board", source="caller")])
     save(pred / "interfaces.json", InterfaceRun(results=results, run=RunInfo(tool="check_interfaces")).model_dump())
 

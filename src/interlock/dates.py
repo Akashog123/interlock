@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 from math import isfinite
 
-from interlock.schema import DateItem, DateResult
+from interlock.schema import CONFIDENCE, DateItem, DateResult
 
 
 def _days(weeks: float) -> int:
@@ -30,14 +30,18 @@ def date_consequence(items: list[DateItem], today: date) -> list[DateResult]:
             raise ValueError("order-by date is outside the supported calendar range") from None
         spare_min, spare_max = (earliest - today).days, (latest - today).days
         state = "past_order_by" if spare_max < 0 else "at_risk" if spare_min < 0 else "on_track"
+        cited = item.cite is not None and item.cite.verified
+        source = (f"lead time from {item.cite.doc}, page {item.cite.page}" if cited else
+                  "lead time typed by the caller, no cite")
         calc = (
             f"earliest: {item.required_on_site} - ceil({item.lead_time_weeks_max} weeks * 7) "
             f"({long_days} days) - {item.review_days} review days = {earliest}; "
             f"latest: {item.required_on_site} - ceil({item.lead_time_weeks_min} weeks * 7) "
             f"({short_days} days) - {item.review_days} review days = {latest}; "
             f"spare days: {earliest} - {today} = {spare_min}, {latest} - {today} = {spare_max}; "
-            "calendar days, no holidays"
+            f"calendar days, no holidays; {source}"
         )
         results.append(DateResult(item=item.item, order_by_earliest=earliest, order_by_latest=latest,
-                                  spare_days_min=spare_min, spare_days_max=spare_max, state=state, calc=calc))
+                                  spare_days_min=spare_min, spare_days_max=spare_max, state=state, calc=calc,
+                                  confidence=CONFIDENCE["code_calc" if cited else "code_calc_uncited"]))
     return results

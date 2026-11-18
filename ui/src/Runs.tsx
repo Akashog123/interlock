@@ -22,7 +22,7 @@ export function SavedRow({ row, run, choose }: { row: SavedRun; run: RunData; ch
   const summary = detail?.summary ?? row
   const errors = errorCount(summary, detail?.steps)
   let cost = 'Checking recorded answers…'
-  if (resource.result?.error) cost = 'USD 0.000 · replay status unavailable'
+  if (resource.result?.error) cost = 'Cost unavailable · replay status unavailable'
   if (detail || row.cost_usd !== 0) cost = runCost(summary, detail?.steps)
   return <TableRow data-selected={row.id === run.id} className="cursor-pointer hover:bg-accent" onClick={event => {
     if (!(event.target as HTMLElement).closest('a,button')) choose()
@@ -142,7 +142,7 @@ function Tools({ run }: { run: RunData }) {
     </TableRow></TableHeader>
     <TableBody>{tools.map(row => <TableRow key={row.tool}>
       <TableCell>{row.tool}</TableCell><TableCell className="text-right" data-label="Calls">{row.calls}</TableCell>
-      <TableCell className="text-right" data-label="Cost">{usd(row.cost)}</TableCell>
+      <TableCell className="text-right" data-label="Cost">{row.costKnown ? usd(row.cost) : 'unknown (price not set)'}</TableCell>
       <TableCell className="text-right" data-label="Seconds">{number(row.seconds)}</TableCell>
     </TableRow>)}</TableBody>
   </Table>

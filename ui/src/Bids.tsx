@@ -7,7 +7,7 @@ import { FileRef, Quote, ShowPage } from './components/evidence'
 import { TabBar } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge, statuses } from './components/status'
+import { Confidence, StatusBadge, statuses } from './components/status'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
@@ -128,6 +128,7 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
             </summary>
             <p className="pt-2 text-xs text-muted-foreground">{row.requirement?.verified
               ? `“${row.requirement.quote}”` : 'Needs a person: no verified requirement quote recorded.'}</p>
+            {row.requirement && <Confidence value={row.requirement.confidence} />}
           </details></TableCell>
           {matrix.bidders.map(bidder => <TableCell key={bidder} data-label={`Bidder ${bidder}`}>
             <MatrixCell run={run} finding={row.cells.find(cell => cell.bidder === bidder)?.finding}

@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from interlock.dates import date_consequence
-from interlock.schema import DateItem
+from interlock.schema import CONFIDENCE, Cite, DateItem
 
 
 def item(**changes) -> DateItem:
@@ -21,6 +21,18 @@ def test_hand_worked_range_and_arithmetic():
     assert result.state == "on_track"
     for text in ["2027-03-01", "42 days", "28 days", "3 review days", "2027-01-15", "2027-01-29", "2027-01-01", "calendar days, no holidays"]:
         assert text in result.calc
+
+
+@pytest.mark.parametrize("verified", [True, False, None])
+def test_confidence_and_lead_time_assumption_follow_verified_cite(verified):
+    cite = None if verified is None else Cite(doc="ours_lead_time", page=2,
+                                             quote="Lead time: 4 to 6 weeks", verified=verified)
+    result = date_consequence([item(cite=cite)], date(2027, 1, 1))[0]
+    assert result.confidence == CONFIDENCE["code_calc" if verified else "code_calc_uncited"]
+    source = "lead time from ours_lead_time, page 2" if verified else "lead time typed by the caller, no cite"
+    assert result.calc.count(source) == 1
+    assert result.order_by_earliest == date(2027, 1, 15)
+    assert result.order_by_latest == date(2027, 1, 29)
 
 
 def test_min_greater_than_max_is_a_plain_validation_error():

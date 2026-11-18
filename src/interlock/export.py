@@ -24,12 +24,12 @@ from interlock.schema import (
 )
 
 _RULES = {
-    "fault_duty": "Compare the screened available short-circuit current with the equipment rating; our 10% margin does not cover every motor load",
+    "fault_duty": "Screen short-circuit current using minimum %Z or construction tolerance (unknown: -10%); our 10% margin does not cover every motor load",
     "voltage_match": "Screen source voltage against the equipment maximum or load utilization rating, with matching phases and frequency; slash ratings not checked",
-    "secondary_protection": "Screen the main breaker at 125% secondary FLA (NEC 450.3(A) above 1000 V primary, 450.3(B) otherwise); secondary protection is not always required; under 450.3(B) next size up is for fuses and non-adjustable breakers only; adjustable trip counts at its maximum setting (240.6(B))",
+    "secondary_protection": "Screen main at 125% secondary FLA, next size up: NEC 450.3(A) above 1000 V primary, 450.3(B) otherwise (both if unknown); secondary protection not always required; table exceptions need review",
     "ups_bypass": "Check bypass voltage, frequency and wiring against the UPS input requirements; neutral depends on the feeder; generator frequency synchronisation not screened",
     "chiller_feeder": "Check feeder ampacity and overcurrent protection against the chiller ratings; Max Fuse permits fuses only; chiller short-circuit rating not checked",
-    "generator_ats": "Screen transfer switch maximum voltage, phases, frequency and continuous rating; generator fault current includes -10% X″d tolerance and is a lower bound with unknown kVA base; WCR basis and utility-side fault current not checked",
+    "generator_ats": "Screen ATS ratings; convert X″d to generator kVA base, then -10%; unknown base: lower bound, below rating: needs basis; WCR basis and utility-side fault current not checked",
     "ground_fault": "Confirm ground-fault protection of equipment on the main, or the exception that applies",
 }
 _COLORS = {

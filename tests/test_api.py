@@ -30,6 +30,21 @@ def client(tmp_path, monkeypatch):
     return TestClient(api.create_app(), base_url="http://localhost:8770")
 
 
+def test_detail_preserves_draft_confidence_and_cost_known(client, tmp_path):
+    folder = tmp_path / "runs/demo"
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    summary["cost_known"] = False
+    (folder / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    change = {"study_update_request": "OURS server draft", "changes": [{"confidence": .9}],
+              "run": {"cost_usd": 0, "cost_known": False}}
+    (folder / "changes_0.json").write_text(json.dumps(change), encoding="utf-8")
+    response = client.get("/api/runs/demo")
+    assert response.status_code == 200
+    result = response.json()
+    assert result["summary"]["cost_known"] is False
+    assert result["steps"]["changes_0"] == change
+
+
 @pytest.mark.parametrize("endpoint", ["/api/runs/demo/reviews", "/api/runs"])
 @pytest.mark.parametrize("content_type", ["text/plain", "application/json"])
 def test_cross_site_posts_are_refused_before_work(client, monkeypatch, tmp_path, endpoint, content_type):

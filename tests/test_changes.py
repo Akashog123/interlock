@@ -15,7 +15,7 @@ from interlock.changes import (
 )
 from interlock.docs import load, norm, on_page
 from interlock.interfaces import RULE_INPUTS as INTERFACE_INPUTS
-from interlock.schema import Change, Cite, PackageRecord, PackageValue
+from interlock.schema import CONFIDENCE, Change, Cite, PackageRecord, PackageValue
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +86,7 @@ def test_split_merge_is_one_edit_or_no_change(reverse, edited):
     if edited:
         assert len(changes) == 1 and changes[0].type == "modified"
         assert changes[0].class_ == "wording"
+        assert changes[0].confidence == CONFIDENCE["code_calc"]
         assert "deliver the equipment" in changes[0].old.text
         assert "deliver the equipment" in changes[0].new.text
     else:
@@ -191,6 +192,45 @@ def test_added_removed_and_occurrence_counts():
     assert removed[0].requirement and added[0].requirement
     duplicate = diff_versions([old[0] + " " + old[0]], old)
     assert len(duplicate) == 1 and duplicate[0].type == "removed"
+
+
+@pytest.mark.parametrize("old, new", [
+    (["Capacity Rating: 500 kVA"], ["Capacity Rating: 750 kVA"]),
+    (["Provide copper windings."], ["Provide aluminum windings."]),
+    (["Drawing 509.50-E-103 applies."], ["Drawing 509.50- E-103 applies."]),
+    ([], ["Provide copper windings."]),
+    (["Provide copper windings."], []),
+])
+def test_clean_changes_have_code_confidence(old, new):
+    changes = diff_versions(old, new)
+    assert changes and all(c.confidence == CONFIDENCE["code_calc"] for c in changes)
+
+
+def test_unpaired_replacement_changes_need_review():
+    changes = diff_versions(["AAAAAAAAAAAAAAAAAAAA."], ["ZZZZZZZZZZZZZZZZZZZZ."])
+    assert {c.type for c in changes} == {"added", "removed"}
+    assert all(c.confidence == 0.60 for c in changes)
+
+
+@pytest.mark.parametrize("quote, new, status, policy", [
+    ("Capacity Rating: 500 kVA", ["Capacity Rating: 500 kVA"], "unchanged", "code_calc"),
+    ("Capacity Rating: 500 kVA", ["", "Capacity Rating: 500 kVA"], "moved", "code_calc"),
+    ("Capacity Rating: 500 kVA", ["Fresh fruit."], "removed", "code_calc"),
+    ("Capacity Rating: 500 kVA", ["Capacity Rating: 750 kVA"], "stale", "code_calc"),
+    ("Capacity Rating: 500 kVA", ["Capacity Rating: 0.5 MVA"], "stale", None),
+    ("Specified Capacity Rating: 500 kVA", ["Nominal Capacity Rating: 500 kVA"], "stale", None),
+])
+def test_repoint_confidence_tracks_code_compared_values(quote, new, status, policy):
+    point = repoint([{"id": "R1", "page": 1, "quote": quote}], [quote], new)[0]
+    assert point.status == status
+    assert point.confidence == (CONFIDENCE[policy] if policy else 0.60)
+
+
+def test_wording_stale_repoint_has_review_confidence():
+    quote = "The supplier shall provide copper windings."
+    point = repoint([{"id": "R1", "page": 1, "quote": quote}], [quote],
+                    [quote.replace("copper", "aluminum")])[0]
+    assert point.status == "stale" and point.confidence == 0.60
 
 
 @pytest.mark.parametrize("reverse", [False, True])

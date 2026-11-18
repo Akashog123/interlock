@@ -15,7 +15,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client._memory import InMemoryTransport
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
-from test_service import FakeLLM, demo, fake_export, page_file, tiny_project
+from test_service import FakeLLM, demo, fake_export, package, page_file, tiny_project
 from test_service import tmp_path as scratch_path
 
 from interlock import server, service
@@ -121,10 +121,48 @@ def test_spec_demo_structured_content_validates(tmp_path):
             assert not reply.is_error
             result = InterfaceRun.model_validate(reply.structured_content)
             assert result.error is None
-            assert (result.results[0].result, result.results[0].state) == (67.8, "INVESTIGATE")
+            assert (result.results[0].result, result.results[0].state) == (69.7, "INVESTIGATE")
             assert result.study_update_request
             assert all(i.cite.verified for r in result.results for i in r.inputs)
     run_async(check())
+
+
+@pytest.mark.parametrize("transport", ["memory", "stdio", "http"])
+def test_changes_draft_survives_mcp_transport(tmp_path, transport):
+    before, links = demo(tmp_path)
+    replacement = package(tmp_path, "replacement", "transformer", kva=3000, secondary_v=480,
+                          impedance_pct=5.5, phases=3, hz=60)
+    replacement.package = "source"
+
+    async def check():
+        async with session_for(transport, tmp_path) as session:
+            tools = await session.list_tools()
+            description = next(tool.description for tool in tools.tools if tool.name == "check_changes")
+            assert "study_update_request" in description and "draft" in description
+            reply = await session.call_tool("check_changes", {
+                "old_doc": before[0].doc, "new_doc": replacement.doc,
+                "old_packages": [p.model_dump(mode="json") for p in before],
+                "new_packages": [p.model_dump(mode="json") for p in [replacement, before[1]]],
+                "links": [link.model_dump(mode="json") for link in links], "project": "OURS project"})
+            result = ChangeResult.model_validate(reply.structured_content)
+            assert not reply.is_error and result.error is None
+            assert any(row.state == "INVESTIGATE" for row in result.rerun)
+            assert result.study_update_request
+            if transport == "stdio":  # subprocess uses the actual shared exporter
+                assert "OURS project" in result.study_update_request
+                assert "This screen is not a fault study." in result.study_update_request
+    run_async(check())
+
+
+def test_mock_amber_narrates_server_draft_once():
+    import mock_amber
+
+    result = ChangeResult(same_document=True, study_update_request="OURS server draft\nOURS final draft line",
+                          run=service.RunInfo(tool="check_changes"))
+    text = "\n".join(mock_amber.narrate("check_changes", result.model_dump(mode="json")))
+    assert text.count("OURS server draft") == 1 and "OURS final draft line" in text
+    result.study_update_request = None
+    assert "study request:" not in "\n".join(mock_amber.narrate("check_changes", result.model_dump(mode="json")))
 
 
 def test_exception_does_not_end_session(tmp_path, monkeypatch):

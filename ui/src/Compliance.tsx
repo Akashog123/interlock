@@ -7,15 +7,16 @@ import { FileRef, PageImage, Quote } from './components/evidence'
 import { ListDetail, listRow, StatFilter } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge, StatusLegend, statuses, verdictStates } from './components/status'
+import { Confidence, StatusBadge, StatusLegend, statuses, verdictStates } from './components/status'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
 import { Dialog } from './components/ui/dialog'
 import { Label, NativeSelect, Textarea } from './components/ui/form'
 
-function DocumentEvidence({ title, cite, missing }: { title: string; cite?: Cite | null; missing: string }) {
+function DocumentEvidence({ title, cite, missing, confidence }: { title: string; cite?: Cite | null; missing: string; confidence?: number | null }) {
   return <Card className="grid content-start gap-3">
-    <CardHeader title={title} meta={cite && <FileRef doc={cite.doc} page={cite.page} />} className="mb-0" />
+    <CardHeader title={title} meta={cite && <><FileRef doc={cite.doc} page={cite.page} />
+      {confidence !== undefined && <Confidence value={confidence} />}</>} className="mb-0" />
     {cite ? <><PageImage cite={cite} /><Quote cite={cite} page={false} /></> : <EmptyState>{missing}</EmptyState>}
   </Card>
 }
@@ -57,8 +58,8 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
         <StatusBadge value={finding.verdict} />
         <span className="font-mono text-xs text-muted-foreground">{finding.requirement_id}</span>
         {requirement && label(requirement.parameter)}
-      </span>} meta={`Confidence ${finding.confidence} · decided by ${finding.decided_by === 'none'
-        ? 'a person is needed' : finding.decided_by}`} className="mb-0" />
+      </span>} meta={<><Confidence value={finding.confidence} /><span>· decided by {finding.decided_by === 'none'
+        ? 'a person is needed' : finding.decided_by}</span></>} className="mb-0" />
       <p>{finding.reason}</p>
       {finding.needs.length > 0 && <div className="grid gap-2">
         <h3>What to check</h3>
@@ -93,7 +94,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
       </div>}
     </Card>
     <div className="grid min-w-0 gap-3 @min-[700px]:grid-cols-2">
-      <DocumentEvidence title="Specification" cite={requirement}
+      <DocumentEvidence title="Specification" cite={requirement} confidence={requirement?.confidence ?? null}
         missing="Needs a person: the source requirement is missing from this run." />
       <DocumentEvidence title="Supplier document" cite={supplier} missing={missing} />
     </div>
@@ -196,6 +197,7 @@ export default function Compliance({ run, query, retry, reviewed }: {
                 <span className="truncate text-xs text-muted-foreground">
                   {requirement?.verified ? requirement.quote : 'Needs a person: quote not verified'}
                 </span>
+                {requirement && <Confidence value={requirement.confidence} />}
               </button>
             })}</div>}
         </Card>}

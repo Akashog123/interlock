@@ -138,6 +138,31 @@ try {
   assert.deepEqual((await getRun('ours')).data?.steps, {}, 'Older runs keep proof absent instead of inserting zeros')
   console.log('T21 API checks passed: proof fixtures, malformed blocks, partial checks and older runs.')
   console.log('API checks passed: network, HTTP, JSON, malformed blocks and highlight states.')
+  const transport = Object.fromEntries(['extract', 'changes_1'].map(key =>
+    [key, JSON.parse(readFileSync(`fixtures/demo_run/${key}.json`, 'utf8'))]))
+  transport.extract.run.cost_known = false
+  transport.extract.requirements[0].confidence = .8
+  transport.changes_1.study_update_request = 'OURS exact server draft'
+  transport.changes_1.changes.forEach((change: { confidence?: number }) => { change.confidence = .9 })
+  globalThis.fetch = async () => Response.json({ summary: { cost_known: false }, steps: transport, reviews: [] })
+  const transported = await getRun('ours')
+  assert.ok(transported.data)
+  assert.deepEqual(transported.data.steps, transport)
+  for (const [key, field, value] of [
+    ['extract', 'confidence', '0.8'], ['extract', 'confidence', 1.1],
+    ['changes_1', 'study_update_request', 3], ['changes_1', 'confidence', -.1],
+    ['extract', 'cost_known', 'false'],
+  ] as const) {
+    const bad = structuredClone(transport)
+    if (field === 'confidence') (key === 'extract' ? bad[key].requirements : bad[key].changes)[0][field] = value
+    else if (field === 'cost_known') bad[key].run[field] = value
+    else bad[key][field] = value
+    globalThis.fetch = async () => Response.json({ summary: {}, steps: bad, reviews: [] })
+    assert.ok(stepError((await getRun('ours')).data?.steps[key]))
+  }
+  globalThis.fetch = async () => Response.json({ summary: { cost_known: 'false' }, steps: {}, reviews: [] })
+  assert.ok((await getRun('ours')).error)
+  console.log('T33 API checks passed: draft, confidence and cost flags survive transport; malformed fields are contained.')
 } finally { globalThis.fetch = original }
 
 const originalTimer = globalThis.setTimeout, originalClear = globalThis.clearTimeout

@@ -95,19 +95,21 @@ def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
                   links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
                   series_forbidden: bool | None = None, iec: bool | None = None,
-                  utility: PackageRecord | None = None) -> ChangeResult:
+                  utility: PackageRecord | None = None, project: str = "") -> ChangeResult:
     """Find what a reissue, addendum or new submittal changed, and what that breaks.
 
     Input: old_doc and new_doc; optional earlier findings as {id, page, quote}; optional old and
     new package snapshots plus previous interface results. Output: changed sentences (layout,
     value or wording, each with both pages), earlier findings re-pointed, moved or stale, and
     only the interface checks touched by a changed value re-run; the rest are listed as untouched.
+    With any re-run INVESTIGATE, study_update_request returns a draft message for the engineer,
+    titled with the optional project name.
     Unrelated documents and instruction-style addenda get no text diff (handed to a person), but
     new package snapshots are still screened. series_forbidden, iec and utility default to what the
     previous results show (as given to check_interfaces). Next: date_consequence for any rework.
     """
     return service.check_changes(old_doc, new_doc, findings, old_packages, new_packages, links, previous,
-                                 series_forbidden, iec, utility)
+                                 series_forbidden, iec, utility, project)
 
 
 @mcp.tool()

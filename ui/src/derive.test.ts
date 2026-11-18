@@ -23,7 +23,7 @@ for (const row of rows) assert.deepEqual(row.counts, steps[row.step].counts, row
 const interfaces = latestInterfaces(run)
 assert.equal(interfaces.length, 4)
 assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'INDETERMINATE', 'protection not stated on a 4000 A 480Y/277 V main')
-assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, 67.8)
+assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, 69.7)
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.state, 'INVESTIGATE')
 assert.match(interfaces.find(r => r.rule === 'fault_duty')?.revision ?? '', /rev1_substitution.pdf/)
 assert.equal(interfaces.find(r => r.rule === 'voltage_match')?.revision, 'unchanged after revision')
@@ -61,14 +61,23 @@ console.log(`Reference checks passed: ${rows.length} submittals, ${interfaces.le
 
 const revised = structuredClone(run)
 const aggregate = revised.steps.changes as ChangeResult
-revised.steps.changes_0 = aggregate
-revised.steps.changes_1 = { ...aggregate, rerun: [], untouched: [interfaceKey(aggregate.rerun[0])] }
+revised.steps.changes_0 = { ...aggregate, study_update_request: 'OURS server draft for first revision' }
+revised.steps.changes_1 = { ...aggregate, rerun: [], untouched: [interfaceKey(aggregate.rerun[0])], study_update_request: 'OURS server draft for latest revision' }
 Object.assign(revised.steps.interfaces, { study_update_request: 'Superseded request: 57.7 kA' })
-assert.match(studyRequest(revised), /67.8 kA/)
-const studyDisclaimer = 'Interlock did NOT check motor contribution, arc flash, ground faults, or the adopted code edition. This screen is not a fault study.'
-assert.ok(studyRequest(revised).endsWith(studyDisclaimer))
+assert.equal(studyRequest(revised), 'OURS server draft for latest revision')
+assert.equal(studyRequest(revised, 'changes_0'), 'OURS server draft for first revision')
 assert.equal(studyRequest(empty), '')
-assert.doesNotMatch(studyRequest(revised), /Superseded/)
+;(revised.steps.changes_1 as ChangeResult).study_update_request = null
+assert.equal(studyRequest(revised), '')
+delete (revised.steps.changes_1 as ChangeResult).study_update_request
+assert.equal(studyRequest(revised), '')
+Object.assign(revised.steps.interfaces, { study_update_request: undefined })
+assert.equal(studyRequest(revised), '')
+const initialDraft = structuredClone(revised)
+for (const key of ['changes', 'changes_0', 'changes_1']) delete initialDraft.steps[key]
+Object.assign(initialDraft.steps.interfaces, { study_update_request: 'OURS original server draft',
+  results: (initialDraft.steps.interfaces as import('./types.ts').InterfaceRun).results.map(row => ({ ...row, state: 'INVESTIGATE' })) })
+assert.equal(studyRequest(initialDraft), 'OURS original server draft')
 const cleared = structuredClone(run)
 Object.assign(cleared.steps.interfaces, { results: (cleared.steps.interfaces as { results: InterfaceResult[] }).results.map(row => ({ ...row, state: 'INVESTIGATE' })), study_update_request: 'Superseded request includes a cleared interface.' })
 ;(cleared.steps.changes_1 as ChangeResult).rerun[0].state = 'PASS'
@@ -79,6 +88,7 @@ const screened = latestInterfaces(unverified).find(row => row.rule === 'fault_du
 assert.equal(screened.state, 'INDETERMINATE')
 assert.equal(screened.result, null)
 assert.equal(screened.calc, '')
+assert.equal(studyRequest(unverified), '')
 const zero = structuredClone(run)
 ;(zero.steps.changes_1 as ChangeResult).rerun[0].result = 0
 ;(zero.steps.changes_1 as ChangeResult).rerun[0].margin_pct = 0
@@ -161,7 +171,7 @@ assert.equal(longDiff.filter(part => part.kind === 'added').length, 1001)
 // A substitution on another document gets no text diff, but its package re-run still applies.
 const refused = structuredClone(run)
 ;(refused.steps.changes_1 as ChangeResult).same_document = false
-assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 67.8)
+assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 69.7)
 const failed = structuredClone(run)
 ;(failed.steps.changes_1 as ChangeResult).error = 'ours tool unavailable'
 assert.equal(latestInterfaces(failed).find(row => row.rule === 'fault_duty')?.result, 57.7)
@@ -169,7 +179,7 @@ const later = structuredClone(run)
 later.steps.changes_2 = structuredClone(later.steps.changes_1)
 ;(later.steps.changes_2 as ChangeResult).rerun[0].result = 50
 assert.equal(latestInterfaces(later).find(row => row.rule === 'fault_duty')?.result, 50)
-assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, 67.8, 'A revision link selects the result at that revision')
+assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, 69.7, 'A revision link selects the result at that revision')
 const chronological = { ...run, steps: { changes_10: steps.changes_1, changes_2: steps.changes_0 } }
 assert.deepEqual(revisions(chronological).map(row => row.key), ['changes_2', 'changes_10'])
 const levelOnly = { ...run, steps: { extract: steps.extract, level: steps.level } }
@@ -220,12 +230,12 @@ const withoutNew = structuredClone(run)
 delete withoutNew.steps.submittal_ours_t1_submittal_rev1_substitution
 assert.equal(fileName(packages(withoutNew).find(row => row.name === 't1')!.doc), 'ours_t1_submittal_rev0.pdf')
 assert.equal(complianceRows(run).length, 6, 'Old revisions and bids stay inspectable')
-assert.equal(items[0].title, 'Fault duty t1 → msb1: 67.8 kA against a 65 kA rating')
+assert.equal(items[0].title, 'Fault duty t1 → msb1: 69.7 kA against a 65 kA rating')
 assert.ok(items.some(item => item.title === 'Bid C: sound level 66 dB, required ≤ 64 dB'))
 assert.ok(items.every(item => !/^(R|U)\d{3}/.test(item.title)))
 assert.equal(items.filter(item => item.tool === 'Changes').length, 2, 'Both stale repoints are decisions')
 assert.equal(items.filter(item => item.tool === 'Dates').length, 1)
-assert.deepEqual(runNotes(run).find(group => group.step === 'extract')?.notes.length,
+assert.deepEqual(runNotes(run).find(group => group.step === 'extract')?.notes.length ?? 0,
   (steps.extract as import('./types.ts').ExtractResult).needs_human.length, 'every extraction note is a run note')
 assert.ok(runNotes(run).some(group => group.notes.some(note => note.includes('Guaranteed minimum impedance'))))
 assert.deepEqual(runNotes(empty), [])
@@ -243,7 +253,7 @@ assert.deepEqual(new Set(decisionItems.map(item => item.priority)), new Set([0, 
 const notesOnly = structuredClone(run)
 notesOnly.steps = { extract: notesOnly.steps.extract, package_t1: notesOnly.steps.submittal_ours_t1_submittal_rev1_substitution }
 assert.deepEqual(openItems(notesOnly), [])
-assert.equal(runNotes(notesOnly).length, 2)
+assert.equal(runNotes(notesOnly).length, 1 + ((notesOnly.steps.extract as import('./types.ts').ExtractResult).needs_human.length ? 1 : 0))
 const missingOnly = structuredClone(levelOnly)
 for (const row of (missingOnly.steps.level as LevelResult).rows) for (const cell of row.cells) cell.finding.verdict = 'missing'
 assert.deepEqual(openItems(missingOnly), [], 'Missing findings and shared gaps are not standalone decisions')
@@ -260,6 +270,12 @@ const paid = structuredClone(run)
 ;(paid.steps.extract as import('./types.ts').ExtractResult).run.cost_usd = 1
 assert.equal(replayed(paid.summary, paid.steps), false, 'A mixed live/replayed run is not labelled as fully replayed')
 assert.equal(runCost({ ...run.summary, original_cost_usd: 1.25 }, run.steps), 'Replayed from recorded answers · Recording: USD 1.250')
+const unknownCost = structuredClone(run)
+;(unknownCost.steps.extract as import('./types.ts').ExtractResult).run.cost_known = false
+assert.equal(runCost(unknownCost.summary, unknownCost.steps), 'unknown (price not set)')
+assert.equal(runCost({ cost_usd: 0, cost_known: false }), 'unknown (price not set)')
+assert.equal(runCost({ cost_usd: 0, cost_known: true }), 'USD 0.000')
+assert.equal(toolUsage(unknownCost).find(row => row.tool === 'extract_requirements')?.costKnown, false)
 assert.equal(runCost({}, {}), '—')
 assert.equal(runCost(run.summary, run.steps), 'Replayed from recorded answers')
 console.log('T19 checks passed: decision-only queue and priority, run notes, current packages, bid separation, human labels, project/date and replay accounting.')

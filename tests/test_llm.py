@@ -111,6 +111,7 @@ def test_no_key_replays_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     assert replay.run_info("screen").cache_hits == 1
     assert replay.run_info("screen").input_tokens == 0
     assert replay.run_info("screen").cost_usd == 0
+    assert replay.run_info("screen").cost_known is True
     assert replay.client is None
     assert len(logs()) == 1
 
@@ -267,6 +268,7 @@ def test_offline_hit(monkeypatch: pytest.MonkeyPatch) -> None:
     replay = llm.LLM(client=fake)
     assert replay.json("system", "user", Proposal) == (Proposal(value=7), None)
     assert replay.cache_hits == 1 and not fake.calls
+    assert replay.run_info("screen").cost_known is True
 
 
 def test_dotenv_environment_and_constructor_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,6 +314,7 @@ def test_accumulated_cost_seconds_and_run_info(monkeypatch: pytest.MonkeyPatch) 
     assert info.tool == "screen" and info.model == "test-model"
     assert (info.input_tokens, info.output_tokens, info.cache_hits) == (200, 40, 1)
     assert info.cost_usd == pytest.approx(0.0009)
+    assert info.cost_known is True
     assert info.seconds == pytest.approx(0.75)
     assert all(row["cost_known"] is True and row["log_id"] == info.log_id for row in logs())
     assert sum(row["cost_usd"] for row in logs()) == pytest.approx(info.cost_usd)
@@ -329,14 +332,42 @@ def test_unknown_price_is_zero_and_marked_unknown(
     model = llm.LLM(client=FakeClient(response()))
     model.json("system", "user", Proposal)
     assert model.run_info("screen").cost_usd == 0
+    assert model.run_info("screen").cost_known is False
     assert logs()[0]["cost_known"] is False and logs()[0]["cost_usd"] == 0
 
 
 def test_zero_prices_are_known(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INTERLOCK_PRICE_IN", "0")
     monkeypatch.setenv("INTERLOCK_PRICE_OUT", "0")
-    llm.LLM(client=FakeClient(response())).json("system", "user", Proposal)
+    model = llm.LLM(client=FakeClient(response()))
+    model.json("system", "user", Proposal)
+    assert model.run_info("screen").cost_known is True
     assert logs()[0]["cost_known"] is True
+
+
+def test_no_call_has_known_zero_cost() -> None:
+    info = llm.LLM().run_info("screen")
+    assert info.cost_known is True and info.cost_usd == 0
+
+
+@pytest.mark.parametrize("outcome", ["no_usage", "error"])
+def test_live_call_without_tokens_still_has_unknown_cost(outcome) -> None:
+    reply = response()
+    reply.usage = None
+    fake = FakeClient(reply if outcome == "no_usage" else api_error(400))
+    model = llm.LLM(client=fake)
+    model.json("system", "user", Proposal)
+    info = model.run_info("screen")
+    assert info.input_tokens == info.output_tokens == 0
+    assert info.cost_usd == 0 and info.cost_known is False
+
+
+def test_cache_hit_does_not_erase_unknown_live_cost() -> None:
+    model = llm.LLM(client=FakeClient(response()))
+    model.json("system", "user", Proposal)
+    model.json("system", "user", Proposal)
+    info = model.run_info("screen")
+    assert info.cache_hits == 1 and info.cost_known is False
 
 
 def test_key_and_provider_body_never_written_to_log() -> None:

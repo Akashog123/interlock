@@ -4,7 +4,7 @@ import { href } from './router'
 import type { Change, DateRun, Repoint, RunData } from './types'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge } from './components/status'
+import { Confidence, StatusBadge } from './components/status'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
@@ -73,6 +73,7 @@ function Revision({ run, revision, retry }: {
             <span className="text-xs text-muted-foreground">page {change.old?.page ?? '—'} → {change.new?.page ?? '—'}</span>
           </div>
           <ChangeWords change={change} />
+          <Confidence value={change.confidence} />
         </li>)}
       </ul>}
       {data.changes.length > 6 && <Button variant="link" size="sm" className="justify-self-start"

@@ -267,7 +267,7 @@ def generate(root: Path) -> None:
     for revision, source_doc in [("rev0", "ours_t1_submittal_rev0"),
                                  ("rev1", "ours_t1_submittal_rev1_substitution")]:
         source = {key: float(facts[source_doc][key]["value"]) for key in
-                  ("kva", "secondary_v", "impedance_pct", "phases", "hz")}
+                  ("kva", "secondary_v", "impedance_pct", "phases", "hz", "primary_v")}
         if revision == "rev0":
             source["impedance_min_pct"] = MINIMUM["value"]
         load = {key: float(facts[board_doc][key]["value"]) for key in
@@ -285,11 +285,11 @@ def generate(root: Path) -> None:
                 inputs={"t1": dict(type="transformer", **source), "msb1": dict(type="switchboard", **load)},
                 citations=citations, series_forbidden=True,
                 expected_state="INVESTIGATE" if revision == "rev1" and rule == "fault_duty" else "PASS",
-                expected_result=(57.7 if revision == "rev0" else 67.8) if rule == "fault_duty" else 4000.0 if rule == "secondary_protection" else None,
+                expected_result=(57.7 if revision == "rev0" else 69.7) if rule == "fault_duty" else 4000.0 if rule == "secondary_protection" else None,
                 expected_limit=65.0 if rule == "fault_duty" else 5000.0 if rule == "secondary_protection" else None,
                 source="SPEC.md section 5; OURS demo hand calculation",
                 hand_calc={"fla_a": 3608.4, "protection_125pct_a": 4510.5, "next_standard_a": 5000,
-                           "pass_line_ka": 58.5, "zmin_pct": 6.25 if revision == "rev0" else 5.31875}))
+                           "pass_line_ka": 58.5, "zmin_pct": 6.25 if revision == "rev0" else 5.175}))
     # A fully rated statement is positive evidence for series_rated=False.
     for case in interface_cases:
         case["citations"]["msb1"]["series_rated"] = {"doc": board_doc, "page": 1,

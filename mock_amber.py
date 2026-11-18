@@ -14,12 +14,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from interlock.docs import norm
-from interlock.export import study_update_request
 from interlock.schema import (
     ChangeResult,
     DateRun,
     ExtractResult,
-    InterfaceResult,
     InterfaceRun,
     LevelResult,
     SubmittalResult,
@@ -76,8 +74,7 @@ def narrate(name: str, result: dict, requirements: list[dict] = (), project: str
                 # Several ratings can come from each document; retain every input quote.
                 lines.append("  inputs: " + "; ".join(cite(i["cite"]) for i in item["inputs"]))
                 lines.append("  calc: " + item["calc"])
-                request = study_update_request([InterfaceResult.model_validate(item)], project)
-                lines.extend("  study request: " + line for line in (request or "").splitlines()[:6])
+        lines.extend("  study request: " + line for line in (result.get("study_update_request") or "").splitlines())
     elif name == "level_bids":
         award = result.get("award") or {}
         lines = [f'{name}: award {award.get("state", "needs_human")}; bidder {award.get("bidder") or "undecided"}']
@@ -187,7 +184,7 @@ async def run(manifest_path: Path) -> int:
                 findings = [{"id": r["id"], "page": r["page"], "quote": r["quote"]} for r in all_requirements]
             result = await call("check_changes", {"old_doc": doc(entry["old"]), "new_doc": doc(entry["new"]),
                                 "findings": findings, "old_packages": screen_records(current), "new_packages": screen_records(after),
-                                "links": links, "previous": previous}, ChangeResult)
+                                "links": links, "previous": previous, "project": config.get("project", "")}, ChangeResult)
             if not result.get("error") and result["same_document"] and not result["addendum_like"]:
                 current = after
                 previous = [r for r in previous if f"{r['rule']}:{r['from_package']}->{r['to_package']}" in result["untouched"]]

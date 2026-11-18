@@ -159,11 +159,11 @@ export function projectFinding(run: RunData): string {
 }
 export function studyRequest(run: RunData, throughRevision?: string): string {
   const current = latestInterfaces(run, throughRevision)
-  const rows = current.filter(row => row.state === 'INVESTIGATE')
-  if (!rows.length) return ''
-  const original = run.steps.interfaces as InterfaceRun | undefined
-  if (original?.study_update_request && current.every(row => !row.rerun && row.inputs.every(input => input.cite.verified))) return original.study_update_request
-  return ['Study-update request', ...rows.map(row => [ `${label(row.rule)}: ${row.from_package} → ${row.to_package}`, row.action, row.calc, ...row.inputs.filter(input => input.cite.verified).map(input => `${input.package} · ${label(input.name)}: ${input.value} ${input.unit} — ${fileName(input.cite.doc)}, page ${input.cite.page}: "${input.cite.quote}"`), ...row.assumptions].filter(Boolean).join('\n')), 'Interlock did NOT check motor contribution, arc flash, ground faults, or the adopted code edition. This screen is not a fault study.'].join('\n\n')
+  if (!current.some(row => row.state === 'INVESTIGATE') || current.some(row => row.inputs.some(input => !input.cite.verified))) return ''
+  const entries = changeSteps(run)
+  const revision = throughRevision ? entries.find(([key]) => key === throughRevision) : entries.at(-1)
+  if (revision) return revision[1].error ? '' : revision[1].study_update_request ?? ''
+  return (run.steps.interfaces as InterfaceRun | undefined)?.study_update_request ?? ''
 }
 
 /** Revision indices follow manifest order; source names require API metadata. */
@@ -254,7 +254,7 @@ export function reasonParts(run: RunData, text: string): { text: string; cite?: 
 }
 /** Count saved calls once, excluding the combined changes envelope and repeated log ids. */
 export function toolUsage(run: RunData) {
-  const tools = new Map<string, { tool: string; calls: number; cost: number | null; seconds: number | null }>()
+  const tools = new Map<string, { tool: string; calls: number; cost: number | null; costKnown: boolean; seconds: number | null }>()
   const seen = new Set<string>()
   for (const [key, step] of toolSteps(run.steps)) {
     if (Array.isArray(step) || !step.run || (key === 'changes' && changeSteps(run).some(([name]) => name !== 'changes'))) continue
@@ -262,8 +262,9 @@ export function toolUsage(run: RunData) {
     if (step.run.log_id) seen.add(step.run.log_id)
     const info = step.run
     if (!Number.isFinite(info.cost_usd) && !Number.isFinite(info.seconds) && !info.log_id) continue
-    const row = tools.get(info.tool) ?? { tool: info.tool, calls: 0, cost: 0, seconds: 0 }
+    const row = tools.get(info.tool) ?? { tool: info.tool, calls: 0, cost: 0, costKnown: true, seconds: 0 }
     row.calls++
+    row.costKnown = row.costKnown && info.cost_known !== false
     row.cost = row.cost !== null && Number.isFinite(info.cost_usd) ? row.cost + info.cost_usd : null
     row.seconds = row.seconds !== null && Number.isFinite(info.seconds) ? row.seconds + info.seconds : null
     tools.set(info.tool, row)
@@ -298,7 +299,8 @@ export function replayed(summary: Summary, steps: RunData['steps'] = {}): boolea
   const modelRuns = toolSteps(steps).flatMap(([, step]) => !Array.isArray(step) && step.run?.model ? [step.run] : [])
   return modelRuns.length ? modelRuns.every(info => info.cost_usd === 0) && modelRuns.some(info => info.cache_hits > 0) : summary.cost_usd === 0 && (summary.cache_hits ?? 0) > 0
 }
-export function runCost(summary: Summary, steps: RunData['steps'] = {}): string {
+export function runCost(summary: Summary & { cost_known?: boolean }, steps: RunData['steps'] = {}): string {
+  if (summary.cost_known === false || toolSteps(steps).some(([, step]) => !Array.isArray(step) && step.run?.cost_known === false)) return 'unknown (price not set)'
   const original = summary.original_cost_usd == null ? '' : ` · Recording: ${usd(summary.original_cost_usd)}`
   return replayed(summary, steps) ? `Replayed from recorded answers${original}` : usd(summary.cost_usd)
 }

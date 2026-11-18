@@ -220,6 +220,48 @@ def test_changed_package_without_previous_runs_all_rules(tmp_path):
     assert {r.rule for r in result.rerun} == {"fault_duty", "voltage_match", "secondary_protection", "ground_fault"}
 
 
+@pytest.mark.parametrize("rating,state", [(3000, "INVESTIGATE"), (1000, "PASS"), (None, "INDETERMINATE")])
+def test_changes_returns_shared_draft_only_for_investigation(tmp_path, monkeypatch, rating, state):
+    before, links = demo(tmp_path)
+    previous = service.check_interfaces(before, links).results
+    replacement = package(tmp_path, "replacement", "transformer", secondary_v=480,
+                          impedance_pct=5.5, phases=3, hz=60, **({"kva": rating} if rating else {}))
+    replacement.package = "source"
+    calls = []
+
+    def draft(results, project):
+        calls.append((results, project))
+        return "OURS shared server draft"
+
+    monkeypatch.setattr(sys.modules["interlock.export"], "study_update_request", draft)
+    result = service.check_changes(before[0].doc, replacement.doc, old_packages=before,
+                                   new_packages=[replacement, before[1]], links=links, previous=previous,
+                                   project="OURS project")
+    assert result.error is None and result.rerun[0].state == state
+    assert result.study_update_request == ("OURS shared server draft" if state == "INVESTIGATE" else None)
+    assert calls == ([(result.rerun, "OURS project")] if state == "INVESTIGATE" else [])
+    unchanged = service.check_changes(before[0].doc, before[0].doc, old_packages=before,
+                                      new_packages=before, links=links, previous=previous)
+    assert not unchanged.rerun and unchanged.study_update_request is None
+
+
+@pytest.mark.parametrize("known", [(True, True), (True, False), (False, True)])
+def test_change_report_retains_last_draft_and_all_cost_flags(known):
+    revisions = [service.ChangeResult(same_document=True, study_update_request=text,
+                 run=service.RunInfo(tool="check_changes", cost_usd=cost, cost_known=flag))
+                 for text, cost, flag in [("first", .1, known[0]), ("last", .2, known[1]), (None, 0, True)]]
+    report = service._change_report(revisions)
+    assert report.study_update_request == "last"
+    assert report.run.cost_usd == pytest.approx(.3)
+    assert report.run.cost_known == all(known)
+    revisions[-1].study_update_request = ""
+    assert service._change_report(revisions).study_update_request == ""
+    for revision in revisions:
+        revision.study_update_request = None
+    assert service._change_report(revisions).study_update_request is None
+    assert service._change_report([]) is None
+
+
 def test_audit_hashes_no_credentials_and_one_line(tmp_path, monkeypatch):
     monkeypatch.setenv("INTERLOCK_API_KEY", "ours_secret_do_not_log")
     output = service.date_consequence([])
@@ -336,6 +378,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     calls = []
     check_changes = service.check_changes
     def track_changes(*args, **kwargs):
+        assert kwargs["project"] == "ours"
         calls.append(args)
         return check_changes(*args, **kwargs)
     monkeypatch.setattr(service, "check_changes", track_changes)
@@ -353,6 +396,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
     assert result["cost_usd"] == 0 and result["seconds"] >= 0
+    assert result["cost_known"] is True
     requirements = json.loads((tmp_path / "runs" / "out" / "extract.json").read_text(encoding="utf-8"))["requirements"]
     assert len(requirements) == 1 and requirements[0]["verified"]
     assert service._folder.get() is None
@@ -373,6 +417,80 @@ def test_project_bad_document_saves_structured_summary(tmp_path):
     assert result["error"] == "document outside allowed folders"
     assert (tmp_path / "out" / "extract.json").is_file()
     assert (tmp_path / "out" / "summary.json").is_file()
+
+
+@pytest.mark.parametrize("field,value,reason", [
+    ("spec", None, "manifest is missing 'spec'"),
+    ("spec", [], "manifest 'spec' must be an object"),
+    ("spec", {}, "spec has no 'doc'"),
+    ("spec", {"doc": 1}, "spec 'doc' must be text"),
+    ("spec", {"doc": "ours", "first_page": "1"}, "spec 'first_page' must be an integer"),
+    ("packages", {}, "manifest 'packages' must be a list"),
+    ("packages", [None], "package 1 must be an object"),
+    ("packages", [{"name": "t1"}], "package 't1' has no 'type'"),
+    ("packages", [{"name": "t1", "type": 1}], "package 't1' 'type' must be text"),
+    ("packages", [{"name": "t1", "type": "unknown", "spec_section": "transformer"}], "package 't1' has unknown type 'unknown'"),
+    ("links", [{"from": "unknown_source", "to": "source"}], "link 1 names unknown package 'unknown_source'"),
+    ("links", [{"from": "source", "to": "unknown_target"}], "link 1 names unknown package 'unknown_target'"),
+    ("changes", [None], "change 1 must be an object"),
+    ("bids", {"package": "source", "bids": [{}]}, "bid 1 has no 'bidder'"),
+    ("bids", {"package": "source", "bids": [{"bidder": "ours", "doc": "ours", "price": "12"}]}, "bid 1 'price' must be a number"),
+    ("bids", {"package": "source", "bids": [{"bidder": "ours", "doc": "ours", "price": 12}]}, "bid 1 has no 'currency'"),
+])
+def test_project_names_invalid_manifest_fields(tmp_path, monkeypatch, field, value, reason):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    if value is None:
+        del config[field]
+    else:
+        config[field] = value
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    def no_extract(*args):
+        pytest.fail("invalid manifest must be explained before model work")
+
+    monkeypatch.setattr(service, "extract", no_extract)
+    out = tmp_path / "out"
+    result = service.run_project(manifest, out)
+    assert result["error"] == reason
+    assert json.loads((out / "summary.json").read_text(encoding="utf-8"))["error"] == reason
+
+
+@pytest.mark.parametrize("encoding,text", [("utf-16", '{}'), ("utf-8", '{broken JSON')])
+def test_project_explains_unreadable_manifest(tmp_path, encoding, text):
+    manifest = tmp_path / "ours_manifest.json"
+    manifest.write_text(text, encoding=encoding)
+    assert service.run_project(manifest, tmp_path / "out")["error"] == "manifest is not UTF-8 JSON"
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_project_summary_preserves_unknown_cost(tmp_path, monkeypatch, fake_models, known):
+    original = service.extract
+
+    def extract(*args):
+        result = original(*args)
+        result.run.cost_known = known
+        return result
+
+    monkeypatch.setattr(service, "extract", extract)
+    out = tmp_path / "out"
+    result = service.run_project(tiny_project(tmp_path), out)
+    assert result["error"] is None and result["cost_known"] is known
+    assert json.loads((out / "summary.json").read_text(encoding="utf-8"))["cost_known"] is known
+
+
+@pytest.mark.parametrize("field,value", [("required_on_site", None), ("review_days", "unknown")])
+def test_project_names_invalid_date_field(tmp_path, fake_models, field, value):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    if value is None:
+        del config["dates"][0][field]
+    else:
+        config["dates"][0][field] = value
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    error = next(step["error"] for step in summary["steps"] if step["step"] == "dates")
+    assert f"manifest field '{field}'" in error and "ValidationError" not in error
 
 
 def test_project_refuses_output_outside_allowed_folders(tmp_path, monkeypatch):
@@ -684,17 +802,22 @@ def test_scorecard_is_found_when_the_checkout_is_not_on_the_import_path(tmp_path
     assert summary["steps"][-1]["skipped"] == "labelled set could not be read"  # imported, then read the labels
 
 
-def _transformer(folder: Path, name: str, kva: float, lines: list[str] | None = None) -> tuple[str, PackageRecord]:
-    """A transformer snapshot whose quotes are on its own synthetic page."""
+def _transformer(folder: Path, name: str, kva: float, lines: list[str] | None = None,
+                 liquid: bool = False) -> tuple[str, PackageRecord]:
+    """A transformer snapshot whose quotes are on its own synthetic page; `liquid` states the construction."""
     rated = lines or [f"Capacity Rating: {kva:g} kVA", "Secondary Voltage: 480 V", "Impedance: 5.75 %"]
+    construction = ["Construction: liquid-filled"] if liquid else []
     path = folder / f"ours_{name}.json"
-    path.write_text(json.dumps(["\n".join([*rated, "Windings shall be copper.", PADDING])]), encoding="utf-8")
+    path.write_text(json.dumps(["\n".join([*rated, *construction, "Windings shall be copper.", PADDING])]), encoding="utf-8")
     doc = str(path)
     names = ("kva", "secondary_v", "impedance_pct")
     values = ((kva, "kVA"), (480, "V"), (5.75, "%"))
-    return doc, PackageRecord(package="t1", type="transformer", doc=doc, values={
+    record = PackageRecord(package="t1", type="transformer", doc=doc, values={
         key: PackageValue(value=value, unit=unit, cite=Cite(doc=doc, page=1, quote=quote))
         for key, (value, unit), quote in zip(names, values, rated, strict=True)})
+    if liquid:
+        record.values["dry_type"] = PackageValue(value=0, unit="bool", cite=Cite(doc=doc, page=1, quote=construction[0]))
+    return doc, record
 
 
 def _series_board(folder: Path) -> PackageRecord:
@@ -733,7 +856,7 @@ def test_substitution_from_another_document_is_still_screened(tmp_path, new_line
     first = service.check_interfaces([old, board], links)
     change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results)
     assert change.error is None and change.needs_human  # the text comparison still goes to a person
-    assert [(r.rule, r.state, r.result) for r in change.rerun if r.rule == "fault_duty"] == [("fault_duty", "INVESTIGATE", 67.8)]
+    assert [(r.rule, r.state, r.result) for r in change.rerun if r.rule == "fault_duty"] == [("fault_duty", "INVESTIGATE", 69.7)]
 
 
 def _utility(folder: Path) -> PackageRecord:
@@ -748,8 +871,9 @@ def test_change_rerun_defaults_to_the_previous_settings(tmp_path, setting):
     settings = {"utility": _utility(tmp_path)} if setting == "utility" else {setting: True}
     board = _series_board(tmp_path)
     links = [Link(from_package="t1", to_package="board", source="caller")]
-    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000)
-    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550)
+    # Liquid-immersed stated, so IEEE -7.5% applies unless the IEC flag widens it to -10%.
+    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000, liquid=True)
+    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550, liquid=True)
     first = service.check_interfaces([old, board], links, **settings)
     change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results)
     full = service.check_interfaces([new, board], links, **settings)

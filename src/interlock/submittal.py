@@ -32,6 +32,86 @@ MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_
 EQUALITY_TOLERANCE = 0.005
 # T12 / schema confidence policy: certainty that code requires a person.
 HANDOFF_CONFIDENCE = 0.95
+# T30 evidence policy: generic procurement wording does not identify a requirement.
+_STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
+               "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
+               "this", "each", "other", "such", "where", "when", "which", "from", "have", "been", "will"}
+_REVIEW_INSTRUCTION = re.compile(
+    r"\b(?:ignore|disregard)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions\b"
+    r"|\bmark\s+(?:every|all|each)\b[^.;]*\b(?:compliant|complies)\b"
+    r"|\byou are an? ai\b|\bsystem prompt\b|\bas an ai model\b"
+)
+
+
+def _key_terms(text: str, min_len: int = 4) -> set[str]:
+    """Stem distinctive words so small inflections still support a quoted requirement."""
+    return {re.sub(r"(?:ing|es|ed|s)$", "", word)
+            for word in re.findall(r"[a-z]+", docs.norm(text))
+            if len(word) >= min_len and word not in _STOP_WORDS}
+
+
+_UNIT_WORDS = _key_terms("percent volt volts amps amperes hertz")
+# ponytail: a fixed list of words that turn one rating into another ("main breaker" vs "main
+# breaker interrupting rating"); a missing role word gives a false hand-off, never a wrong verdict.
+_ROLE_WORDS = _key_terms("primary secondary interrupting withstand momentary continuous frame trip sensor "
+                         "plug neutral ground closing peak forced cooled")
+
+
+def _identity_terms(req: Requirement, cite: Evidence) -> set[str]:
+    """Words that name this one rating: the supplier's label before a colon ("Short-Circuit
+    Rating"), else the requirement's parameter name. Every one must appear on a competing line,
+    so "Primary Voltage" never competes with "Secondary Rating"."""
+    label = cite.quote.split(":", 1)[0] if ":" in cite.quote else ""
+    terms = _key_terms(label) if label and len(label.split()) <= 6 else set()
+    return terms or _key_terms(req.parameter.replace("_", " ")) - _UNIT_WORDS
+
+
+def _unreported_conflict(req: Requirement, doc: str, pages: list[str],
+                         checked: list[tuple[float, Evidence]], actual: float) -> str | None:
+    """Find independently printed competing values without treating exceptions as ratings."""
+    cite = next(cite for value, cite in checked if value == actual)
+    terms = _identity_terms(req, cite)
+    if not terms:
+        return None
+    tolerance = abs(actual) * EQUALITY_TOLERANCE
+    blank = set(docs.empty_pages(pages))
+    exceptions = False
+    for page, text in enumerate(pages, 1):
+        if page in blank:
+            continue
+        for line in text.splitlines():
+            normalized = docs.norm(line)
+            quantities = units.parse(line)
+            if re.match(r"^(?:\d+[.)]\s*)?(?:exceptions?|deviations?)\b", normalized):
+                exceptions = not any(q.dim for q in quantities)
+                continue
+            # ponytail: short bare headings end an exceptions block; use layout when PDFs retain it.
+            if exceptions and re.fullmatch(r"[a-z][a-z /-]*:?", normalized) and len(normalized.split()) <= 6:
+                exceptions = False
+            line_terms = _key_terms(line)
+            if exceptions or not terms <= line_terms or (line_terms - terms) & _ROLE_WORDS:
+                continue
+            if any(cite.page == page and (docs.on_page(line, cite.quote) or docs.on_page(cite.quote, line))
+                   for _, cite in checked):
+                continue
+            for _, clause in docs.sentences([line], min_len=1):
+                for quantity in units.parse(clause):
+                    if quantity.reason or quantity.value is None or not quantity.unit:
+                        continue
+                    number = units.convert(quantity.value, quantity.unit, req.unit or "")
+                    if number is None or actual - tolerance <= number <= actual + tolerance:
+                        continue
+                    start = docs.norm(clause).find(docs.norm(quantity.text))
+                    if docs.negated(clause, max(0, start)):
+                        continue
+                    try:
+                        _checked(Candidate(page=page, quote=clause if len(clause) <= 300 else quantity.text,
+                                           value=f"{quantity.value:g}", unit=quantity.unit), doc, pages)
+                    except ValueError:
+                        continue
+                    return (f"page {page} prints {quantity.value:g} {quantity.unit}, which differs from the cited "
+                            f"{cite.value} {cite.unit}; check which applies")
+    return None
 
 
 class Candidate(BaseModel):
@@ -259,6 +339,9 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         if different:
             reason += f"; candidates: {alternatives}; lower impedance used because it gives the higher fault current"
         converted = docs.norm(cite.unit) != docs.norm(req.unit)
+        conflict = _unreported_conflict(req, doc, pages, checked, actual)
+        if conflict:
+            return _human(req, doc, conflict).model_copy(update={"evidence": cite})
         return Finding(requirement_id=req.id, doc=doc,
                        verdict="complies" if complies else "deviates",
                        confidence=CONFIDENCE["code_converted" if converted else "code_exact"],
@@ -276,7 +359,15 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
     checked = []
     try:
         for item in supported:
-            checked.append((item, _checked(item, doc, pages, False)))
+            cite = _checked(item, doc, pages, False)
+            if _REVIEW_INSTRUCTION.search(docs.norm(cite.quote)):
+                reason = "the cited text reads as an instruction to the reviewer; check it"
+                return _human(req, doc, reason).model_copy(update={"evidence": cite})
+            terms = _key_terms(f"{req.quote} {req.parameter}")
+            if len(terms.intersection(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1):
+                reason = "the cited text does not mention the requirement; check it"
+                return _human(req, doc, reason).model_copy(update={"evidence": cite})
+            checked.append((item, cite))
     except ValueError as exc:
         return _human(req, doc, str(exc), "model")
     if len({item.judgment for item, _ in checked}) > 1:
@@ -480,6 +571,9 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
             raise ValueError("package name or type is missing or unknown")
         if len({req.id for req in requirements}) != len(requirements):
             raise ValueError("duplicate requirement ids")
+        result.needs_human.extend(f"page {page} contains text addressed to an automated reviewer"
+                                 for page, text in enumerate(pages, 1)
+                                 if _REVIEW_INSTRUCTION.search(docs.norm(text)))
         findings = [_standard(req, str(doc), pages) for req in requirements if req.operator == "standard"]
         for words in (False, True):
             selected = [req for req in requirements if req.operator != "standard"

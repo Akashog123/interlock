@@ -160,8 +160,8 @@ def test_interface_hand_cases_with_pdf_evidence(demo: tuple, revision: str) -> N
         assert output.limit == case["expected_limit"]
         if case["rule"] == "fault_duty":
             assert "58.5" in output.calc
-            assert ("guaranteed minimum" if revision == "rev0" else "-7.5%") in " ".join(output.assumptions)
-            assert ("6.25" if revision == "rev0" else "5.75 x 0.925") in output.calc
+            assert ("guaranteed minimum" if revision == "rev0" else "construction not stated: -10%") in " ".join(output.assumptions)
+            assert ("6.25" if revision == "rev0" else "5.75 x 0.9 = 5.1750") in output.calc
         if case["rule"] == "secondary_protection":
             assert "3608.4" in output.calc and "4510.5" in output.calc
         assert not any(word in output.model_dump_json().lower() for word in ("unsafe", "fails", "violation", "non-compliant"))

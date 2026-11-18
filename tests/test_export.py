@@ -388,16 +388,22 @@ def test_study_request_names_every_interface_rule() -> None:
 
 
 @pytest.mark.parametrize("rule,phrases", [
-    ("fault_duty", ("our 10% margin", "does not cover every motor load")),
+    ("fault_duty", ("minimum %Z or construction tolerance", "unknown: -10%", "our 10% margin", "does not cover every motor load")),
     ("voltage_match", ("equipment maximum", "utilization rating", "matching phases and frequency", "slash ratings not checked")),
     ("secondary_protection", ("450.3(A) above 1000 V primary", "450.3(B) otherwise", "125%", "not always required",
-                              "fuses and non-adjustable breakers only", "maximum setting (240.6(B))")),
+                              "both if unknown", "table exceptions need review")),
     ("ups_bypass", ("neutral depends on the feeder", "generator frequency synchronisation not screened")),
     ("chiller_feeder", ("Max Fuse permits fuses only", "chiller short-circuit rating not checked")),
-    ("generator_ats", ("maximum voltage", "-10% X″d tolerance", "lower bound with unknown kVA base",
+    ("generator_ats", ("convert X″d to generator kVA base, then -10%", "unknown base: lower bound", "below rating: needs basis",
                        "WCR basis and utility-side fault current not checked")),
 ])
 def test_request_rule_descriptions_match_screening_scope(results, rule: str, phrases: tuple[str, ...]) -> None:
     item = results[0].model_copy(update={"rule": rule})
     text = study_update_request([item])
     assert all(phrase in text for phrase in phrases)
+
+
+def test_rule_descriptions_are_under_200_characters() -> None:
+    from interlock.export import _RULES
+
+    assert all(len(description) < 200 for description in _RULES.values())

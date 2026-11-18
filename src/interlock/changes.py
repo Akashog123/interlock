@@ -9,7 +9,8 @@ import re
 from difflib import SequenceMatcher
 
 from interlock.docs import norm, on_page, running_keys, sentences, strip_running
-from interlock.schema import Change, PackageRecord, PageText, Repoint
+from interlock.schema import CONFIDENCE, Change, PackageRecord, PageText, Repoint
+from interlock.units import parse_value
 
 MODAL = re.compile(r"\b(shall|must|will|is to|are to|is required|are required|may not)\b", re.IGNORECASE)
 MONTH = re.compile(
@@ -84,6 +85,7 @@ def _change(old: PageText | None, new: PageText | None) -> Change:
         class_=_classify(a, b) if old and new else "wording",
         requirement=bool(MODAL.search(a + " " + b)), old=old, new=new,
         removed_words=" ".join(gone), added_words=" ".join(came),
+        confidence=CONFIDENCE["code_calc"],
     )
 
 
@@ -132,16 +134,24 @@ def diff_versions(old_pages: list[str], new_pages: list[str]) -> list[Change]:
         if tag == "equal":
             continue
         olds, news = list(range(i1, i2)), list(range(j1, j2))
+        unpaired = False
         while olds:
             oi, nj = _pair(olds, news, a, b)
             change = _change(source(old, oi), source(new, nj))
+            if news and not nj:
+                unpaired = True
+                change.confidence = 0.60  # No clean old/new pair; below the human-review threshold.
             if not (len(oi) + len(nj) == 3 and change.class_ == "layout"):
                 changes.append(change)
             for k in oi:
                 olds.remove(k)
             for k in nj:
                 news.remove(k)
-        changes.extend(_change(None, source(new, [j])) for j in news)
+        for j in news:
+            change = _change(None, source(new, [j]))
+            if unpaired:
+                change.confidence = 0.60
+            changes.append(change)
 
     text_a, text_b = norm(" ".join(old_pages)), norm(" ".join(new_pages))
     result = []
@@ -164,7 +174,8 @@ def repoint(items: list[dict], old_pages: list[str], new_pages: list[str]) -> li
     candidates = _sentences(new_pages)
     for item in items:
         page, quote = item["page"], item["quote"]
-        point = Repoint(id=item["id"], old_page=page, new_page=None, status="removed")
+        point = Repoint(id=item["id"], old_page=page, new_page=None, status="removed",
+                        confidence=CONFIDENCE["code_calc"])
         # A guessed old quote must not be upgraded into a valid reference.
         if not 1 <= page <= len(old_pages) or not on_page(quote, old_pages[page - 1]):
             result.append(point)
@@ -175,11 +186,17 @@ def repoint(items: list[dict], old_pages: list[str], new_pages: list[str]) -> li
             point.status = "unchanged" if point.new_page == page else "moved"
         else:
             q = norm(quote)
-            near = [(p, _ratio(q, t)) for p, t in ((p, norm(text)) for p, text in candidates) if _close(q, t)]
+            near = [(p, _ratio(q, norm(text)), text) for p, text in candidates if _close(q, norm(text))]
             if near:
-                p, score = max(near, key=lambda x: (x[1], -abs(x[0] - page), -x[0]))
+                p, score, text = max(near, key=lambda x: (x[1], -abs(x[0] - page), -x[0]))
                 if norm(quote) and score >= 0.6:
                     point.new_page, point.status = p, "stale"
+                    point.confidence = 0.60  # Similarity alone does not establish a changed value.
+                    before, after = parse_value(quote), parse_value(text)
+                    if (_classify(quote, text) == "value" and before and after and before.dim
+                            and before.unit == after.unit
+                            and (before.value, before.low, before.high) != (after.value, after.low, after.high)):
+                        point.confidence = CONFIDENCE["code_calc"]
         result.append(point)
     return result
 
