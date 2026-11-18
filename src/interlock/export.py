@@ -29,6 +29,8 @@ _RULES = {
     "secondary_protection": "Check the transformer secondary main breaker against the screening limit",
     "ups_bypass": "Check bypass voltage, frequency and wiring against the UPS input requirements",
     "chiller_feeder": "Check feeder ampacity and overcurrent protection against the chiller ratings",
+    "generator_ats": "Check the transfer switch ratings against the generator supply and fault current",
+    "ground_fault": "Confirm ground-fault protection of equipment on the main, or the exception that applies",
 }
 _COLORS = {
     "complies": "C6EFCE", "PASS": "C6EFCE",

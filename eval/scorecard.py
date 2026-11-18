@@ -172,6 +172,40 @@ def interface_case(case: dict) -> dict:
             "correct": result.state == case["expected_state"] and equal}
 
 
+def predicted_interfaces(outputs: dict) -> list[dict] | None:
+    """The run's interface results: the first screening plus every re-run after a revision."""
+    first = outputs.get("interfaces.json")
+    if not first or first.get("error"):
+        return None
+    changes = outputs.get("changes.json") or {}
+    return first["results"] + ([] if changes.get("error") else changes.get("rerun", []))
+
+
+def interface_prediction(case: dict, predictions: list[dict]) -> dict:
+    """Grade the run's result for a labelled case, found by rule, direction and the inputs it used.
+
+    A result matches when every input it read equals the labelled value and it read every labelled
+    value its rule takes, so a re-run that dropped an input (or screened other values) never counts."""
+    gold = {(package, name): value for package, raw in case["inputs"].items()
+            for name, value in raw.items() if name != "type" and value is not None}
+    sides = {case["from"]: "from", case["to"]: "to"}
+    takes = interfaces.RULE_INPUTS.get(case["rule"], {})
+    for result in predictions:
+        if (result["rule"], result["from_package"], result["to_package"]) != (case["rule"], case["from"], case["to"]):
+            continue
+        used = {(item["package"], item["name"]): item["value"] for item in result["inputs"]}
+        agree = all(key in gold and math.isclose(value, gold[key], rel_tol=1e-9, abs_tol=1e-9)
+                    for key, value in used.items())
+        covered = all(key in used for key in gold if key[1] in takes.get(sides.get(key[0], ""), set()))
+        if agree and covered:
+            expected = case.get("expected_result")
+            equal = result["result"] is None if expected is None else (
+                result["result"] is not None and math.isclose(result["result"], expected, rel_tol=0, abs_tol=0.100000001))
+            return {"id": case["id"], "state": result["state"], "result": result["result"],
+                    "correct": result["state"] == case["expected_state"] and equal}
+    return {"id": case["id"], "correct": False, "reason": "no predicted result with these inputs"}
+
+
 def reliability(observations: list[tuple[float, bool]]) -> dict:
     """Use half-open confidence bands, with 1.0 included in the last band."""
     buckets = []
@@ -360,9 +394,21 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
             passed = table["uncalibrated"] or all(b["within_target"] is not False for b in table["buckets"])
             record("T2", "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else drift(table), passed)
 
-        for case in labels(gold, "interfaces"):
+        # A case citing documents describes a run: grade what the run produced. A case without
+        # citations is a hand calculation of the rule itself (synthetic grader self-tests).
+        interface_cases = labels(gold, "interfaces")
+        predictions = predicted_interfaces(outputs)
+        if any(case.get("citations") for case in interface_cases) and predictions is None:
+            interface_cases = []
+            metrics["A5"]["reason"] = "missing interfaces.json prediction"
+        for case in interface_cases:
             try:
-                report["interfaces"].append(interface_case(case))
+                row = interface_case(case)
+                if case.get("citations"):
+                    if not row["correct"]:
+                        report["issues"].append(f"{case['id']}: interface label disagrees with the rule's own arithmetic")
+                    row = interface_prediction(case, predictions)
+                report["interfaces"].append(row)
             except (KeyError, ValueError, TypeError, ArithmeticError) as exc:
                 report["interfaces"].append({"id": case.get("id"), "correct": False, "reason": str(exc)})
         if report["interfaces"]:

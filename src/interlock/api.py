@@ -100,17 +100,23 @@ async def run_detail(request: Request) -> JSONResponse:
         return _error(str(exc))
     if not (folder / "summary.json").exists():
         return _error("run not found", 404)
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    # A folder run more than once keeps earlier proof as reverify_2.json etc. and stale step files; show
+    # only what this summary's run wrote, its proof under the plain name. Older summaries list no paths.
+    written = {re.split(r"[\\/]", str(p))[-1] for p in summary.get("paths") or []}
     steps = {}
     for path in sorted(folder.glob("*.json")):
-        if path.name != "summary.json":
-            try:
-                steps[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-            except ValueError:
-                steps[path.stem] = {"error": "unreadable output"}
+        proof = re.fullmatch(r"(reverify|scorecard)_\d+", path.stem)
+        if path.name == "summary.json" or (written and path.name not in written) or (proof and not written):
+            continue
+        key = proof[1] if proof else path.stem
+        try:
+            steps[key] = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            steps[key] = {"error": "unreadable output"}
     reviews_file = folder / "reviews.jsonl"
     reviews = [json.loads(line) for line in reviews_file.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if reviews_file.exists() else []
-    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     return JSONResponse({"id": folder.name, "summary": summary, "steps": steps, "reviews": reviews,
                          "revisions": summary.get("revisions", [])})
 

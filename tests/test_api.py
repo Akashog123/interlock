@@ -96,3 +96,16 @@ def test_repo_relative_demo_manifest_is_accepted(client, monkeypatch):
 def test_existing_run_name_is_refused(client, monkeypatch):
     monkeypatch.setattr(api.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: None})())
     assert client.post("/api/runs", json={"name": "demo", "manifest": "examples/demo/project.json"}).status_code == 409
+
+
+def test_run_detail_shows_only_the_files_this_run_wrote(client, tmp_path):
+    run = tmp_path / "runs" / "demo"
+    proof = {"total": 3, "found": 3, "failures": [], "summary": "3 of 3 quotes re-found"}
+    (run / "reverify.json").write_text(json.dumps({**proof, "found": 1, "summary": "1 of 3"}), encoding="utf-8")
+    (run / "reverify_2.json").write_text(json.dumps(proof), encoding="utf-8")
+    (run / "changes_1.json").write_text(json.dumps({"left": "by an earlier run"}), encoding="utf-8")
+    summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
+    summary["paths"] = [str(run / "extract.json"), r"C:\elsewhere\runs\demo\reverify_2.json", str(run / "summary.json")]
+    (run / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    steps = client.get("/api/runs/demo").json()["steps"]
+    assert set(steps) == {"extract", "reverify"} and steps["reverify"]["found"] == 3

@@ -58,14 +58,16 @@ def check_submittal(requirements: list[Requirement], doc: str, package: str, pac
 
 
 @mcp.tool()
-def build_package(doc: str, package: str, package_type: str, supplier_doc: bool = True) -> SubmittalResult:
+def build_package(doc: str, package: str, package_type: str, supplier_doc: bool = True,
+                  first_page: int | None = None, last_page: int | None = None) -> SubmittalResult:
     """Read one document's cited ratings for a package without checking requirements.
 
-    Use supplier_doc=False to take the approved-design values from the specification itself.
+    Use supplier_doc=False to take the approved-design values from the specification itself,
+    with first_page/last_page set to its equipment sections so other sections are not read.
     Output: SubmittalResult whose `package` holds only values whose quotes were verified on the
     page; anything not found or ambiguous is listed in needs_human. Next: check_interfaces.
     """
-    return service.build_package_result(doc, package, package_type, supplier_doc)
+    return service.build_package_result(doc, package, package_type, supplier_doc, first_page, last_page)
 
 
 @mcp.tool()
@@ -90,17 +92,21 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
 @mcp.tool()
 def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None,
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
-                  links: list[Link] | None = None, previous: list[InterfaceResult] | None = None) -> ChangeResult:
+                  links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
+                  series_forbidden: bool | None = None, iec: bool | None = None,
+                  utility: PackageRecord | None = None) -> ChangeResult:
     """Find what a reissue, addendum or new submittal changed, and what that breaks.
 
     Input: old_doc and new_doc; optional earlier findings as {id, page, quote}; optional old and
     new package snapshots plus previous interface results. Output: changed sentences (layout,
     value or wording, each with both pages), earlier findings re-pointed, moved or stale, and
     only the interface checks touched by a changed value re-run; the rest are listed as untouched.
-    Refuses unrelated documents and instruction-style addenda (handed to a person).
-    Next: date_consequence for any rework.
+    Unrelated documents and instruction-style addenda get no text diff (handed to a person), but
+    new package snapshots are still screened. series_forbidden, iec and utility default to what the
+    previous results show (as given to check_interfaces). Next: date_consequence for any rework.
     """
-    return service.check_changes(old_doc, new_doc, findings, old_packages, new_packages, links, previous)
+    return service.check_changes(old_doc, new_doc, findings, old_packages, new_packages, links, previous,
+                                 series_forbidden, iec, utility)
 
 
 @mcp.tool()

@@ -94,22 +94,24 @@ def _ask(model: LLM, prompt: str, payload: dict, shape: type[BaseModel]) -> tupl
         return None, f"model response error ({type(exc).__name__})"
 
 
-def _page_groups(pages: list[str]) -> list[list[dict]]:
-    """Keep original page numbers when a long document is searched page by page."""
-    numbered = [{"page": n, "text": text} for n, text in enumerate(pages, 1)]
+def _page_groups(pages: list[str], section: tuple[int, int] | None = None) -> list[list[dict]]:
+    """Keep original page numbers when a long document (or one section of it) is searched."""
+    first, last = section or (1, len(pages))
+    numbered = [{"page": n, "text": pages[n - 1]} for n in range(first, last + 1)]
     # ponytail: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
-    size = 12 if len(pages) < 12 else 10
+    size = 12 if len(numbered) < 12 else 10
     return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
 
-def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True) -> Evidence:
+def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True,
+             section: tuple[int, int] | None = None) -> Evidence:
     """Return only verified evidence, including any corrected page number."""
     # Let evidence apply its ordered rejection checks, including oversized quotes.
     cite = Cite.model_construct(doc=doc, page=candidate.page or 0, quote=candidate.quote)
     if numeric and (candidate.value is None or not candidate.unit):
         raise ValueError("value or unit is missing")
     check = evidence.check_cite(cite, pages, candidate.value if numeric else None,
-                                candidate.unit if numeric else None)
+                                candidate.unit if numeric else None, section)
     if not check.ok:
         raise ValueError(check.reason)
     return Evidence(doc=doc, page=check.page, quote=candidate.quote, verified=True,
@@ -152,14 +154,31 @@ def _missing(req: Requirement, doc: str, decided_by: str = "code") -> Finding:
                    needs=["confirm it is not in another volume of the submittal"])
 
 
+def _standard_pattern(designation: str) -> str | None:
+    """A search pattern for a standard, or None when the designation cannot identify one.
+
+    A series with letters ("C57.12.00") is distinctive alone, whoever publishes it. A purely
+    numeric one ("250" in NEMA 250, "70" in NFPA 70) matches any rating on the page, so it must
+    follow its publisher ("NEMA 250", "UL891", "NEMA Std. 250")."""
+    text = docs.norm(designation)
+    match = re.search(r"[a-z]*\d[\w.\-]*", text)
+    if not match:
+        return None
+    series = r"\s*".join(re.escape(c) for c in match[0]) + r"(?!\w|\.\s*\d)"
+    if re.search(r"[a-z]", match[0]):
+        return r"(?<![\w.])" + series
+    publisher = re.findall(r"[a-z]+", text[:match.start()])
+    if not publisher:
+        return None
+    return (rf"(?<![a-z]){re.escape(publisher[-1])}[\s/\-]*"
+            rf"(?:(?:std|standard|no|article|section|publication|pub)\.?\s*)?" + series)
+
+
 def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
     """Search a complete designation in code, allowing spacing within it."""
-    designation = req.standard or ""
-    # Standards have a series designation independent of their publisher prefix.
-    match = re.search(r"[A-Za-z]*\d[\w.\-]*", designation)
-    if not match:
-        return _human(req, doc, "standard designation is missing")
-    pattern = r"(?<![\w.])" + r"\s*".join(re.escape(c) for c in docs.norm(match[0])) + r"(?!\w|\.\s*\d)"
+    pattern = _standard_pattern(req.standard or "")
+    if pattern is None:
+        return _human(req, doc, "standard designation is missing or has no publisher (for example UL 1008)")
     for page, text in enumerate(pages, 1):
         for line in text.splitlines():
             if re.search(pattern, docs.norm(line)):
@@ -324,17 +343,17 @@ def _bool_value(name: str, quote: str) -> float:
 
 
 def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
-                  pages: list[str]) -> PackageValue:
-    """Verify a printed rating before converting to the PARAMS unit, including counts."""
+                  pages: list[str], section: tuple[int, int] | None = None) -> PackageValue:
+    """Verify a printed rating (inside `section` when given) before converting to the PARAMS unit."""
     if target == "bool":
-        cite = _checked(candidate, doc, pages, False)
+        cite = _checked(candidate, doc, pages, False, section)
         number = _bool_value(name, candidate.quote)
     else:
         number = _scalar(candidate.value, candidate.unit, target)
         # A slash label proves its printed line voltage, not a computed neutral value.
         value = f"{number:g}" if name == "secondary_v" and "/" in (candidate.value or "") else candidate.value
         unit = target if value != candidate.value else candidate.unit
-        cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages)
+        cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages, True, section)
         if name == "secondary_ln_v":
             neutral = {q.extra["line_neutral_v"] for q in units.parse(candidate.quote)
                        if q.extra.get("wye") and "line_neutral_v" in q.extra}
@@ -346,8 +365,9 @@ def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
 
 
 def _build_package(doc: str, pages: list[str], package_name: str, package_type: str,
-                   model: LLM, supplier_doc: bool) -> tuple[PackageRecord, list[str]]:
-    """Keep only verified, unambiguous parameter values from the supplier pages."""
+                   model: LLM, supplier_doc: bool,
+                   section: tuple[int, int] | None = None) -> tuple[PackageRecord, list[str]]:
+    """Keep only verified, unambiguous parameter values from the supplier pages (or one section)."""
     notes = []
     if package_type not in PARAMS:
         package_type = "other"
@@ -360,7 +380,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
         pending = [pool.submit(_ask, model, "package", {
             "package": package_name, "package_type": package_type,
             "parameters": params, "pages": group,
-        }, Ratings) for group in _page_groups(pages)]
+        }, Ratings) for group in _page_groups(pages, section)]
         for future in pending:
             response, error = future.result()
             if error:
@@ -374,7 +394,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
         return record, notes
     for name, candidates in collected.items():
         try:
-            values = [_rating_value(name, candidate, params[name], doc, pages) for candidate in candidates]
+            values = [_rating_value(name, candidate, params[name], doc, pages, section) for candidate in candidates]
             if not values:
                 notes.append(f"{name}: not found; confirm the parameter")
                 continue
@@ -400,19 +420,25 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
                                 value=f"{quantity.extra['line_neutral_v']:g}", unit="V"))
         except ValueError as exc:
             notes.append(f"{name}: rejected: {exc}")
-    notes.extend(f"page {page}: no text layer; confirm package ratings" for page in docs.empty_pages(pages))
+    first, last = section or (1, len(pages))
+    notes.extend(f"page {page}: no text layer; confirm package ratings"
+                 for page in docs.empty_pages(pages) if first <= page <= last)
     return record, notes
 
 
 def build_package(doc: str | Path, package_name: str, package_type: str, llm: LLM | None = None,
-                  supplier_doc: bool = True) -> tuple[PackageRecord, list[str]]:
-    """Build a PackageRecord without exposing unverified ratings or raising to callers."""
+                  supplier_doc: bool = True,
+                  section: tuple[int, int] | None = None) -> tuple[PackageRecord, list[str]]:
+    """Build a PackageRecord without exposing unverified ratings or raising to callers.
+    `section` (first, last page) limits the search, e.g. to a spec's equipment sections."""
     try:
         pages = docs.load(doc)
         if not isinstance(pages, list) or not pages or not all(isinstance(page, str) for page in pages):
             raise ValueError("document has no usable pages")
+        if section is not None and not 1 <= section[0] <= section[1] <= len(pages):
+            raise ValueError("page range is outside the document or reversed")
         return _build_package(str(doc), pages, package_name, package_type,
-                              llm if llm is not None else LLM(), supplier_doc)
+                              llm if llm is not None else LLM(), supplier_doc, section)
     except Exception as exc:  # noqa: BLE001 - public tools return notes instead of raising
         valid_type = package_type if isinstance(package_type, str) and package_type in PARAMS else "other"
         return PackageRecord(package=package_name if isinstance(package_name, str) else "",

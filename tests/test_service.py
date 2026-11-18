@@ -252,10 +252,12 @@ def test_forged_package_flag_and_price_are_rejected(tmp_path):
     doc = page_file(tmp_path, "bid", "Our total is 100 USD.")
     bid = Bid(bidder="ours", doc=doc, price=PackageValue(value=200, unit="USD",
         cite=Cite(doc=doc, page=1, quote="Our total is 100 USD.", verified=True)))
-    assert service.level_bids([], [bid], {}).error == "quote does not contain the value"
-    bid.price.value = 100
-    bid.price.unit = "EUR"
-    assert service.level_bids([], [bid], {}).error == "price currency does not match the quote"
+    # A forged flag is never trusted: the price stays in the table, unverified, and blocks the award.
+    for value, unit in ((200, "USD"), (100, "EUR")):
+        bid.price.value, bid.price.unit = value, unit
+        result = service.level_bids([], [bid], {})
+        assert result.error is None and result.award.state == "needs_human"
+        assert any("price cite is not verified" in item for item in result.award.open_items)
 
 
 def test_build_spec_side_and_fully_rated_board(tmp_path, monkeypatch):
@@ -326,7 +328,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     stem = Path(json.loads(manifest.read_text(encoding="utf-8"))["packages"][0]["submittal"]).stem
     # Same PDF as submittal and bid: the second result gets a suffix instead of overwriting the first.
     # The substitution (ours_replacement) gets its own full spec check.
-    expected = {"extract.json", "package_source.json", f"submittal_{stem}.json", "interfaces.json",
+    expected = {"extract.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
                 "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json"}
     assert {Path(p).name for p in result["paths"]} == expected
@@ -339,7 +341,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     assert calls[0][3][0].package == calls[0][4][0].package == "source"
     assert calls[0][3][0].doc != calls[0][4][0].doc
     logs = [json.loads(s) for s in Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert len(logs) == 10 and logs[-1]["tool"] == "run_project"
+    assert len(logs) == 9 and logs[-1]["tool"] == "run_project"  # no spec read for a package with a submittal
     assert logs[-1]["seconds"] == result["seconds"]
     assert logs[-1]["output_sha256"] == hashlib.sha256(service._json(result).encode("utf-8")).hexdigest()
 
@@ -456,6 +458,10 @@ def test_package_and_bid_checks_overlap_with_manifest_context(tmp_path, monkeypa
 ])
 def test_project_tool_errors_are_local(tmp_path, monkeypatch, fake_models, tool, shape, step):
     manifest = tiny_project(tmp_path)
+    if tool == "build_package_result":  # the spec is read only for a package without its own submittal
+        config = json.loads(manifest.read_text(encoding="utf-8"))
+        config["packages"][0].pop("submittal")
+        manifest.write_text(json.dumps(config), encoding="utf-8")
     fields = {"run": service.RunInfo(tool="build_package" if tool == "build_package_result" else tool),
               "error": "ours tool unavailable"}
     if shape is service.SubmittalResult:
@@ -483,14 +489,12 @@ def test_project_missing_requirements_skips_dependent_steps(tmp_path, fake_model
     assert (tmp_path / "out" / "dates.json").is_file()
 
 
-@pytest.mark.parametrize("bad_step", ["bid_doc", "price", "date", "revision", "replacement"])
+@pytest.mark.parametrize("bad_step", ["bid_doc", "date", "revision", "replacement"])  # a bad price: see bid table test
 def test_project_bad_step_input_keeps_report_and_later_steps(tmp_path, fake_models, bad_step):
     manifest = tiny_project(tmp_path)
     config = json.loads(manifest.read_text(encoding="utf-8"))
     if bad_step == "bid_doc":
         config["bids"]["bids"][0]["doc"] = "ours_missing.json"
-    elif bad_step == "price":
-        config["bids"]["bids"][0]["price_quote"] = "not on this page"
     elif bad_step == "date":
         config["dates"][0]["required_on_site"] = "not a date"
     elif bad_step == "revision":
@@ -660,3 +664,123 @@ def test_scorecard_is_found_when_the_checkout_is_not_on_the_import_path(tmp_path
     manifest.write_text(json.dumps(config), encoding="utf-8")
     summary = service.run_project(manifest, tmp_path / "out")
     assert summary["steps"][-1]["skipped"] == "labelled set could not be read"  # imported, then read the labels
+
+
+def _transformer(folder: Path, name: str, kva: float, lines: list[str] | None = None) -> tuple[str, PackageRecord]:
+    """A transformer snapshot whose quotes are on its own synthetic page."""
+    rated = lines or [f"Capacity Rating: {kva:g} kVA", "Secondary Voltage: 480 V", "Impedance: 5.75 %"]
+    path = folder / f"ours_{name}.json"
+    path.write_text(json.dumps(["\n".join([*rated, "Windings shall be copper.", PADDING])]), encoding="utf-8")
+    doc = str(path)
+    names = ("kva", "secondary_v", "impedance_pct")
+    values = ((kva, "kVA"), (480, "V"), (5.75, "%"))
+    return doc, PackageRecord(package="t1", type="transformer", doc=doc, values={
+        key: PackageValue(value=value, unit=unit, cite=Cite(doc=doc, page=1, quote=quote))
+        for key, (value, unit), quote in zip(names, values, rated, strict=True)})
+
+
+def _series_board(folder: Path) -> PackageRecord:
+    doc = page_file(folder, "board", "Short circuit rating: 65 kA\nSeries rated: series rated")
+    return PackageRecord(package="board", type="switchboard", doc=doc, values={
+        "sccr_ka": PackageValue(value=65, unit="kA", cite=Cite(doc=doc, page=1, quote="Short circuit rating: 65 kA")),
+        "series_rated": PackageValue(value=1, unit="bool", cite=Cite(doc=doc, page=1, quote="Series rated: series rated"))})
+
+
+@pytest.mark.parametrize("settings", [{"series_forbidden": True}, {"iec": True}])
+def test_change_rerun_keeps_the_project_settings(tmp_path, settings):
+    board = _series_board(tmp_path)
+    links = [Link(from_package="t1", to_package="board", source="caller")]
+    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000)
+    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550)  # IEEE -7.5%: 57.7 kA (PASS); IEC -10%: 59.3 kA
+    first = service.check_interfaces([old, board], links, **settings)
+    change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results, **settings)
+    full = service.check_interfaces([new, board], links, **settings)
+    fault = lambda rows: next(r for r in rows if r.rule == "fault_duty")
+    assert change.error is None and change.same_document
+    assert fault(change.rerun).state == fault(full.results).state == "INVESTIGATE"
+
+
+@pytest.mark.parametrize("new_lines", [
+    ["OURS Maker B liquid filled unit data.", "Rated power 3000 kVA", "LV 480 V", "Percent impedance 5.75 %"],
+    ["Addendum 2: revise the unit to the following.", "Rated power 3000 kVA", "LV 480 V", "Percent impedance 5.75 %"],
+])
+def test_substitution_from_another_document_is_still_screened(tmp_path, new_lines):
+    board = _series_board(tmp_path)
+    links = [Link(from_package="t1", to_package="board", source="caller")]
+    old_doc, old = _transformer(tmp_path, "t1_maker_a", 2000, ["OURS Maker A cast coil submittal, sheet 1.",
+                                                                "Capacity Rating: 2000 kVA", "Secondary Voltage: 480 V",
+                                                                "Impedance: 5.75 %"][1:])
+    new_doc, new = _transformer(tmp_path, "t1_maker_b", 3000, new_lines[1:])
+    Path(new_doc).write_text(json.dumps(["\n".join(new_lines) + "\nAluminium conductors, FR3 fluid."]), encoding="utf-8")
+    first = service.check_interfaces([old, board], links)
+    change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results)
+    assert change.error is None and change.needs_human  # the text comparison still goes to a person
+    assert [(r.rule, r.state, r.result) for r in change.rerun if r.rule == "fault_duty"] == [("fault_duty", "INVESTIGATE", 67.8)]
+
+
+def _utility(folder: Path) -> PackageRecord:
+    doc = page_file(folder, "utility", "Available fault level: 250 MVA")
+    return PackageRecord(package="grid", type="utility", doc=doc, values={
+        "fault_mva": PackageValue(value=250, unit="MVA", cite=Cite(doc=doc, page=1, quote="Available fault level: 250 MVA"))})
+
+
+@pytest.mark.parametrize("setting", ["series_forbidden", "iec", "utility"])
+def test_change_rerun_defaults_to_the_previous_settings(tmp_path, setting):
+    """A caller who repeats only the documents and snapshots gets the screening it had before."""
+    settings = {"utility": _utility(tmp_path)} if setting == "utility" else {setting: True}
+    board = _series_board(tmp_path)
+    links = [Link(from_package="t1", to_package="board", source="caller")]
+    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000)
+    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550)
+    first = service.check_interfaces([old, board], links, **settings)
+    change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results)
+    full = service.check_interfaces([new, board], links, **settings)
+    fault = lambda rows: next(r for r in rows if r.rule == "fault_duty")
+    assert change.error is None
+    assert (fault(change.rerun).state, fault(change.rerun).result) == (fault(full.results).state, fault(full.results).result)
+    # An explicit setting still wins over what the previous results show.
+    if setting != "utility":
+        plain = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results, **{setting: False})
+        assert fault(plain.rerun).state == "PASS"
+
+
+def test_project_bad_price_keeps_the_bid_table(tmp_path, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["bids"]["bids"][0]["price_quote"] = "not on this page"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    service.run_project(manifest, tmp_path / "out")
+    level = json.loads((tmp_path / "out" / "level.json").read_text(encoding="utf-8"))
+    assert level["error"] is None and level["rows"]
+    assert level["award"]["state"] == "needs_human"
+    assert any("price cite is not verified" in item for item in level["award"]["open_items"])
+
+
+def test_project_reads_spec_ratings_in_range_and_only_when_used(tmp_path, monkeypatch):
+    pages_seen = []
+
+    class Counting(FakeLLM):
+        def json(self, system, user, schema, **kwargs):
+            if schema.__name__ == "Ratings":
+                pages_seen.append([page["page"] for page in json.loads(user)["pages"]])
+            return super().json(system, user, schema, **kwargs)
+
+    for module in (service, service.extraction, service.submittal):
+        monkeypatch.setattr(module, "LLM", Counting)
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    other = "SECTION 26 32 13 - GENERATORS\nOURS other section: Capacity Rating: 2500 kVA\nEND OF SECTION" + PADDING
+    spec = tmp_path / "ours_bigspec.json"
+    spec.write_text(json.dumps(["SECTION 26 12 19 - TRANSFORMER\nCapacity Rating: 500 kVA\nEND OF SECTION" + PADDING]
+                               + [other] * 24), encoding="utf-8")
+    config["spec"] = {"doc": spec.name, "first_page": 1, "last_page": 1}
+    config["packages"].append({"name": "board", "type": "switchboard", "spec_section": "transformer"})
+    for key in ("bids", "changes"):
+        config.pop(key)
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    names = {Path(p).name for p in summary["paths"]}
+    assert summary["error"] is None and pages_seen
+    assert all(page == 1 for request in pages_seen for page in request), pages_seen
+    # A package with a submittal takes its ratings from it; only "board" needs the spec's values.
+    assert "package_board.json" in names and "package_source.json" not in names

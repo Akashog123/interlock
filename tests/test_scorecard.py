@@ -355,3 +355,39 @@ def test_unflagged_stale_finding_lowers_recall_and_is_named(tmp_path: Path) -> N
 
 def test_set_without_stale_labels_says_so(tmp_path: Path) -> None:
     assert scorecard.stale_findings([], tmp_path, {})["reason"] == "no stale-finding labels in this set"
+
+
+def _predicted(pred: Path, kva: float) -> None:
+    """Save the real rules' output for one transformer/board pair as the run's interfaces.json."""
+    from interlock import interfaces
+    from interlock.schema import (
+        Cite,
+        InterfaceRun,
+        Link,
+        PackageRecord,
+        PackageValue,
+        RunInfo,
+    )
+
+    def record(name: str, kind: str, **values: float) -> PackageRecord:
+        return PackageRecord(package=name, type=kind, doc="ours_x", values={
+            key: PackageValue(value=value, unit=interfaces.PARAMS[kind][key],
+                              cite=Cite(doc="ours_x", page=1, quote=f"{key}: {value}", verified=True))
+            for key, value in values.items()})
+    results = interfaces.check_interfaces(
+        [record("source", "transformer", kva=kva, secondary_v=480, impedance_pct=5.75),
+         record("board", "switchboard", sccr_ka=65)], [Link(from_package="source", to_package="board", source="caller")])
+    save(pred / "interfaces.json", InterfaceRun(results=results, run=RunInfo(tool="check_interfaces")).model_dump())
+
+
+def test_cited_interface_cases_grade_the_runs_own_results(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    cited = {**scorecard.labels(GOLD, "interfaces")[0], "citations": {"source": {"kva": {"doc": "ours_x"}}}}
+    (gold / "interfaces.jsonl").write_text(json.dumps(cited) + "\n", encoding="utf-8")
+    (pred / "interfaces.json").unlink()
+    assert scorecard.score_set(gold, pred)["metrics"]["A5"]["status"] == "not run"
+    _predicted(pred, 3000)
+    assert scorecard.score_set(gold, pred)["metrics"]["A5"]["status"] == "PASS"
+    _predicted(pred, 2000)  # the run screened different inputs: no result matches the labelled case
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["A5"]["status"] == "FAIL" and "no predicted result" in report["interfaces"][0]["reason"]

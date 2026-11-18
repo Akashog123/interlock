@@ -172,3 +172,9 @@ def test_bare_table_number_needs_its_unit_printed_on_the_page() -> None:
     assert check_cite(cite, with_header, value="75", unit="mm").ok
     assert not check_cite(cite, without, value="75", unit="mm").ok
     assert not check_cite(cite, with_header, value="75", unit="ft").ok
+
+
+def test_unparseable_number_list_does_not_crash():
+    # "1,2,3" parses to no finite number; it must be skipped, not raise TypeError.
+    quote = "Taps at positions 1,2,3, rated 480 V primary."
+    assert check_cite(cite(quote), [page(quote)], "480", "V").ok

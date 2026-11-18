@@ -1,5 +1,5 @@
 # Start HTTP: docker compose up --build interlock
-# Replay the recording: docker compose --profile demo run --build --rm demo
+# Replay the recording into runs/demo_replay: docker compose --profile demo run --build --rm demo
 # Review UI on http://localhost:8770: docker compose up --build ui
 # For a model proxy on the host, INTERLOCK_BASE_URL in .env must use
 # host.docker.internal instead of localhost (keep the proxy's port and API path).
@@ -33,14 +33,14 @@ services:
   demo:
     profiles: ["demo"]
     build: .
-    command: ["run", "examples/demo/project.json", "--out", "runs/demo"]
-    # Use the provider, model and effort settings used for the recording.
+    # The replay script takes the provider, model and effort from the recording's RECORDING.json
+    # (recorded answers are keyed on them), writes runs/demo_replay and prints the scorecard.
+    entrypoint: ["python", "scripts/replay_demo.py"]
     env_file:
       - path: .env
         required: false
     environment:
       INTERLOCK_OFFLINE: "1"
-      INTERLOCK_CACHE: /app/examples/demo/recorded_cache
     volumes:
       - ./runs:/app/runs
       - ./data:/app/data

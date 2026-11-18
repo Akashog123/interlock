@@ -60,9 +60,9 @@ def test_compose_binds_locally_and_demo_is_offline() -> None:
         assert "env_file:\n      - path: .env\n        required: false" in section
         assert "./runs:/app/runs" in section and "./data:/app/data" in section
     assert 'profiles: ["demo"]' in demo
-    assert 'command: ["run", "examples/demo/project.json", "--out", "runs/demo"]' in demo
+    # The replay script reads the recording's model identity; a fresh clone has no matching .env.
+    assert 'entrypoint: ["python", "scripts/replay_demo.py"]' in demo and "command:" not in demo
     assert 'INTERLOCK_OFFLINE: "1"' in demo
-    assert "INTERLOCK_CACHE: /app/examples/demo/recorded_cache" in demo
     assert "ports:" not in demo
     ui = service.split("\n  ui:\n")[1]
     assert 'command: ["ui", "--host", "0.0.0.0", "--port", "8770"]' in ui and '"127.0.0.1:8770:8770"' in ui
@@ -130,7 +130,11 @@ def test_replay_runs_offline_then_returns_scorecard_status(
         return subprocess.CompletedProcess(command, 0 if len(calls) == 1 else score_status)
 
     monkeypatch.setattr(replay_demo.subprocess, "run", run)
+    stale = tmp_path / "runs" / "demo_replay" / "reverify.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("an earlier replay", encoding="utf-8")
     assert replay_demo.main() == score_status
+    assert not stale.exists()  # each replay starts from an empty folder, like record_demo
     assert [command for command, _ in calls] == [
         ["interlock", "run", "examples/demo/project.json", "--out", "runs/demo_replay"],
         [sys.executable, "eval/scorecard.py", "--gold", "eval/gold/ours_demo",

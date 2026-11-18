@@ -376,3 +376,12 @@ def test_change_reruns_are_reported_and_queued(tmp_path, outputs):
         assert book["Needs a person"]["A2"].value == "Interfaces"
     finally:
         book.close()
+
+
+def test_study_request_names_every_interface_rule() -> None:
+    """Every rule the contract allows can be drafted; an INVESTIGATE must never crash the request."""
+    from typing import get_args
+
+    for rule in get_args(InterfaceResult.model_fields["rule"].annotation):
+        result = InterfaceResult(rule=rule, from_package="a", to_package="b", state="INVESTIGATE", confidence=0.8)
+        assert "From a to b" in study_update_request([result])

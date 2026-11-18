@@ -743,3 +743,19 @@ def test_model_request_has_no_machine_paths(monkeypatch) -> None:
     for call in model.calls:
         text = json.dumps(call["payload"])
         assert "C:/Users" not in text and '"doc"' not in text and '"verified"' not in text
+
+
+@pytest.mark.parametrize("standard, text, verdict", [
+    ("NEMA 250", "Main breaker frame: 250 A, 3 pole.", "missing"),
+    ("UL 50", "Short circuit rating 50 kA at 480 V.", "missing"),
+    ("NFPA 70", "Sound level 70 dB at 1 m.", "missing"),
+    ("NEMA 250", "Enclosure: NEMA 250 Type 1.", "complies"),
+    ("ANSI/UL 1008", "Transfer switch listed to UL 1008.", "complies"),
+    ("UL 891", "Switchboard: UL891 listed.", "complies"),
+    ("NEMA 250", "Enclosure per NEMA Std. 250.", "complies"),
+    ("IEEE C57.12.00", "Designed to C57.12.00.", "complies"),
+    ("1008", "Rated 1008 A.", "needs_human"),
+])
+def test_numeric_standard_needs_its_publisher(standard: str, text: str, verdict: str) -> None:
+    req = requirement(kind="words", operator="standard", standard=standard, value=None, unit=None)
+    assert submittal._standard(req, "ours_supplier", [text + PADDING]).verdict == verdict

@@ -75,8 +75,8 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
             # A bare value is usable only when no other printed unit conflicts.
             if conflicting or not _unit_printed(target_unit, page_text if page_text is not None else quote):
                 continue
-            actual = units.to_canonical(q.extra["number"], target_unit)[0]
-            if math.isclose(actual, expected, rel_tol=1e-6, abs_tol=0):
+            actual = units.to_canonical(q.extra["number"], target_unit)  # None for "1,2,3" (no finite number)
+            if actual is not None and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0):
                 return True
         elif q.reason is None or q.low is not None or q.extra.get("hz_set"):
             if units.convert(1, q.unit, target_unit) is None:

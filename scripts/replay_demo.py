@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +47,8 @@ def main() -> int:
            # The installed CLI needs the repository-only grader for the per-run scorecard.
            "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
            "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"], "INTERLOCK_EFFORT": meta["effort"]}
+    # Each replay starts from an empty folder (like record_demo), so no earlier output or proof is mixed in.
+    shutil.rmtree(ROOT / "runs" / "demo_replay", ignore_errors=True)
     try:
         result = subprocess.run(
             ["interlock", "run", "examples/demo/project.json", "--out", "runs/demo_replay"],

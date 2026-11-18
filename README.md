@@ -58,7 +58,7 @@ Or over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/
 **With Docker instead** (no Python or Node on the host). Measured on our machine (Docker 29.4, 18 Nov): the first image build takes 139 s with no cache; the demo replay then takes about 30 s.
 
 ```bash
-docker compose --profile demo run --build --rm demo    # replays the recorded demo into runs/demo
+docker compose --profile demo run --build --rm demo    # replays the recorded demo into runs/demo_replay, then scores it
 docker compose up --build ui                           # review UI on http://localhost:8770
 ```
 
@@ -72,7 +72,7 @@ The `interlock` service serves MCP over HTTP on 127.0.0.1:8765.
 | `check_submittal` | Requirements, a supplier document, the package | One finding per requirement: complies, deviates, missing or needs_human, with the supplier's quote and page. Plus the package's cited ratings |
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
 | `check_interfaces` | Package ratings and which feeds which | Seven cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
-| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run. The rest are listed as untouched |
+| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run (also when a substitution comes on another manufacturer's data sheet). The rest are listed as untouched |
 | `level_bids` | Requirements, bids with cited prices, findings per bidder | A requirement × bidder table, gaps no bidder meets, and either a recommended award with cited reasons or the open items that block one |
 | `date_consequence` | Required-on-site date, lead time range, review days | Order-by date range, spare days, and on_track, at_risk or past_order_by |
 | `run_project` | A JSON project manifest | All of the above in order, saved as JSON plus an Excel report |
@@ -84,7 +84,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 - **The model proposes, code decides.** The model reads documents and proposes values and quotes. Code makes every comparison, verdict and calculation. The model is never asked whether a number complies or whether two packages fit.
 - **No value without its quote.** A quote must be on its cited page and must contain the value (numbers compared after unit conversion, token by token, so 5.75 never matches 15.75). Anything else is rejected and counted. The service re-checks every quote again at the tool boundary; it never trusts a "verified" flag it receives.
 - **The extractor only classifies text we give it.** Every sentence, list item and table row in the page range gets an id. The model must classify each one, so coverage is counted, not estimated.
-- **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check.
+- **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check. New package ratings are still screened: the text comparison and the interface re-run are separate.
 - **Interface screens state their assumptions.** Utility treated as unlimited unless its fault level is given; motor contribution not included; three-phase symmetrical only; not valid for arc flash or ground faults. PASS needs a 10% margin below the rating, our choice because motors are left out.
 
 | Rule | Check | Basis |
@@ -92,10 +92,10 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Fault duty | Transformer let-through current vs switchboard short-circuit rating | FLA ÷ Zmin; IEEE C57.12.00 / C57.12.01 impedance tolerance (-7.5% above 2.5% Z, else -10%), or the guaranteed minimum if stated |
 | Voltage match | Source vs load voltage, phases, frequency | ANSI C84.1 / NEMA MG-1 utilization voltages (460 V motors on 480 V systems) |
 | Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(B), next standard size per NEC 240.6(A) |
-| UPS bypass | Source within the UPS bypass voltage and frequency range; wiring | UPS data sheet values |
+| UPS bypass | Source within the UPS bypass voltage and frequency range; the UPS needs no more wires than the source has (a quoted wye secondary such as 480Y/277 V counts as 4-wire) | UPS data sheet values |
 | Chiller feeder | Conductor ampacity ≥ MCA; breaker ≤ MOCP | Chiller data sheet values |
 | Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice; UL 1008 withstand and closing rating with our 10% screening margin |
-| Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 600 V phase-to-phase | NEC 230.95, 215.10 and 240.13; grounded wye assumed from the rating; engineer reviews exceptions |
+| Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 1000 V phase-to-phase | NEC 230.95, 215.10 and 240.13 (2020 edition onward; earlier editions stop at 600 V); grounded wye assumed from the rating; engineer reviews exceptions |
 
 ## Results so far
 
@@ -107,11 +107,11 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Requirements not invented (precision) | 91.8% | ≥ 90% |
 | Verdict accuracy | 100% (196 findings) | ≥ 90% |
 | Deviations marked "complies" | **0** | 0 |
-| Interface results vs hand calculation | 100% | 100% |
+| Interface screens in the run vs hand calculation | 100% | 100% |
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 469 of 469 | all |
+| Quotes re-found on their page | 457 of 457 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
@@ -164,7 +164,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py
-tests/           934 tests covering the edge cases listed in the build plan
+tests/           1116 tests covering the edge cases listed in the build plan
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.

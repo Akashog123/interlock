@@ -376,7 +376,7 @@ def test_output_policy_and_evidence(rule, pair, name: str, state: str) -> None:
         elif rule is rules.secondary_protection:
             load.values["main_breaker_a"].value = 1000
         elif rule is rules.ups_bypass:
-            load.values["wires"].value = 3
+            source.values["wires"].value = 3  # a 4-wire bypass needs the source's neutral
         elif rule is rules.generator_ats:
             load.values["wcr_ka"].value = 5
         elif rule is rules.ground_fault:
@@ -570,7 +570,7 @@ def test_ground_fault_applicable(kind: str, gfp: float | None, state: str) -> No
 
 @pytest.mark.parametrize("breaker,volts,neutral,reason", [
     (800, 480, 277, "below 1000 A"), (1600, 208, 120, "at or below 150 V"),
-    (1200, 4160, None, "above 600 V"), (1200, 480, 150, "at or below 150 V"),
+    (1200, 4160, None, "above 1000 V"), (1200, 480, 150, "at or below 150 V"),
 ])
 def test_ground_fault_not_applicable(breaker: float, volts: float, neutral: float | None, reason: str) -> None:
     source, load = transformer(secondary_v=volts), board(main_breaker_a=breaker)
@@ -597,3 +597,24 @@ def test_ground_fault_rejects_invalid_boolean(value: float) -> None:
     source, load = ground_pair()
     load.values["gfp"].value = value
     assert rules.ground_fault(source, load).state == "INDETERMINATE"
+
+
+def test_ground_fault_applies_up_to_1000_volts() -> None:
+    # NEC 2020 onward: more than 150 V to ground, not exceeding 1000 V phase-to-phase.
+    out = rules.ground_fault(transformer(secondary_v=690, secondary_ln_v=400), board(main_breaker_a=1600, gfp=0))
+    assert out.state == "INVESTIGATE"
+    above = rules.ground_fault(transformer(secondary_v=4160), board(main_breaker_a=1600, gfp=0))
+    assert above.state == "PASS" and "above 1000 V" in above.calc
+
+
+def test_ups_bypass_takes_four_wires_from_a_wye_transformer() -> None:
+    def ups(wires: int) -> PackageRecord:
+        return package("ups", "ups", bypass_v_min=460, bypass_v_max=500, bypass_hz_min=59,
+                       bypass_hz_max=61, phases=3, wires=wires)
+    wye = rules.ups_bypass(transformer(secondary_ln_v=277), ups(4))
+    assert wye.state == "PASS" and "secondary_ln_v" in {i.name for i in wye.inputs}
+    assert wye.assumptions and "4-wire" in wye.assumptions[0]
+    assert rules.ups_bypass(transformer(secondary_ln_v=277), ups(3)).state == "PASS"  # neutral simply unused
+    assert rules.ups_bypass(transformer(wires=3), ups(4)).state == "INVESTIGATE"  # UPS needs a neutral
+    assert rules.ups_bypass(transformer(), ups(4)).needs == ["wires"]
+    assert "secondary_ln_v" in rules.RULE_INPUTS["ups_bypass"]["from"]

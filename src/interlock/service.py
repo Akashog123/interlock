@@ -256,15 +256,24 @@ def check_submittal(requirements: list[Requirement], doc: str, package: str, pac
     return _call("check_submittal", inputs, SubmittalResult(doc=str(doc), run=RunInfo(tool="check_submittal")), action)
 
 
-def build_package_result(doc: str, package: str, package_type: str, supplier_doc: bool = True) -> SubmittalResult:
+def build_package_result(doc: str, package: str, package_type: str, supplier_doc: bool = True,
+                         first_page: int | None = None, last_page: int | None = None) -> SubmittalResult:
     """Expose the tuple builder in an existing schema envelope for MCP and reports."""
-    inputs = {"doc": doc, "package": package, "package_type": package_type, "supplier_doc": supplier_doc}
+    inputs = {"doc": doc, "package": package, "package_type": package_type, "supplier_doc": supplier_doc,
+              "first_page": first_page, "last_page": last_page}
     def action() -> SubmittalResult:
-        resolved, _ = _load(doc)
+        resolved, pages = _load(doc)
         if not package.strip() or package_type not in PARAMS:
             raise InputError("package name or type is missing or unknown")
+        section = None
+        if first_page is not None or last_page is not None:
+            first, last = first_page or 1, last_page or len(pages)
+            if type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(pages):
+                raise InputError("page range is outside the document or reversed")
+            section = (first, last)
         model = LLM()
-        record, notes = submittal.build_package(resolved, package, package_type, llm=model, supplier_doc=supplier_doc)
+        record, notes = submittal.build_package(resolved, package, package_type, llm=model,
+                                                supplier_doc=supplier_doc, section=section)
         return SubmittalResult(doc=resolved, package=record, needs_human=notes, run=model.run_info("build_package"))
     return _call("build_package", inputs, SubmittalResult(doc=str(doc), run=RunInfo(tool="build_package")), action)
 
@@ -311,33 +320,54 @@ def _change_report(results: list[ChangeResult]) -> ChangeResult | None:
                     cost_usd=sum(r.run.cost_usd for r in results)))
 
 
+def _previous_settings(previous: list[InterfaceResult]) -> tuple[bool, bool, PackageRecord | None]:
+    """The fault-duty settings an earlier screening used, read from its own inputs and assumptions:
+    series_rated read or asked for, the IEC tolerance named, a utility fault level quoted."""
+    faults = [r for r in (InterfaceResult.model_validate(item) for item in previous) if r.rule == "fault_duty"]
+    series = any(i.name == "series_rated" for r in faults for i in r.inputs) or any(
+        "series_rated" in r.needs for r in faults)
+    iec = any("IEC 60076-1" in text for r in faults for text in r.assumptions)
+    mva = next((i for r in faults for i in r.inputs if i.name == "fault_mva"), None)
+    utility = None if mva is None else PackageRecord(
+        package=mva.package, type="utility", doc=mva.cite.doc,
+        values={"fault_mva": PackageValue(value=mva.value, unit=mva.unit, cite=mva.cite)})
+    return series, iec, utility
+
+
 def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None,
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
-                  links: list[Link] | None = None, previous: list[InterfaceResult] | None = None) -> ChangeResult:
-    """Stop at instruction addenda; otherwise repoint findings and rerun touched rules."""
+                  links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
+                  series_forbidden: bool | None = None, iec: bool | None = None,
+                  utility: PackageRecord | None = None) -> ChangeResult:
+    """Diff the text unless it is an instruction addendum or unrelated; re-screen touched rules.
+
+    The text diff and the interface re-run are independent: package snapshots carry their own
+    verified quotes, so a substitution on another manufacturer's data sheet is still screened.
+    A setting left out (None) is the one the previous results show, so a re-run matches the screening
+    it replaces; a utility is re-verified from its quoted fault level. An explicit value wins."""
     inputs = {"old_doc": old_doc, "new_doc": new_doc, "findings": findings, "old_packages": old_packages,
-                  "new_packages": new_packages, "links": links, "previous": previous}
+                  "new_packages": new_packages, "links": links, "previous": previous,
+                  "series_forbidden": series_forbidden, "iec": iec, "utility": utility}
     empty = ChangeResult(same_document=False, run=RunInfo(tool="check_changes"))
     def action() -> ChangeResult:
         _, old = _load(old_doc)
         _, new = _load(new_doc)
         output = empty.model_copy(deep=True)
+        if (old_packages is None) != (new_packages is None):
+            raise InputError("both old and new package snapshots are required")
         if changes.addendum_like(new):
             output.addendum_like = True
             output.needs_human.append("addendum written as instructions: apply it by hand (Round 1 limit)")
-            return output
-        if docs.empty_pages(old) or docs.empty_pages(new):
+        elif docs.empty_pages(old) or docs.empty_pages(new):
             output.needs_human.append("page has no text layer; confirm document changes by hand")
-            return output
-        output.same_document = changes.same_document(old, new)
-        if not output.same_document:
-            output.needs_human.append("not versions of the same document")
-            return output
-        items = findings or []
-        output.changes = changes.link_findings(changes.diff_versions(old, new), items)
-        output.repointed = changes.repoint(items, old, new)
-        if (old_packages is None) != (new_packages is None):
-            raise InputError("both old and new package snapshots are required")
+        else:
+            output.same_document = changes.same_document(old, new)
+            if not output.same_document:
+                output.needs_human.append("not versions of the same document")
+            else:
+                items = findings or []
+                output.changes = changes.link_findings(changes.diff_versions(old, new), items)
+                output.repointed = changes.repoint(items, old, new)
         if old_packages and new_packages:
             before = {p.package: p for p in _packages(old_packages)}
             after = _packages(new_packages)
@@ -346,7 +376,11 @@ def check_changes(old_doc: str, new_doc: str, findings: list[dict] | None = None
             changed.update({name: set(p.values) for name, p in before.items() if name not in {p.package for p in after}})
             keys = [(r.rule, r.from_package, r.to_package) for r in previous or []]
             rerun, output.untouched = changes.affected_rules(changed, interfaces.RULE_INPUTS, keys)
-            candidates = interfaces.check_interfaces(after, _links(links or []))
+            was_series, was_iec, was_utility = _previous_settings(previous or [])
+            source = utility if utility is not None else was_utility
+            candidates = interfaces.check_interfaces(
+                after, _links(links or []), _packages([source])[0] if source else None,
+                was_series if series_forbidden is None else series_forbidden, was_iec if iec is None else iec)
             known = {name for _, frm, to in keys for name in (frm, to)}
             output.rerun = [r for r in candidates if _key(r) in rerun or
                             any(changed.get(name) and name not in known for name in (r.from_package, r.to_package))]
@@ -366,9 +400,13 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
         for bid in checked:
             bid.doc, _ = _load(bid.doc)
             if bid.price:
-                if resolve_doc(bid.price.cite.doc) != bid.doc:
-                    raise InputError("price cites a different bid document")
-                bid.price.cite = _price_cite(bid.price.cite, bid.price.value, bid.price.unit)
+                try:
+                    if resolve_doc(bid.price.cite.doc) != bid.doc:
+                        raise InputError("price cites a different bid document")
+                    bid.price.cite = _price_cite(bid.price.cite, bid.price.value, bid.price.unit)
+                except InputError:
+                    # Never trust the supplied flag; leveling lists "price cite is not verified" and blocks the award.
+                    bid.price.cite = bid.price.cite.model_copy(update={"verified": False})
             bid.qualifications = [_cite(cite) for cite in bid.qualifications]
         found = {}
         for bidder, items in findings_by_bidder.items():
@@ -538,9 +576,12 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
         packages = []
         missing = []
         for name, entry in definitions.items():
-            baseline = save(f"package_{name}", build_package_result(spec["doc"], name, entry["type"], False))
-            record = baseline.package if not baseline.error else None
-            if entry.get("submittal"):
+            record = None
+            if not entry.get("submittal"):  # a submittal's own ratings replace the spec's, so read the spec only here
+                baseline = save(f"package_{name}", build_package_result(
+                    spec["doc"], name, entry["type"], False, spec.get("first_page"), spec.get("last_page")))
+                record = baseline.package if not baseline.error else None
+            else:
                 step = f"submittal_{Path(entry['submittal']).stem}"
                 if name in results:
                     result = save(step, results[name])
@@ -598,9 +639,10 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> dict:
                 # A spec reissue: re-point every extracted requirement, so stale ones are named.
                 findings = [{"id": r.id, "page": r.page, "quote": r.quote} for r in extracted.requirements]
             revision = save(f"changes_{index}", check_changes(entry["old"], entry["new"], findings,
-                            screen_records(packages) if after else None, screen_records(after) if after else None, links, previous))
+                            screen_records(packages) if after else None, screen_records(after) if after else None, links, previous,
+                            config.get("series_forbidden", False), config.get("iec", False)))
             revisions.append(revision)
-            if after and not revision.error and revision.same_document and not revision.addendum_like:
+            if after and not revision.error:  # the substitution's ratings stand even when its text is a new document
                 packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
         combined = _change_report(revisions)

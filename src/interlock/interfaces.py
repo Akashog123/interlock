@@ -24,7 +24,7 @@ RULE_INPUTS: dict[str, dict[str, set[str]]] = {
         "from": {"kva", "secondary_v"}, "to": {"main_breaker_a"},
     },
     "ups_bypass": {
-        "from": {"secondary_v", "voltage_v", "hz", "phases", "wires"},
+        "from": {"secondary_v", "voltage_v", "hz", "phases", "wires", "secondary_ln_v"},
         "to": {"bypass_v_min", "bypass_v_max", "bypass_hz_min", "bypass_hz_max", "phases", "wires"},
     },
     "chiller_feeder": {"from": {"ampacity_a", "ocpd_a"}, "to": {"mca_a", "mocp_a"}},
@@ -61,8 +61,9 @@ STANDARD_AMPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110,
                  700, 800, 1000, 1200, 1600, 2000, 2500, 3000, 4000, 5000, 6000)
 # NEC 450.3(B), secondary protection screening multiplier.
 SECONDARY_FACTOR = 1.25
-# NEC 230.95, 215.10 and 240.13: equipment ground-fault protection screening thresholds.
-GFP_AMPS, GFP_GROUND_VOLTS, GFP_LINE_VOLTS = 1000, 150, 600
+# NEC 230.95, 215.10 and 240.13: equipment ground-fault protection screening thresholds. NEC 2020
+# raised the phase-to-phase ceiling from 600 V to 1000 V; the higher one screens more systems.
+GFP_AMPS, GFP_GROUND_VOLTS, GFP_LINE_VOLTS = 1000, 150, 1000
 FAULT_ACTION = ("The fault study assumed different values. Update it with this submittal's "
                 "values before release for manufacture.")
 LINK_NEED = "which package feeds which (one-line diagram or caller)"
@@ -254,16 +255,27 @@ def ups_bypass(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     low_v, high_v = _read(out, load, "bypass_v_min"), _read(out, load, "bypass_v_max")
     low_hz, high_hz = _read(out, load, "bypass_hz_min"), _read(out, load, "bypass_hz_max")
     phases = _read(out, source, "phases"), _read(out, load, "phases")
-    wires = _read(out, source, "wires"), _read(out, load, "wires")
+    supplied = source.values.get("wires") is not None  # a supplied but unusable value is reported by _read
+    source_wires = _read(out, source, "wires", optional=not supplied)
+    if not supplied:
+        if source.type == "transformer" and _read(out, source, "secondary_ln_v", optional=True):
+            # A quoted line-to-neutral rating (480Y/277 V) is a wye secondary with a neutral: 3-phase 4-wire.
+            # PARAMS has no wires value for a transformer, so this is the only cited source of it.
+            source_wires = 4
+            out.assumptions.append("transformer wye secondary (line-to-neutral rating quoted) supplies 3-phase 4-wire")
+        else:
+            out.needs.append("wires")
+    wires = source_wires, _read(out, load, "wires")
     if out.needs:
         return out
     if low_v > high_v or low_hz > high_hz:
         out.needs.append("invalid input bypass range: minimum exceeds maximum")
         return out
     out.calc = (f"{low_v:g} <= {volts:g} <= {high_v:g} V; {low_hz:g} <= {hz:g} <= {high_hz:g} Hz; "
-                f"phases {phases[0]:g} vs {phases[1]:g}; wires {wires[0]:g} vs {wires[1]:g}")
+                f"phases {phases[0]:g} vs {phases[1]:g}; UPS wires {wires[1]:g} <= source wires {wires[0]:g}")
+    # A 3-wire bypass on a 4-wire source leaves the neutral unused; a 4-wire bypass needs the source's neutral.
     return _finish(out, low_v <= volts <= high_v and low_hz <= hz <= high_hz
-                   and phases[0] == phases[1] and wires[0] == wires[1])
+                   and phases[0] == phases[1] and wires[1] <= wires[0])
 
 
 def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
