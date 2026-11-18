@@ -178,3 +178,78 @@ def test_unparseable_number_list_does_not_crash():
     # "1,2,3" parses to no finite number; it must be skipped, not raise TypeError.
     quote = "Taps at positions 1,2,3, rated 480 V primary."
     assert check_cite(cite(quote), [page(quote)], "480", "V").ok
+
+
+@pytest.mark.parametrize("quote", ["rated 65 kA", "The switchboard is not rated 65 kA."])
+@pytest.mark.parametrize("corrected", [False, True])
+def test_negated_page_value_is_rejected(quote: str, corrected: bool) -> None:
+    text = "The switchboard is not rated 65 kA. Short-circuit current rating: 42 kA."
+    pages = [page("Unrelated data sheet."), page(text)] if corrected else [page(text)]
+    result = check_cite(cite(quote), pages, "65", "kA")
+    assert not result.ok and result.needs_human
+    assert result.page == (2 if corrected else 1)
+    assert result.reason == "value is negated in its sentence on the page"
+
+
+@pytest.mark.parametrize("text,quote,value,unit", [
+    ("Rated not less than 65 kA.", "65 kA", "65", "kA"),
+    ("Impedance shall not exceed 5.75%.", "5.75%", "5.75", "%"),
+    ("The capacity shall not be less than 500 kVA unless approved.", "500 kVA", "500", "kVA"),
+    ("No less than 480 V.", "480 V", "480", "V"),
+    ("65 kA, not 42 kA.", "65 kA, not 42 kA.", "65", "kA"),
+    ("Not rated 42 kA. Rated 65 kA.", "Rated 65 kA.", "65", "kA"),
+    ("Not rated 42 kA\nRated 65 kA.", "Rated 65 kA.", "65", "kA"),
+    ("Not rated 65 kA; short-circuit current rating: 42 kA.", "42 kA", "42", "kA"),
+])
+def test_positive_values_and_comparisons_verify(text: str, quote: str, value: str, unit: str) -> None:
+    assert check_cite(cite(quote), [page(text)], value, unit).ok
+
+
+def test_second_value_in_quote_is_negated() -> None:
+    quote = "65 kA, not 42 kA."
+    result = check_cite(cite(quote), [page(quote)], "42", "kA")
+    assert not result.ok and "negated" in result.reason
+
+
+def test_repeated_value_with_negation_is_ambiguous() -> None:
+    quote = "Rated 65 kA, not 65 kA."
+    result = check_cite(cite(quote), [page(quote)], "65", "kA")
+    assert not result.ok and "negated" in result.reason
+
+
+@pytest.mark.parametrize("quote,value,unit", [
+    ("The switchboard is not rated 65,000 rms symmetrical amperes.", "65", "kA"),
+    ("The enclosure is not 1/2-inch thick.", "0.5", "in"),
+])
+def test_negated_value_keeps_its_position_after_unit_parsing(quote: str, value: str, unit: str) -> None:
+    result = check_cite(cite(quote), [page(quote)], value, unit)
+    assert not result.ok and "negated" in result.reason
+
+
+@pytest.mark.parametrize("quote,value,unit", [("Load 5 mW", "5", "MW"),
+                                           ("Rating 100 mVA", "100", "MVA"),
+                                           ("Rating 5 mVAR", "5", "MVAR")])
+@pytest.mark.parametrize("uppercase_quote", [False, True])
+def test_printed_milli_unit_cannot_verify_as_mega(quote: str, value: str, unit: str, uppercase_quote: bool) -> None:
+    result = check_cite(cite(quote.upper() if uppercase_quote else quote), [page(quote)], value, unit)
+    assert not result.ok and result.needs_human
+
+
+def test_milli_table_header_cannot_supply_a_mega_unit() -> None:
+    assert not check_cite(cite("Load: 5"), [page("Heater rating (mW)\nLoad: 5")], "5", "MW").ok
+
+
+@pytest.mark.parametrize("text,value,unit", [("Rating 500 kVA", "500", "kVA"), ("Heater 5 MW", "5", "MW")])
+def test_uppercase_quote_keeps_real_printed_units(text: str, value: str, unit: str) -> None:
+    assert check_cite(cite(text.upper()), [page(text)], value, unit).ok
+
+
+@pytest.mark.parametrize("unit", ["L/s", "r/min"])
+def test_bare_table_number_keeps_slash_unit_headers(unit: str) -> None:
+    assert check_cite(cite("Rating: 5"), [page(f"Rating ({unit})\nRating: 5")], "5", unit).ok
+
+
+@pytest.mark.parametrize("quote", ["65 kA asymmetrical", "65 kA rms asym", "65 kA asym.",
+                                  "65,000 A asymmetrical"])
+def test_asymmetrical_quote_does_not_verify_as_plain_current(quote: str) -> None:
+    assert not check_cite(cite(quote), [page(quote)], "65", "kA").ok

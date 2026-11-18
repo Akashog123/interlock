@@ -179,16 +179,27 @@ def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
     pattern = _standard_pattern(req.standard or "")
     if pattern is None:
         return _human(req, doc, "standard designation is missing or has no publisher (for example UL 1008)")
+    first_cite = None
     for page, text in enumerate(pages, 1):
         for line in text.splitlines():
-            if re.search(pattern, docs.norm(line)):
+            match = re.search(pattern, docs.norm(line))
+            if match:
                 try:
                     cite = _checked(Candidate(page=page, quote=line), doc, pages, False)
                 except ValueError as exc:
                     return _human(req, doc, str(exc))
-                return Finding(requirement_id=req.id, doc=doc, verdict="complies",
-                               confidence=CONFIDENCE["code_exact"], evidence=cite,
-                               reason="standard designation found", decided_by="code")
+                if docs.negated(line, match.start()) or re.search(
+                    r"\b(?:exceptions?|deviations?|clarifications?|in lieu of|instead of|manufacturer'?s? standard)\b",
+                    docs.norm(line),
+                ):
+                    reason = "standard named with an exception or negation; check the supplier's statement"
+                    return _human(req, doc, reason).model_copy(update={"evidence": cite})
+                if first_cite is None:
+                    first_cite = cite
+    if first_cite is not None:
+        return Finding(requirement_id=req.id, doc=doc, verdict="complies",
+                       confidence=CONFIDENCE["code_exact"], evidence=first_cite,
+                       reason="standard designation found", decided_by="code")
     if docs.empty_pages(pages):
         return _human(req, doc, "standard search incomplete: page has no text layer")
     return _missing(req, doc)
@@ -222,7 +233,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             cite = _checked(exception, doc, pages)
             return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
                            confidence=CONFIDENCE["code_exact"], evidence=cite,
-                           reason="listed in the supplier's exceptions", decided_by="code")
+                           reason="listed in the supplier's exceptions", decided_by="model")
         alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
         different = len({number for number, _ in checked}) > 1
         impedance = "impedance" in req.parameter.lower()

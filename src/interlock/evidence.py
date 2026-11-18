@@ -27,14 +27,14 @@ def _numbers(q: units.Quantity) -> list[float]:
 
 def _unit_printed(unit: str, text: str) -> bool:
     """True when this exact unit (any spelling of it) is printed in the text, e.g. a column header."""
-    for token in re.findall(r"[A-Za-z°%]+\.?", text):
+    for token in re.findall(r"[A-Za-z°%]+(?:/[A-Za-z]+)?\.?", text):
         bare = token.rstrip(".")
         if bare.lower() == "in" and not token.endswith("."):
             continue  # the preposition, not inches
         factor = units.convert(1, bare, unit)
         if factor is not None and math.isclose(factor, 1, rel_tol=1e-9):
             return True
-    return docs.norm(unit) in docs.norm(text)
+    return False
 
 
 def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None) -> bool:
@@ -116,6 +116,18 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
             return reject("page has no text layer", page)
     if value is not None and not _contains(cite.quote, value, unit, pages[page - 1]):
         return reject("quote does not contain the value", page)
+    if value is not None:
+        text = pages[page - 1]
+        printed = docs.norm(text, lower=False)
+        for found in re.finditer(re.escape(docs.norm(cite.quote)), printed.lower()):
+            quote = printed[found.start():found.end()]
+            if not _contains(quote, value, unit, text):
+                return reject("quote does not contain the value", page)
+            for number in re.finditer(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", quote):
+                quantity = units.parse(quote[number.start():])[0]
+                if (_contains(quantity.text, value, unit, text)
+                        and docs.negated(text, found.start() + number.start())):
+                    return reject("value is negated in its sentence on the page", page)
     if section is not None and not section[0] <= page <= section[1]:
         return reject("outside the section for this package", page)
     return CiteCheck(True, page, "page_corrected: quote found on another page" if corrected

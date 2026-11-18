@@ -22,14 +22,18 @@ import json
 import os
 import re
 import threading
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
+from starlette.types import ASGIApp
 
 from interlock import docs, service
 from interlock.llm import LLM
@@ -59,6 +63,31 @@ def _run_dir(run: str) -> Path:
 
 def _error(message: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
+
+
+class LocalRequests(BaseHTTPMiddleware):
+    """Check local authorities before a request can read data or start work."""
+
+    def __init__(self, app: ASGIApp, host: str) -> None:
+        super().__init__(app)
+        hosts = {"localhost", "127.0.0.1", "[::1]"}
+        if host != "0.0.0.0":
+            hosts.add(f"[{host}]" if ":" in host and not host.startswith("[") else host)
+        authority = "(?:" + "|".join(re.escape(value) for value in sorted(hosts)) + r")(?::[0-9]+)?"
+        self.host = re.compile(authority, re.IGNORECASE)
+        self.origin = re.compile(r"https?://" + authority, re.IGNORECASE)
+
+    async def dispatch(self, request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        if len(request.headers.getlist("host")) != 1 or not self.host.fullmatch(request.headers["host"]):
+            return _error("Host is not allowed", 403)
+        if request.method == "POST":
+            origins = request.headers.getlist("origin")
+            if origins and (len(origins) != 1 or not self.origin.fullmatch(origins[0])):
+                return _error("Origin is not allowed", 403)
+            types = request.headers.getlist("content-type")
+            if len(types) != 1 or types[0].split(";", 1)[0].strip().lower() != "application/json":
+                return _error("Content-Type must be application/json", 415)
+        return await call_next(request)
 
 
 async def config(_: Request) -> JSONResponse:
@@ -276,7 +305,7 @@ async def spa(request: Request) -> Response:
     return Response("UI not built. Run: cd ui && npm install && npm run build", media_type="text/plain", status_code=503)
 
 
-def create_app() -> Starlette:
+def create_app(host: str = "127.0.0.1") -> Starlette:
     return Starlette(routes=[
         Route("/api/config", config),
         Route("/api/runs", runs, methods=["GET"]),
@@ -290,7 +319,7 @@ def create_app() -> Starlette:
         Route("/api", api_not_found, methods=["GET", "POST"]),
         Route("/api/{path:path}", api_not_found, methods=["GET", "POST"]),
         Mount("/", routes=[Route("/{path:path}", spa)]),
-    ])
+    ], middleware=[Middleware(LocalRequests, host=host)])
 
 
 app = create_app()

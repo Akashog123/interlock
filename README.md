@@ -81,21 +81,21 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 ## How it decides
 
-- **The model proposes, code decides.** The model reads documents and proposes values and quotes. Code makes every comparison, verdict and calculation. The model is never asked whether a number complies or whether two packages fit.
+- **The model proposes, code decides the numbers.** The model reads documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model from a quote that code has found on the page; it carries a lower confidence and `decided_by: "model"`, so a reviewer can filter for it. In the demo, 147 of 209 findings are of this kind.
 - **No value without its quote.** A quote must be on its cited page and must contain the value (numbers compared after unit conversion, token by token, so 5.75 never matches 15.75). Anything else is rejected and counted. The service re-checks every quote again at the tool boundary; it never trusts a "verified" flag it receives.
 - **The extractor only classifies text we give it.** Every sentence, list item and table row in the page range gets an id. The model must classify each one, so coverage is counted, not estimated.
-- **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check. New package ratings are still screened: the text comparison and the interface re-run are separate.
-- **Interface screens state their assumptions.** Utility treated as unlimited unless its fault level is given; motor contribution not included; three-phase symmetrical only; not valid for arc flash or ground faults. PASS needs a 10% margin below the rating, our choice because motors are left out.
+- **Doubt goes to a person.** A missing value, an unknown unit, a page with no text layer, conflicting values, a value negated in its own sentence ("is not rated 65 kA"), a standard named only in an exception, a "shall" sentence the model did not extract, an instruction-style addendum or an unrelated "new version" all come back as needs_human or INDETERMINATE, with what to check. New package ratings are still screened: the text comparison and the interface re-run are separate.
+- **Interface screens state their assumptions.** Utility treated as unlimited unless its fault level is given; motor contribution not included; three-phase symmetrical only; not valid for arc flash or ground faults. PASS needs a 10% margin below the rating. The margin is our choice: at 4 × motor full-load current and 5.75% impedance it covers running motors up to about half the transformer rating, and a high X/R ratio at a large transformer can use it up. Beyond that, the fault study decides.
 
 | Rule | Check | Basis |
 |---|---|---|
-| Fault duty | Transformer let-through current vs switchboard short-circuit rating | FLA ÷ Zmin; IEEE C57.12.00 / C57.12.01 impedance tolerance (-7.5% above 2.5% Z, else -10%), or the guaranteed minimum if stated |
-| Voltage match | Source vs load voltage, phases, frequency | ANSI C84.1 / NEMA MG-1 utilization voltages (460 V motors on 480 V systems) |
-| Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(B), next standard size per NEC 240.6(A) |
+| Fault duty | Available fault current at the transformer secondary vs the switchboard's short-circuit rating (NEC 110.9, 110.10) | FLA ÷ Zmin; IEEE C57.12.00 impedance tolerance for liquid-immersed units (-7.5% above 2.5% Z, else -10%), or the guaranteed minimum if stated. A UL 1561 dry-type allows -10% (about 2.7% more current); X/R is not checked |
+| Voltage match | Source vs load voltage, phases, frequency | ANSI C84.1 / NEMA MG-1 utilization voltages (460 V motors on 480 V systems); a board's or transfer switch's voltage rating is a maximum (a 600 V board on a 480 V system) |
+| Secondary protection | Main breaker vs 125% of transformer secondary current | NEC 450.3(A) for primaries over 1000 V, 450.3(B) otherwise; next standard size per NEC 240.6(A) for fuses and fixed-trip breakers only; an adjustable trip counts at its highest setting |
 | UPS bypass | Source within the UPS bypass voltage and frequency range; the UPS needs no more wires than the source has (a quoted wye secondary such as 480Y/277 V counts as 4-wire) | UPS data sheet values |
 | Chiller feeder | Conductor ampacity ≥ MCA; breaker ≤ MOCP | Chiller data sheet values |
-| Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice; UL 1008 withstand and closing rating with our 10% screening margin |
-| Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 1000 V phase-to-phase | NEC 230.95, 215.10 and 240.13 (2020 edition onward; earlier editions stop at 600 V); grounded wye assumed from the rating; engineer reviews exceptions |
+| Generator to transfer switch | Matching voltage, phases and frequency; continuous current and fault current within ratings | Generator full-load current sizing practice. Fault current = FLA ÷ (X″d less 10% tolerance): a lower bound, because data sheets print X″d on the alternator's kVA base, which our inputs do not carry. It can show a problem but cannot clear one. UL 1008 withstand and closing rating with our 10% margin; the rating's basis (time-based, specific breaker or fuse) is the engineer's |
+| Ground-fault protection | Equipment protection on mains at least 1000 A, above 150 V to ground and at most 1000 V phase-to-phase | NEC 230.95, 215.10 and 240.13 (2023 and 2026 thresholds; under the 2020 NEC, 215.10 stops at 600 V). Solid grounding assumed (a wye rating does not exclude high-resistance grounding, which is exempt); the breaker counts at its highest setting; engineer reviews exceptions |
 
 ## Results so far
 
@@ -116,19 +116,19 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units and returned 295 requirements (60 numeric, counted with the current code on the same model answers); every one of the 295 quotes was found again on its page by an independent check. It handed 13 items to a person, each with its reason (for example "Six cans of aerosol touch-up paint", a quantity in words, and "at least 8 hours at the maximum operating pressure", where two comparison words compete), and rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units. Re-counted with the current code on the same recorded model answers, it returns 292 requirements (62 numeric), and every one of the 292 quotes is found again on its page by an independent check. It hands 15 items to a person, each with its reason: for example "Six cans of aerosol touch-up paint" (a quantity in words), "at least 8 hours at the maximum operating pressure" (two comparison words compete), and 3 sentences with "shall" or "must" that the model did not extract as requirements. It rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
 
 
-**Beyond electrical equipment.** The document agents (requirements, compliance, changes, bids, dates) know nothing about transformers; the interface rules do, on purpose. To see how far the rest carries, we ran the extractor live on two non-electrical specs:
+**Beyond electrical equipment.** The document agents (requirements, compliance, changes, bids, dates) know nothing about transformers; the interface rules do, on purpose. To see how far the rest carries, we ran the extractor live on two non-electrical specs on 18 Nov. Counts are from the current code on the same recorded model answers; cost and time are from the live run:
 
 | Document | Text units | Requirements (numeric) | Quotes re-found | Handed to a person | Cost, time |
 |---|---|---|---|---|---|
-| EBMUD RFQ 2406 pp. 48-84: seismic qualification, seismic design, epoxy-bonded rebar, anchoring to concrete | 707 of 707 | 380 (21) | 380 of 380 | 35 | $0.238, 192 s |
-| City of Winnipeg 45-2012, Section 23 21 23 Hydronic Pumps (metric, imperial in brackets, a pump schedule table) | 226 of 226 | 191 (33) | 191 of 191 | 41 | $0.098, 141 s |
+| EBMUD RFQ 2406 pp. 48-84: seismic qualification, seismic design, epoxy-bonded rebar, anchoring to concrete | 707 of 707 | 379 (20) | 379 of 379 | 51 | $0.238, 192 s |
+| City of Winnipeg 45-2012, Section 23 21 23 Hydronic Pumps (metric, imperial in brackets, a pump schedule table) | 226 of 226 | 188 (33) | 188 of 188 | 44 | $0.098, 141 s |
 
 The first pass found two ways a value could come out confidently wrong, both now fixed with tests: millimetres and feet in a model's unit field were read as inches (a regression from our own change that day), and "4,000 volts per mil" was read as 4,000 V. A bare number in a table cell is now checked in the unit printed in its column header, and is rejected if that unit is not on the page. Most of what still goes to a person is a quantity in words, a unit we deliberately do not convert (degrees Fahrenheit, which needs an offset), or a schedule cell printed identically on two rows, where only a person can say which row it is. Interface screens exist only for electrical packages.
 
-The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 27); our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. That is the intended direction: an upper bound.
+The fault-duty screen was checked against a real engineer's study: for the 1,500 kVA, 480 V transformer in the Rockford Public Schools bid set, the engineer's figure is 28.71 kA (pp. 24, 26). The bid set prints no transformer impedance, so we assumed the common 5.75%: our screen then gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit. A screen should err in that direction. It covers the transformer's own contribution only, before motor contribution.
 
 ## Models, cost and speed
 
@@ -144,7 +144,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live | $0.150 | 209 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 209 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 469 quotes in that output is re-found on its page by a separate pass that uses no model. We have not yet timed a person doing the same check; that comparison is part of our buyer review and will be stated here when measured.
+**What 209 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids and computed the order-by window. Every one of the 457 quotes in that output is re-found on its page by a separate pass that uses no model. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
@@ -164,7 +164,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py
-tests/           1116 tests covering the edge cases listed in the build plan
+tests/           1341 tests covering the edge cases listed in the build plan
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.

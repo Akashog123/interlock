@@ -5,7 +5,7 @@ Interlock is a suite of procurement specialist agents served over MCP. Judges ru
 ## Hard rules
 
 1. `src/interlock/schema.py` is the contract. Do not edit it. If you need a field, stop and write the need in your final report.
-2. The model proposes values and quotes. Code decides every verdict, comparison and calculation.
+2. The model proposes values and quotes. Code decides every numeric verdict, comparison and calculation. A requirement in words is judged by the model from a quote code has verified, with lower confidence and `decided_by: "model"`; never label a model's call as decided by code.
 3. No value leaves a tool unless its quote is verified on its page (`interlock.evidence`).
 4. Missing input, unknown unit, empty page or ambiguity gives `needs_human` / `INDETERMINATE` with a plain reason. Never guess. Never raise to the caller of a tool.
 5. No project names, vendor names or project-specific values in `src/`. Rule constants cite their standard in a comment.

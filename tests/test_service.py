@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -228,6 +230,22 @@ def test_audit_hashes_no_credentials_and_one_line(tmp_path, monkeypatch):
     assert line["input_sha256"] == hashlib.sha256(service._json({"items": [], "today": None}).encode("utf-8")).hexdigest()
     assert line["run_id"] == output.run.log_id and line["seconds"] == output.run.seconds
     assert len(text.splitlines()) == 1 and line["time"] and line["cost_usd"] == 0
+
+
+def test_audit_threaded_appends_are_complete_json_lines(tmp_path):
+    start = threading.Barrier(8)
+
+    def write(worker: int) -> None:
+        start.wait(timeout=10)
+        for index in range(50):
+            service._audit("ours_threaded", {"worker": worker}, {"index": index},
+                           f"{worker}:{index}", 0.0, 0.0, None)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(write, range(8)))
+    lines = Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 400
+    assert {json.loads(line)["run_id"] for line in lines} == {f"{worker}:{index}" for worker in range(8) for index in range(50)}
 
 
 def test_arbitrary_exception_is_contained_and_redacted(tmp_path, monkeypatch):

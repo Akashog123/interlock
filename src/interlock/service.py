@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -65,6 +66,7 @@ from interlock.schema import (
 )
 
 _folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
+_audit_lock = threading.Lock()
 
 
 class InputError(ValueError):
@@ -119,7 +121,7 @@ def _audit(tool: str, inputs: dict, output: object, run_id: str,
             "cost_usd": cost, "seconds": seconds, "error": error}
     path = Path("logs/calls.jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as stream:
+    with _audit_lock, path.open("a", encoding="utf-8") as stream:
         stream.write(_json(line) + "\n")
 
 

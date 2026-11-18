@@ -103,6 +103,119 @@ def test_table_row_is_numeric() -> None:
     assert result.coverage.requirements == 1
 
 
+def test_informational_shall_units_need_review_without_changing_coverage() -> None:
+    pages = [
+        "GENERAL\nThe transformer shall have copper windings. Administrative context is supplied here.",
+        "DETAILS\nThe enclosure shall include a nameplate. The finish shall resist corrosion.",
+    ]
+    fake = FakeClient(lambda items: classified(list(reversed(items))))
+    result = extract.extract_requirements(document(*pages), llm=llm.LLM(client=fake))
+    assert result.error is None
+    assert result.coverage.units == result.coverage.accounted == 6
+    assert result.coverage.line == "6 of 6 text units accounted for"
+    assert result.coverage.requirements == 0 and result.requirements == []
+    assert result.coverage.unaccounted == [] and result.coverage.rejected_quotes == 0
+    assert len(result.not_requirements) == 6
+    assert result.needs_human == [
+        f"{unit} on page {page}: has an obligation word but was not extracted as a requirement; check it"
+        for unit, page in [("U002", 1), ("U005", 2), ("U006", 2)]
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "Provide a 500 kVA transformer.",
+    "The supplier MUST submit drawings.",
+    "A nameplate is required for identification.",
+    "Copper windings are required for this equipment.",
+    "The supplier is required to submit drawings.",
+    "Contractor required to submit drawings.",
+    "Furnish a weatherproof enclosure.",
+    "The supplier is\nrequired to furnish drawings.",
+    "The transformer " + "with additional descriptive details " * 5 + "shall have copper windings.",
+])
+def test_obligation_cues_use_full_normalised_unit_text(text: str) -> None:
+    text += " Administrative context is supplied for this specification."
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=FakeClient(classified)))
+    assert result.needs_human == [
+        "U001 on page 1: has an obligation word but was not extracted as a requirement; check it"
+    ]
+    assert result.coverage.accounted == result.coverage.units
+
+
+@pytest.mark.parametrize("category", ["heading", "admin", "definition", "informational", "reference", "other"])
+def test_obligation_check_applies_to_every_non_requirement_category(category: str) -> None:
+    text = "The transformer shall include a nameplate for identification."
+    fake = FakeClient(lambda items: {"units": [
+        {"id": item["id"], "requirements": [], "category": category} for item in items
+    ]})
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=fake))
+    assert result.needs_human == [
+        "U001 on page 1: has an obligation word but was not extracted as a requirement; check it"
+    ]
+
+
+def test_requirement_with_shall_has_no_obligation_handoff() -> None:
+    result = run(proposed("The transformer shall be rated 500 kVA."))
+    assert len(result.requirements) == 1
+    assert not any("obligation word" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize("heading", ["SHALL", "Provide", '"SHALL".', '"Provide".', "MUST PROVIDE NAMEPLATE"])
+def test_short_heading_obligation_is_ignored(heading: str) -> None:
+    text = heading + "\nAdministrative context is supplied for this specification."
+    fake = FakeClient(lambda items: {"units": [
+        {"id": item["id"], "requirements": [], "category": "heading" if i == 0 else "informational"}
+        for i, item in enumerate(items)
+    ]})
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=fake))
+    assert result.coverage.units == result.coverage.accounted == 2
+    assert result.needs_human == []
+
+
+@pytest.mark.parametrize("text,category", [("Provide", "informational"), ("PROVIDE EQUIPMENT FOR INSTALLATION", "heading")])
+def test_heading_exception_requires_heading_category_and_fewer_than_four_words(text: str, category: str) -> None:
+    text += "\nAdministrative context is supplied for this specification."
+    fake = FakeClient(lambda items: {"units": [
+        {"id": item["id"], "requirements": [], "category": category if i == 0 else "informational"}
+        for i, item in enumerate(items)
+    ]})
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=fake))
+    assert result.needs_human == [
+        "U001 on page 1: has an obligation word but was not extracted as a requirement; check it"
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "Shallow foundations support the equipment.",
+    "Mustard paint is described for reference.",
+    "The provider supplies reference drawings.",
+    "Furnishings are listed for reference.",
+    "This is requiredness terminology.",
+    "These are requiredness definitions.",
+    "The required tolerance is described here.",
+    "Required tooling is described here.",
+])
+def test_obligation_cues_match_whole_words(text: str) -> None:
+    text += " Administrative context is supplied for this specification."
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=FakeClient(classified)))
+    assert result.needs_human == []
+
+
+@pytest.mark.parametrize("count", [25, 30])
+def test_obligation_handoffs_are_capped(count: int) -> None:
+    text = "\n".join(f"Item {i} shall have a durable identifying nameplate." for i in range(count))
+    result = extract.extract_requirements(document(text), llm=llm.LLM(client=FakeClient(classified)))
+    expected = [
+        f"U{i:03} on page 1: has an obligation word but was not extracted as a requirement; check it"
+        for i in range(1, 26)
+    ]
+    if count > 25:
+        expected.append("and 5 more units with obligation words were not extracted")
+    assert result.needs_human == expected
+    assert result.coverage.units == result.coverage.accounted == count
+    assert result.coverage.requirements == 0
+
+
 @pytest.mark.parametrize("case", ["wrong_unit", "fabricated", "wrong_page", "oversized", "empty", "ellipsis", "bad_parameter", "standard"])
 def test_rejected_quotes(case: str) -> None:
     text = "Capacity Rating: 500 kVA. A separate capacity shall be rated 750 kVA."

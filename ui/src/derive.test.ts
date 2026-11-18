@@ -65,6 +65,9 @@ revised.steps.changes_0 = aggregate
 revised.steps.changes_1 = { ...aggregate, rerun: [], untouched: [interfaceKey(aggregate.rerun[0])] }
 Object.assign(revised.steps.interfaces, { study_update_request: 'Superseded request: 57.7 kA' })
 assert.match(studyRequest(revised), /67.8 kA/)
+const studyDisclaimer = 'Interlock did NOT check motor contribution, arc flash, ground faults, or the adopted code edition. This screen is not a fault study.'
+assert.ok(studyRequest(revised).endsWith(studyDisclaimer))
+assert.equal(studyRequest(empty), '')
 assert.doesNotMatch(studyRequest(revised), /Superseded/)
 const cleared = structuredClone(run)
 Object.assign(cleared.steps.interfaces, { results: (cleared.steps.interfaces as { results: InterfaceResult[] }).results.map(row => ({ ...row, state: 'INVESTIGATE' })), study_update_request: 'Superseded request includes a cleared interface.' })

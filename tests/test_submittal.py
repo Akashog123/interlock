@@ -759,3 +759,80 @@ def test_model_request_has_no_machine_paths(monkeypatch) -> None:
 def test_numeric_standard_needs_its_publisher(standard: str, text: str, verdict: str) -> None:
     req = requirement(kind="words", operator="standard", standard=standard, value=None, unit=None)
     assert submittal._standard(req, "ours_supplier", [text + PADDING]).verdict == verdict
+
+
+@pytest.mark.parametrize("text", [
+    "1. The unit is not designed or tested to IEEE C57.12.00; built to manufacturer standard.",
+    "The unit is never tested to IEEE C57.12.00.",
+    "The unit is not designed or tested to IEEE C57.12.00.",
+    "Exception: IEEE C57.12.00 testing is excluded.",
+    "IEEE C57.12.00 deviation: alternate testing offered.",
+    "Clarification to IEEE C57.12.00: alternate testing offered.",
+    "Manufacturer testing in lieu of IEEE C57.12.00.",
+    "Manufacturer testing instead of IEEE C57.12.00.",
+    "IEEE C57.12.00; built to manufacturer's standard.",
+])
+def test_standard_exception_hands_off_with_cite(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    req = requirement(kind="words", operator="standard", standard="IEEE C57.12.00")
+    finding = screen(monkeypatch, [text + PADDING], req).findings[0]
+    assert finding.verdict == "needs_human" and finding.decided_by == "code"
+    assert finding.reason == "standard named with an exception or negation; check the supplier's statement"
+    assert finding.evidence.verified and finding.evidence.quote == text
+    assert finding.needs == [finding.reason]
+
+
+@pytest.mark.parametrize("standard,text", [
+    ("IEEE C57.12.00", "Designed and tested to IEEE C57.12.00"),
+    ("UL 891", "Complies with UL 891 and NEMA PB 2"),
+    ("NEMA PB 2", "Complies with UL 891 and NEMA PB 2"),
+])
+def test_positive_standard_statement_complies(standard: str, text: str) -> None:
+    req = requirement(kind="words", operator="standard", standard=standard)
+    finding = submittal._standard(req, "ours_supplier", [text + PADDING])
+    assert finding.verdict == "complies" and finding.confidence == .95
+    assert finding.decided_by == "code" and finding.evidence.verified
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_standard_exception_is_not_hidden_by_positive_mention(reverse: bool) -> None:
+    positive = "Designed and tested to IEEE C57.12.00."
+    exception = "Exception to IEEE C57.12.00: alternate testing."
+    lines = [positive, exception]
+    if reverse:
+        lines.reverse()
+    req = requirement(kind="words", operator="standard", standard="IEEE C57.12.00")
+    finding = submittal._standard(req, "ours_supplier", ["\n".join(lines) + PADDING])
+    assert finding.verdict == "needs_human" and finding.evidence.quote == exception
+
+
+def test_model_exception_classification_is_attributed_to_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    quote = "Exceptions: Capacity Rating: 500 kVA"
+    model = FakeLLM(numeric=[located(**candidate("500", quote=quote), in_exceptions_list=True)])
+    finding = screen(monkeypatch, [quote + PADDING], model=model).findings[0]
+    assert finding.verdict == "deviates" and finding.decided_by == "model"
+    assert finding.confidence == CONFIDENCE["code_exact"] and finding.evidence.verified
+
+
+def test_negated_rating_never_leaves_finding_or_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    text = "The switchboard is not rated 65 kA. Short-circuit current rating: 42 kA."
+    proposal = candidate("65", "kA", "rated 65 kA")
+    model = FakeLLM(numeric=[located(**proposal)], ratings=[{"name": "sccr_ka", **proposal}])
+    monkeypatch.setattr(docs, "load", lambda doc: [text + PADDING])
+    req = requirement(parameter="sccr_ka", value="65", unit="kA", operator=">=")
+    result = submittal.check_submittal([req], "ours_supplier", "ours", "switchboard", model)
+    assert result.error is None
+    assert result.findings[0].verdict == "needs_human"
+    assert "negated" in result.findings[0].reason and result.findings[0].evidence is None
+    assert result.package.values["sccr_ka"] is None and result.needs_human
+
+
+@pytest.mark.parametrize("quote,value,unit", [
+    ("Load 5 mW", "5", "MW"), ("Rating 100 mVA", "100", "MVA"),
+    ("Rating 65 kA asymmetrical", "65", "kA"),
+    ("Short-circuit rating: 65 kA rms asymmetrical (40 kA symmetrical)", "65", "kA"),
+])
+def test_unsupported_printed_rating_hands_off(monkeypatch: pytest.MonkeyPatch, quote: str, value: str, unit: str) -> None:
+    req = requirement(value=value, unit=unit)
+    model = FakeLLM(numeric=[located(**candidate(value, unit, quote))])
+    finding = screen(monkeypatch, [quote + PADDING], req, model).findings[0]
+    assert finding.verdict == "needs_human" and finding.evidence is None

@@ -6,14 +6,17 @@ from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
+from test_service import tmp_path as scratch_path
 
 from interlock import api
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
+tmp_path = scratch_path
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_jobs", {})
     runs = tmp_path / "runs"
     run = runs / "demo"
     run.mkdir(parents=True)
@@ -24,7 +27,86 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("INTERLOCK_RUNS", str(runs))
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(DEMO))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path / "data"))
-    return TestClient(api.create_app())
+    return TestClient(api.create_app(), base_url="http://localhost:8770")
+
+
+@pytest.mark.parametrize("endpoint", ["/api/runs/demo/reviews", "/api/runs"])
+@pytest.mark.parametrize("content_type", ["text/plain", "application/json"])
+def test_cross_site_posts_are_refused_before_work(client, monkeypatch, tmp_path, endpoint, content_type):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A refused request must not start work")
+
+    monkeypatch.setattr(api.threading, "Thread", unexpected)
+    body = {"key": "x", "decision": "accept", "reviewer": "Chief Engineer",
+            "name": "cross-site", "manifest": "examples/demo/project.json"}
+    response = client.post(endpoint, content=json.dumps(body),
+                           headers={"Origin": "https://evil.example", "Content-Type": content_type})
+    assert response.status_code == 403
+    assert not (tmp_path / "runs/demo/reviews.jsonl").exists()
+    assert not (tmp_path / "runs/cross-site").exists()
+
+
+@pytest.mark.parametrize("content_type", [None, "text/plain", "application/jsonp", "application/json-extra"])
+def test_post_requires_json_content_type(client, tmp_path, content_type):
+    headers = {"Content-Type": content_type} if content_type else {}
+    response = client.post("/api/runs/demo/reviews", content='{"key":"x","decision":"accept"}', headers=headers)
+    assert response.status_code == 415
+    assert not (tmp_path / "runs/demo/reviews.jsonl").exists()
+
+
+@pytest.mark.parametrize("host", ["attacker.example:8770", "localhost.attacker.example", "localhost@attacker.example",
+                                  "attacker.example@localhost", "localhost/path", "0.0.0.0:8770", "[::1", ""])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_unlisted_or_malformed_host_is_refused(client, host, method):
+    assert client.request(method, "/api/runs", headers={"Host": host}).status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["null", "", "localhost", "http://localhost.attacker.example",
+                                    "http://attacker.example@localhost", "http://localhost/path", "http://[::1"])
+def test_unlisted_or_malformed_origin_is_refused(client, origin):
+    assert client.post("/api/runs/demo/reviews", json={"key": "x", "decision": "accept"},
+                       headers={"Origin": origin}).status_code == 403
+
+
+@pytest.mark.parametrize("host", ["localhost", "LOCALHOST:8770", "127.0.0.1:12345", "[::1]:8770"])
+def test_local_get_and_same_origin_json_post_work(client, host):
+    assert client.get("/api/runs", headers={"Host": host}).status_code == 200
+    assert client.post("/api/runs/demo/reviews", content='{"key":"x","decision":"accept"}',
+                       headers={"Host": host, "Origin": f"http://{host}",
+                                "Content-Type": "application/json; charset=utf-8"}).status_code == 201
+
+
+def test_same_origin_json_run_starts(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(api.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: started.append(1)})())
+    assert client.post("/api/runs", json={"name": "same-origin", "manifest": "examples/demo/project.json"},
+                       headers={"Origin": "http://localhost:8770"}).status_code == 202
+    assert started == [1]
+
+
+@pytest.mark.parametrize("host", ["192.0.2.1", "ours-host.example", "::1"])
+def test_configured_bind_host_is_allowed(host):
+    authority = f"[{host}]" if ":" in host else host
+    with TestClient(api.create_app(host), base_url=f"http://{authority}:9000") as bound:
+        assert bound.get("/api/runs").status_code == 200
+        # A missing run reaches the handler after the configured Origin is accepted.
+        assert bound.post("/api/runs/ours-missing/reviews", json={"key": "x", "decision": "accept"},
+                          headers={"Origin": f"http://{authority}:9000"}).status_code == 404
+
+
+def test_wildcard_bind_keeps_only_local_authorities():
+    with TestClient(api.create_app("0.0.0.0"), base_url="http://127.0.0.1:8770") as docker:
+        assert docker.get("/api/runs").status_code == 200
+        assert docker.get("/api/runs", headers={"Host": "attacker.example:8770"}).status_code == 403
+        assert docker.get("/api/runs", headers={"Host": "0.0.0.0:8770"}).status_code == 403
+
+
+@pytest.mark.parametrize("header,values,status", [("Host", ["localhost", "attacker.example"], 403),
+                                                 ("Origin", ["http://localhost", "https://evil.example"], 403),
+                                                 ("Content-Type", ["application/json", "text/plain"], 415)])
+def test_duplicate_security_headers_are_refused(client, header, values, status):
+    assert client.post("/api/runs/demo/reviews", json={"key": "x", "decision": "accept"},
+                       headers=[(header, value) for value in values]).status_code == status
 
 
 def test_config_never_returns_the_key(client, monkeypatch):

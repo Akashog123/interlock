@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from interlock import service
 from interlock.schema import (
@@ -173,7 +174,13 @@ def cli(argv: list[str] | None = None) -> int:
     try:
         if args.command == "serve":
             if args.http:
-                mcp.run(transport="streamable-http", host=args.host, port=args.port)
+                # The SDK only supplies local defaults when the bind host is loopback.
+                hosts = [f"{host}:{args.port}" for host in ("localhost", "127.0.0.1", "[::1]")]
+                security = None if args.host in ("localhost", "127.0.0.1", "::1") else TransportSecuritySettings(
+                    enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                    allowed_origins=[f"http://{host}" for host in hosts],
+                )
+                mcp.run(transport="streamable-http", host=args.host, port=args.port, transport_security=security)
             else:
                 mcp.run(transport="stdio")
             return 0
@@ -188,7 +195,7 @@ def cli(argv: list[str] | None = None) -> int:
             existing = os.environ.get("INTERLOCK_ALLOWED_DIRS", "")
             os.environ["INTERLOCK_ALLOWED_DIRS"] = os.pathsep.join([*filter(None, existing.split(os.pathsep)), *allowed])
             print(f"Interlock UI on http://{args.host}:{args.port}")
-            uvicorn.run(api.app, host=args.host, port=args.port, log_level="warning")
+            uvicorn.run(api.create_app(args.host), host=args.host, port=args.port, log_level="warning")
             return 0
         if args.command == "models":
             model = service.LLM()

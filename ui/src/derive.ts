@@ -163,7 +163,7 @@ export function studyRequest(run: RunData, throughRevision?: string): string {
   if (!rows.length) return ''
   const original = run.steps.interfaces as InterfaceRun | undefined
   if (original?.study_update_request && current.every(row => !row.rerun && row.inputs.every(input => input.cite.verified))) return original.study_update_request
-  return ['Study-update request', ...rows.map(row => [ `${label(row.rule)}: ${row.from_package} → ${row.to_package}`, row.action, row.calc, ...row.inputs.filter(input => input.cite.verified).map(input => `${input.package} · ${label(input.name)}: ${input.value} ${input.unit} — ${fileName(input.cite.doc)}, page ${input.cite.page}: "${input.cite.quote}"`), ...row.assumptions].filter(Boolean).join('\n'))].join('\n\n')
+  return ['Study-update request', ...rows.map(row => [ `${label(row.rule)}: ${row.from_package} → ${row.to_package}`, row.action, row.calc, ...row.inputs.filter(input => input.cite.verified).map(input => `${input.package} · ${label(input.name)}: ${input.value} ${input.unit} — ${fileName(input.cite.doc)}, page ${input.cite.page}: "${input.cite.quote}"`), ...row.assumptions].filter(Boolean).join('\n')), 'Interlock did NOT check motor contribution, arc flash, ground faults, or the adopted code edition. This screen is not a fault study.'].join('\n\n')
 }
 
 /** Revision indices follow manifest order; source names require API metadata. */

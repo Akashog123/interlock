@@ -10,10 +10,12 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_service import tmp_path as scratch_path
 
 from scripts import replay_demo
 
 ROOT = Path(__file__).resolve().parents[1]
+tmp_path = scratch_path
 
 
 def test_docker_installs_frozen_and_runs_as_non_root() -> None:

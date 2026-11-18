@@ -460,6 +460,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
             if result.error == NO_MODEL:
                 break
         result.coverage.accounted = len(classified)
+        missed_obligations = 0
         for item in items:
             entry = classified.get(item.id)
             if entry is None:
@@ -468,6 +469,15 @@ def extract_requirements(doc: str, first_page: int | None = None,
                 continue
             if entry.category:
                 result.not_requirements.append(NotRequirement(page=item.page, text=item.text[:120], category=entry.category))
+                text = docs.norm(item.text)
+                if (not (entry.category == "heading" and len(text.split()) < 4) and
+                        re.search(r"\b(shall|must|is required|are required|required to|provide|furnish)\b", text)):
+                    missed_obligations += 1
+                    if missed_obligations <= 25:
+                        result.needs_human.append(
+                            f"{item.id} on page {item.page}: has an obligation word but was not "
+                            "extracted as a requirement; check it"
+                        )
             titles = [title for _, title, start, end in sections if start <= item.page <= end]
             heading = titles[0] if len(titles) == 1 else ""
             if len(titles) > 1:
@@ -485,6 +495,10 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     requirement.id = f"R{len(result.requirements) + 1:03}"
                     result.requirements.append(requirement)
                     seen.add(key)
+        if missed_obligations > 25:
+            result.needs_human.append(
+                f"and {missed_obligations - 25} more units with obligation words were not extracted"
+            )
         result.coverage.requirements = len(result.requirements)
     except Exception as exc:  # noqa: BLE001 - fatal errors return the tool's structured contract
         reason = ("document not found" if isinstance(exc, FileNotFoundError) else

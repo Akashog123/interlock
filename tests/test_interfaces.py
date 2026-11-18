@@ -113,10 +113,10 @@ def test_spec_secondary_protection() -> None:
 
 
 @pytest.mark.parametrize(("impedance", "iec", "standard", "factor"), [
-    (2.5, False, "IEEE C57.12.00 / C57.12.01", 0.9),
-    (2.0, False, "IEEE C57.12.00 / C57.12.01", 0.9),
+    (2.5, False, "IEEE C57.12.00", 0.9),
+    (2.0, False, "IEEE C57.12.00", 0.9),
     (5.75, True, "IEC 60076-1", 0.9),
-    (2.50001, False, "IEEE C57.12.00 / C57.12.01", 0.925),
+    (2.50001, False, "IEEE C57.12.00", 0.925),
 ])
 def test_tolerance_threshold_and_standard(impedance: float, iec: bool, standard: str, factor: float) -> None:
     out = rules.fault_duty(transformer(impedance_pct=impedance), board(), iec=iec)
@@ -233,6 +233,32 @@ def test_utilization_table(system: float, utilization: float) -> None:
     out = rules.voltage_match(source, load)
     assert out.state == "PASS"
     assert "ANSI C84.1 / NEMA MG-1" in out.assumptions[0]
+    assert out.calc == (f"source = {system:g} V; load = {utilization:g} V; equal or listed utilization pair = True; "
+                        "phases 3 vs 3; Hz 60 vs 60")
+
+
+@pytest.mark.parametrize("kind", ["switchboard", "switchgear", "panelboard", "ats"])
+@pytest.mark.parametrize("volts,rated,state", [(480, 600, "PASS"), (600, 480, "INVESTIGATE"),
+                                             (480, 480, "PASS"), (480, 460, "INVESTIGATE")])
+def test_equipment_voltage_is_a_maximum(kind: str, volts: float, rated: float, state: str) -> None:
+    """W10: distribution equipment ratings are ceilings, including on a utilization pair."""
+    out = rules.voltage_match(transformer(secondary_v=volts),
+                              package("load", kind, voltage_v=rated, phases=3, hz=60))
+    assert out.state == state
+    assert out.calc == (f"source = {volts:g} V <= equipment maximum = {rated:g} V: {state == 'PASS'}; "
+                        "phases 3 vs 3; Hz 60 vs 60")
+    assert out.assumptions == [
+        "equipment voltage rating treated as a maximum; slash ratings (for example 480Y/277 V breakers) not checked"
+    ]
+
+
+@pytest.mark.parametrize("name,value,calc", [("phases", 1, "phases 3 vs 1; Hz 60 vs 60"),
+                                          ("hz", 50, "phases 3 vs 3; Hz 60 vs 50")])
+def test_equipment_maximum_still_needs_matching_phases_and_hz(name: str, value: float, calc: str) -> None:
+    load = board(voltage_v=600, **{name: value})
+    out = rules.voltage_match(transformer(), load)
+    assert out.state == "INVESTIGATE"
+    assert out.calc == f"source = 480 V <= equipment maximum = 600 V: True; {calc}"
 
 
 @pytest.mark.parametrize("name, value", [("phases", 1), ("hz", 50), ("voltage_v", 400)])
@@ -362,8 +388,11 @@ def test_every_dispatch_pair_runs_without_exception(source_kind: str, load_kind:
     assert all(item.state == "INDETERMINATE" for item in matched)
 
 
-@pytest.mark.parametrize(("rule", "pair", "name"), RULE_CASES)
-@pytest.mark.parametrize("state", ["PASS", "INVESTIGATE", "INDETERMINATE"])
+@pytest.mark.parametrize(("rule", "pair", "name", "state"), [
+    (rule, pair, name, state) for rule, pair, name in RULE_CASES
+    for state in ("PASS", "INVESTIGATE", "INDETERMINATE")
+    if not (rule is rules.generator_ats and state == "PASS")  # X″d base cannot be established by these inputs.
+])
 def test_output_policy_and_evidence(rule, pair, name: str, state: str) -> None:
     source, load = pair()
     if state == "INDETERMINATE":
@@ -400,8 +429,11 @@ def test_fault_assumptions_on_all_states() -> None:
         assumptions = " ".join(out.assumptions)
         for phrase in ("utility treated as unlimited", "motor contribution not included",
                        "three-phase symmetrical only", "not valid for arc flash or ground faults",
-                       "IEEE C57.12.00 / C57.12.01", "90%", "our screening margin"):
+                       "IEEE C57.12.00", "90%", "our screening margin", "does not cover every motor load",
+                       "dry-type units may have a wider impedance tolerance",
+                       "use the guaranteed minimum %Z when the supplier states one"):
             assert phrase in assumptions
+        assert "upper bound" not in assumptions
 
 
 def test_unverified_optional_utility_and_minimum_are_absent() -> None:
@@ -484,13 +516,72 @@ def test_chiller_known_problem_not_hidden_by_missing_half() -> None:
 
 
 def test_generator_ats_hand_calculation() -> None:
-    # 500000 / (sqrt(3) * 480) = 601.4065 A; / 0.12 / 1000 = 5.01172 kA; 0.9 * 42 = 37.8 kA.
+    # 500000 / (sqrt(3) * 480) = 601.4065 A; / (0.9 * 0.12) / 1000 = 5.56858 kA.
     source, load = generator_pair()
     out = rules.check_interfaces([source, load], [caller(source, load)])[0]
-    assert (out.rule, out.state, out.result, out.limit, out.margin_pct) == ("generator_ats", "PASS", 5.01, 42, 88.1)
-    assert "601.4 A" in out.calc and "37.8 kA" in out.calc
+    assert (out.rule, out.state, out.result, out.limit, out.margin_pct) == ("generator_ats", "INDETERMINATE", 5.57, 42, 86.7)
+    assert out.needs == ["kVA base of the printed subtransient reactance (alternator rating); the computed current is a lower bound"]
+    assert out.calc == (
+        "voltage V 480 <= equipment maximum 480: True; phases 3 vs 3: True; Hz 60 vs 60: True; "
+        "FLA = 500 x 1000 / (sqrt(3) x 480) = 601.4 A; continuous rating 800 A >= FLA 601.4 A: True; "
+        "I (lower bound) = 601.4065 / (0.9 x 12 / 100) / 1000 = 5.57 kA; PASS line = 0.9 x WCR 42 = 37.8 kA (UL 1008)"
+    )
     assert "transfer switch continuous rating compared with generator full-load current (sizing practice, not a code minimum)" in out.assumptions
-    assert "printed subtransient reactance used with no tolerance; a lower actual X″d raises fault current; utility and motor contribution not included" in out.assumptions
+    for assumption in ("X″d -10% tolerance applied (PT-6008)",
+                       "current is a lower bound because the X″d base is not known",
+                       "the withstand rating's basis (time-based, specific breaker or fuse) is not checked",
+                       "utility-side fault current is not screened here and often governs"):
+        assert assumption in out.assumptions
+
+
+def test_generator_review_example_remains_a_lower_bound() -> None:
+    """Printed alternator-base X″d cannot establish the corrected 50.1 kA duty."""
+    source, load = generator_pair()
+    source.values["kva"].value = 3125
+    source.values["subtransient_x_pct"].value = 11.9
+    load.values["ampere_a"].value = 4000
+    out = rules.generator_ats(source, load)
+    assert (out.state, out.result, out.limit) == ("INDETERMINATE", 35.1, 42)
+    assert any("kVA base" in need for need in out.needs)
+    assert out.calc == (
+        "voltage V 480 <= equipment maximum 480: True; phases 3 vs 3: True; Hz 60 vs 60: True; "
+        "FLA = 3125 x 1000 / (sqrt(3) x 480) = 3758.8 A; continuous rating 4000 A >= FLA 3758.8 A: True; "
+        "I (lower bound) = 3758.7908 / (0.9 x 11.9 / 100) / 1000 = 35.10 kA; PASS line = 0.9 x WCR 42 = 37.8 kA (UL 1008)"
+    )
+
+
+def test_generator_tolerance_moves_lower_bound_above_screening_line() -> None:
+    """At 6 kA WCR, omitting tolerance hides an out-of-range generator contribution."""
+    source, load = generator_pair()
+    load.values["wcr_ka"].value = 6
+    out = rules.generator_ats(source, load)
+    assert (out.state, out.result, out.limit) == ("INVESTIGATE", 5.57, 6)
+    assert not out.needs
+    assert out.calc == (
+        "voltage V 480 <= equipment maximum 480: True; phases 3 vs 3: True; Hz 60 vs 60: True; "
+        "FLA = 500 x 1000 / (sqrt(3) x 480) = 601.4 A; continuous rating 800 A >= FLA 601.4 A: True; "
+        "I (lower bound) = 601.4065 / (0.9 x 12 / 100) / 1000 = 5.57 kA; PASS line = 0.9 x WCR 6 = 5.4 kA (UL 1008)"
+    )
+
+
+@pytest.mark.parametrize("volts,rated,fla,current,state", [
+    (480, 600, "601.4", "5.57", "INDETERMINATE"),
+    (600, 480, "481.1", "4.45", "INVESTIGATE"),
+])
+def test_generator_ats_voltage_is_a_maximum(volts: float, rated: float, fla: str, current: str, state: str) -> None:
+    source, load = generator_pair()
+    source.values["voltage_v"].value = volts
+    load.values["voltage_v"].value = rated
+    out = rules.generator_ats(source, load)
+    assert out.state == state and out.result == float(current)
+    assert out.calc == (
+        f"voltage V {volts:g} <= equipment maximum {rated:g}: {volts <= rated}; phases 3 vs 3: True; Hz 60 vs 60: True; "
+        f"FLA = 500 x 1000 / (sqrt(3) x {volts:g}) = {fla} A; continuous rating 800 A >= FLA {fla} A: True; "
+        f"I (lower bound) = {'601.4065' if volts == 480 else '481.1252'} / (0.9 x 12 / 100) / 1000 = {current} kA; "
+        "PASS line = 0.9 x WCR 42 = 37.8 kA (UL 1008)"
+    )
+    assert rules.EQUIPMENT_VOLTAGE_ASSUMPTION in out.assumptions
+    assert any("kVA base" in need for need in out.needs)
 
 
 @pytest.mark.parametrize("name,value", [("wcr_ka", 5), ("ampere_a", 600), ("voltage_v", 208),
@@ -499,7 +590,7 @@ def test_generator_ats_rating_mismatch(name: str, value: float) -> None:
     source, load = generator_pair()
     load.values[name].value = value
     out = rules.generator_ats(source, load)
-    assert out.state == "INVESTIGATE" and out.result == 5.01
+    assert out.state == "INVESTIGATE" and out.result == 5.57
     assert out.limit == (5 if name == "wcr_ka" else 42)
 
 
@@ -518,7 +609,19 @@ def test_generator_ats_missing_continuous_rating_keeps_fault_screen() -> None:
     load.values.pop("ampere_a")
     load.values["wcr_ka"].value = 5
     out = rules.generator_ats(source, load)
-    assert out.state == "INVESTIGATE" and out.result == 5.01 and "ampere_a" in out.needs
+    assert out.state == "INVESTIGATE" and out.result == 5.57 and "ampere_a" in out.needs
+
+
+@pytest.mark.parametrize("missing", ["voltage_v", "phases", "hz", "ampere_a", "wcr_ka"])
+def test_generator_unknown_base_and_missing_half_keep_completed_checks(missing: str) -> None:
+    source, load = generator_pair()
+    load.values.pop(missing)
+    out = rules.generator_ats(source, load)
+    assert out.state == "INDETERMINATE" and missing in out.needs
+    assert any("kVA base" in need for need in out.needs)
+    assert "I (lower bound) = 601.4065 / (0.9 x 12 / 100) / 1000 = 5.57 kA" in out.calc
+    if missing != "wcr_ka":
+        assert out.result == 5.57 and out.limit == 42
 
 
 def test_generator_ats_single_phase() -> None:
@@ -528,16 +631,27 @@ def test_generator_ats_single_phase() -> None:
         item.values["phases"].value = 1
         item.values["voltage_v"].value = 240
     out = rules.generator_ats(source, load)
-    assert out.state == "PASS" and "208.3 A" in out.calc
+    assert out.state == "INDETERMINATE" and out.result == 1.93
+    assert out.calc == (
+        "voltage V 240 <= equipment maximum 240: True; phases 1 vs 1: True; Hz 60 vs 60: True; "
+        "FLA = 50 x 1000 / (240) = 208.3 A; continuous rating 800 A >= FLA 208.3 A: True; "
+        "I (lower bound) = 208.3333 / (0.9 x 12 / 100) / 1000 = 1.93 kA; PASS line = 0.9 x WCR 42 = 37.8 kA (UL 1008)"
+    )
 
 
 def test_generator_ats_boundary_uses_unrounded_current() -> None:
     source, load = generator_pair()
-    current = (500 * 1000 / (sqrt(3) * 480)) / .12 / 1000
+    current = (500 * 1000 / (sqrt(3) * 480)) / (0.9 * 12 / 100) / 1000
     load.values["wcr_ka"].value = current / rules.PASS_FRACTION
-    assert rules.generator_ats(source, load).state == "PASS"
+    out = rules.generator_ats(source, load)
+    assert out.state == "INDETERMINATE" and any("kVA base" in need for need in out.needs)
+    assert "I (lower bound) = 601.4065 / (0.9 x 12 / 100) / 1000 = 5.57 kA" in out.calc
     load.values["wcr_ka"].value -= .00001
-    assert rules.generator_ats(source, load).state == "INVESTIGATE"
+    out = rules.generator_ats(source, load)
+    assert out.state == "INVESTIGATE" and not out.needs
+    assert "I (lower bound) = 601.4065 / (0.9 x 12 / 100) / 1000 = 5.57 kA" in out.calc
+    load.values["wcr_ka"].value += .00002
+    assert rules.generator_ats(source, load).state == "INDETERMINATE"
 
 
 @pytest.mark.parametrize("name,value", [("phases", 2), ("kva", 1e308), ("subtransient_x_pct", 1e-323),
@@ -564,7 +678,8 @@ def test_ground_fault_applicable(kind: str, gfp: float | None, state: str) -> No
         assert out.action == "Confirm ground-fault protection of equipment on the main, or the exception that applies, before release for manufacture."
     elif gfp is None:
         assert "whether the main has ground-fault protection of equipment" in out.needs
-    assert "solidly grounded assumed from the wye rating" in out.assumptions
+    assert "solidly grounded assumed; a wye rating does not prove solid grounding; high-resistance grounded systems are exempt (NEC 230.95)" in out.assumptions
+    assert "an adjustable breaker counts at its highest setting the installed device can take (NEC 230.95)" in out.assumptions
     assert "exceptions (continuous industrial process, fire pumps, protection provided upstream) are the engineer's" in out.assumptions
 
 
@@ -600,7 +715,7 @@ def test_ground_fault_rejects_invalid_boolean(value: float) -> None:
 
 
 def test_ground_fault_applies_up_to_1000_volts() -> None:
-    # NEC 2020 onward: more than 150 V to ground, not exceeding 1000 V phase-to-phase.
+    # NEC 2023/2026: all three sections use a 1000 V phase-to-phase ceiling.
     out = rules.ground_fault(transformer(secondary_v=690, secondary_ln_v=400), board(main_breaker_a=1600, gfp=0))
     assert out.state == "INVESTIGATE"
     above = rules.ground_fault(transformer(secondary_v=4160), board(main_breaker_a=1600, gfp=0))
@@ -613,8 +728,36 @@ def test_ups_bypass_takes_four_wires_from_a_wye_transformer() -> None:
                        bypass_hz_max=61, phases=3, wires=wires)
     wye = rules.ups_bypass(transformer(secondary_ln_v=277), ups(4))
     assert wye.state == "PASS" and "secondary_ln_v" in {i.name for i in wye.inputs}
-    assert wye.assumptions and "4-wire" in wye.assumptions[0]
+    assert any("4-wire source assumed" in assumption for assumption in wye.assumptions)
+    assert any("whether the feeder carries it to the UPS is not checked" in assumption for assumption in wye.assumptions)
     assert rules.ups_bypass(transformer(secondary_ln_v=277), ups(3)).state == "PASS"  # neutral simply unused
     assert rules.ups_bypass(transformer(wires=3), ups(4)).state == "INVESTIGATE"  # UPS needs a neutral
     assert rules.ups_bypass(transformer(), ups(4)).needs == ["wires"]
     assert "secondary_ln_v" in rules.RULE_INPUTS["ups_bypass"]["from"]
+
+
+@pytest.mark.parametrize("kind", ["chiller", "other"])
+def test_utilization_load_types_keep_480_to_460_pair(kind: str) -> None:
+    out = rules.voltage_match(transformer(), package("load", kind, voltage_v=460, phases=3, hz=60))
+    assert out.state == "PASS"
+    assert out.calc == "source = 480 V; load = 460 V; equal or listed utilization pair = True; phases 3 vs 3; Hz 60 vs 60"
+    assert rules.EQUIPMENT_VOLTAGE_ASSUMPTION not in out.assumptions
+
+
+def test_secondary_protection_states_table_and_device_limits() -> None:
+    out = rules.secondary_protection(transformer(kva=500), board())
+    assert (out.state, out.result, out.limit) == ("PASS", 600, 800)
+    for phrase in ("NEC 450.3(A) for primaries over 1000 V; 450.3(B) for 1000 V or less",
+                   "125% secondary FLA", "Table Note 1", "NEC 240.6(A)",
+                   "fuses and non-adjustable breakers only", "maximum setting (NEC 240.6(B))",
+                   "secondary protection is not always required"):
+        assert phrase in " ".join(out.assumptions)
+
+
+def test_chiller_and_ups_scope_assumptions() -> None:
+    chiller = rules.chiller_feeder(*feeder_pair())
+    assert chiller.state == "PASS"
+    assert "a 'Max Fuse' marking permits fuses only (NEC 110.3(B)); the chiller's own short-circuit rating is not checked (NEC 440.10)" in chiller.assumptions
+    ups = rules.ups_bypass(*ups_pair())
+    assert ups.state == "PASS"
+    assert "the neutral reaches the UPS through the feeder" in ups.assumptions

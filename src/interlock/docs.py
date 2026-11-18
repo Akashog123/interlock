@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 DATA = Path(os.environ.get("INTERLOCK_DATA", "data"))
@@ -19,13 +20,31 @@ def dehyphen(s: str) -> str:
     return re.sub(r"(\w)-[ \t]*\n\s*([a-z])", r"\1\2", s)
 
 
-def norm(s: str) -> str:
-    """Lowercase, unify quotes/dashes, rejoin hyphenated line breaks, collapse whitespace."""
+def norm(s: str, *, lower: bool = True) -> str:
+    """Unify typography and whitespace; optionally keep case for printed SI prefixes."""
     s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = s.replace(" ", " ").replace("ﬁ", "fi").replace("ﬂ", "fl")
     s = re.sub(r"[‐-―−]", "-", s)
     s = dehyphen(s)
-    return re.sub(r"\s+", " ", s).strip().lower()
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.lower() if lower else s
+
+
+def negated(text: str, start: int) -> bool:
+    """Check the clause before an offset in norm(text), preserving raw line boundaries."""
+    first = 0
+    for boundary in re.finditer(r"\.\s|[;:\r\n]", text):
+        end = len(norm(text[:boundary.end()]))
+        if end > start:
+            break
+        first = end
+    clause = norm(text)[first:start]
+    clause = re.sub(
+        r"\b(?:not (?:be )?(?:less than|more than|to exceed|exceeding|exceed|greater than|lower than|"
+        r"below|above|over|under)|no (?:less than|more than|greater than|lower than))\b",
+        "", clause,
+    )
+    return bool(re.search(r"\b(?:not|no|without|never|except|excluding)\b|n't\b", clause))
 
 
 def doc_id(path: str | Path) -> str:
@@ -48,15 +67,29 @@ def load(doc: str | Path) -> list[str]:
         p = DATA / "raw" / f"{p.name}.pdf"
     if not p.exists():
         raise FileNotFoundError(f"no document {doc!r} (looked for {p})")
-    cached = DATA / "text" / f"{p.stem}.pages.json"
-    if cached.exists() and cached.stat().st_mtime >= p.stat().st_mtime:
+    cached = DATA / "text" / f"{p.stem}.{sha256(p)[:16]}.pages.json"
+    if cached.exists():
         return json.loads(cached.read_text(encoding="utf-8"))
     import pymupdf
 
     with pymupdf.open(p) as pdf:
         pages = [pg.get_text() for pg in pdf]
     cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps(pages, ensure_ascii=False), encoding="utf-8")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cached.parent,
+                                         suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(pages, stream, ensure_ascii=False)
+        try:
+            os.replace(temporary, cached)
+        except PermissionError:
+            # Windows can deny simultaneous replacements after another writer publishes.
+            if not cached.is_file():
+                raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     return pages
 
 

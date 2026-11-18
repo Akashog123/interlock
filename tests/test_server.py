@@ -160,8 +160,13 @@ def test_cli_serve_options_extract_out_run_and_reverify(tmp_path, monkeypatch, c
     assert server.cli(["serve"]) == 0
     assert server.cli(["serve", "--http"]) == 0
     assert server.cli(["serve", "--http", "--host", "0.0.0.0", "--port", "9000"]) == 0
-    assert calls == [{"transport": "stdio"}, {"transport": "streamable-http", "host": "127.0.0.1", "port": 8765},
-                     {"transport": "streamable-http", "host": "0.0.0.0", "port": 9000}]
+    security = calls[2]["transport_security"]
+    assert security.enable_dns_rebinding_protection is True
+    assert security.allowed_hosts == ["localhost:9000", "127.0.0.1:9000", "[::1]:9000"]
+    assert security.allowed_origins == ["http://localhost:9000", "http://127.0.0.1:9000", "http://[::1]:9000"]
+    assert calls == [{"transport": "stdio"}, {"transport": "streamable-http", "host": "127.0.0.1", "port": 8765,
+                                             "transport_security": None},
+                     {"transport": "streamable-http", "host": "0.0.0.0", "port": 9000, "transport_security": security}]
     monkeypatch.setattr(service.extraction, "LLM", FakeLLM)
     monkeypatch.setattr(service.submittal, "LLM", FakeLLM)
     monkeypatch.setattr(service, "LLM", FakeLLM)
@@ -171,6 +176,39 @@ def test_cli_serve_options_extract_out_run_and_reverify(tmp_path, monkeypatch, c
     manifest = tiny_project(tmp_path)
     assert server.cli(["run", str(manifest), "--out", str(tmp_path / "out")]) == 0
     assert server.cli(["reverify", str(tmp_path / "out")]) == 0
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.0.2.1", "::"])
+def test_http_non_loopback_binds_keep_sdk_protection(host, monkeypatch):
+    calls = []
+    monkeypatch.setattr(server.mcp, "run", lambda **kwargs: calls.append(kwargs))
+    assert server.cli(["serve", "--http", "--host", host]) == 0
+    security = calls[0]["transport_security"]
+    assert security.enable_dns_rebinding_protection is True
+    assert security.allowed_hosts == ["localhost:8765", "127.0.0.1:8765", "[::1]:8765"]
+    assert security.allowed_origins == ["http://localhost:8765", "http://127.0.0.1:8765", "http://[::1]:8765"]
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "::1"])
+def test_http_loopback_binds_keep_sdk_defaults(host, monkeypatch):
+    calls = []
+    monkeypatch.setattr(server.mcp, "run", lambda **kwargs: calls.append(kwargs))
+    assert server.cli(["serve", "--http", "--host", host]) == 0
+    assert calls[0]["transport_security"] is None
+
+
+def test_ui_cli_passes_bind_host_to_app(tmp_path, monkeypatch):
+    import uvicorn
+    from starlette.testclient import TestClient
+
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append((app, kwargs)))
+    assert server.cli(["ui", "--host", "ours-host.example", "--port", "9000"]) == 0
+    app, options = calls[0]
+    assert options == {"host": "ours-host.example", "port": 9000, "log_level": "warning"}
+    with TestClient(app, base_url="http://ours-host.example:9000") as client:
+        assert client.get("/api/runs").status_code == 200
+        assert client.get("/api/runs", headers={"Host": "attacker.example:9000"}).status_code == 403
 
 
 def test_mock_amber_offline_warm_cache(tmp_path, monkeypatch, capsys):

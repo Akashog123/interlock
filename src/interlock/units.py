@@ -90,6 +90,9 @@ _TOKEN = re.compile(
 
 
 def _unit(unit: str) -> tuple[float, str, str] | None:
+    # SI Brochure: lower-case m is milli, never the mega prefix M.
+    if unit.strip().startswith("m") and re.fullmatch(r"m(?:w|va|var)", unit.strip(), re.IGNORECASE):
+        return None
     key = norm(unit)
     return _UNITS.get(_ALIASES.get(key, key)) or _CANONICAL.get(key)
 
@@ -143,12 +146,15 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
         q.unit, q.reason = unit, "compound unit not supported"
         return q
     if unit is None:
-        suffix = re.match(r"\s*([a-z°%]+)\b", text[match.end():])
+        suffix = re.match(r"\s*([a-z°%]+)\b", text[match.end():], re.IGNORECASE)
         q.unit = suffix[1] if suffix else None
         q.extra = {"number": a}
         q.reason = "unit not recognised" if suffix else "unit is missing"
         return q
     item = _unit("count" if wires else unit)
+    if item is None:
+        q.unit, q.reason = unit, "unit not recognised"
+        return q
     factor, q.unit, q.dim = item
     a *= factor
     if not math.isfinite(a):
@@ -171,7 +177,7 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
     elif b is not None and "/" in match["sep"]:
         if q.dim == "voltage":
             # Balanced wye line/neutral voltages differ by sqrt(3), rounded on labels.
-            if "y" in match["sep"] or round(a / math.sqrt(3)) == round(b):
+            if "y" in match["sep"].lower() or round(a / math.sqrt(3)) == round(b):
                 q.value = a
                 q.extra = {"line_neutral_v": b, "wye": True}
             elif round(b / math.sqrt(3)) == round(a):  # written low/high, e.g. 277/480 V
@@ -195,7 +201,7 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
     else:
         q.value = a
     if q.dim == "count":
-        q.extra["wires" if wires or "wire" in unit else "phases"] = q.value
+        q.extra["wires" if wires or "wire" in unit.lower() else "phases"] = q.value
     return q
 
 
@@ -204,17 +210,18 @@ def parse(text: str) -> list[Quantity]:
     # Mixed fractions such as "2-1/2" or "2 1/2" (proper fraction only) become decimals.
     source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
                     lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
-                    norm(text))
+                    norm(text, lower=False))
     # Shop fractions before a unit ("1/2-inch", "3/8-in"); binary denominators only, so "277/480 V"
     # keeps its wye meaning. A hyphen-attached "in" is inches ("1-in high"); a bare "in" is not.
     source = re.sub(r"(?<![\d/.])(\d+)/(2|4|8|16|32|64)\b(?=\s*-?\s*[a-z\"])",
-                    lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], source)
-    source = re.sub(r"(\d)-in\b", r"\1 inch", source)
+                    lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], source,
+                    flags=re.IGNORECASE)
+    source = re.sub(r"(\d)-in\b", r"\1 inch", source, flags=re.IGNORECASE)
     # "65,000 rms symmetrical amperes": the qualifier sits between number and unit. Symmetrical rms
     # is how short-circuit ratings are stated, so it is dropped. "Asymmetrical" is a different
     # quantity and is left in place, so it does not parse and goes to a person.
     source = re.sub(r"(\d)\s+(?:rms\s+)?(?:symmetrical|sym\.?)?\s*(?:rms\s+)?(?=(?:amperes|ampere|amps|amp|kaic|ka|a)\b)",
-                    r"\1 ", source)
+                    r"\1 ", source, flags=re.IGNORECASE)
     quantities = []
     previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):
@@ -222,9 +229,13 @@ def parse(text: str) -> list[Quantity]:
         wires = bool(
             previous and previous.extra.get("phases") is not None
             and not source[previous_end:match.start()].strip(" ,;")
-            and (match["u2"] or match["u1"]) == "w"
+            and (match["u2"] or match["u1"] or "").lower() == "w"
         )
         q = _quantity(match, source, wires)
+        if q.dim == "current" and re.match(r"\s*(?:rms\s+)?asym(?:metrical|\.)?\b",
+                                           source[match.end():], re.IGNORECASE):
+            q.value, q.low, q.high = None, None, None
+            q.reason = "asymmetrical current is not a symmetrical rating"
         quantities.append(q)
         previous, previous_end = q, match.end()
     return quantities or [Quantity(text=text, reason=source or "input is empty")]

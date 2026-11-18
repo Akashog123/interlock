@@ -385,3 +385,19 @@ def test_study_request_names_every_interface_rule() -> None:
     for rule in get_args(InterfaceResult.model_fields["rule"].annotation):
         result = InterfaceResult(rule=rule, from_package="a", to_package="b", state="INVESTIGATE", confidence=0.8)
         assert "From a to b" in study_update_request([result])
+
+
+@pytest.mark.parametrize("rule,phrases", [
+    ("fault_duty", ("our 10% margin", "does not cover every motor load")),
+    ("voltage_match", ("equipment maximum", "utilization rating", "matching phases and frequency", "slash ratings not checked")),
+    ("secondary_protection", ("450.3(A) above 1000 V primary", "450.3(B) otherwise", "125%", "not always required",
+                              "fuses and non-adjustable breakers only", "maximum setting (240.6(B))")),
+    ("ups_bypass", ("neutral depends on the feeder", "generator frequency synchronisation not screened")),
+    ("chiller_feeder", ("Max Fuse permits fuses only", "chiller short-circuit rating not checked")),
+    ("generator_ats", ("maximum voltage", "-10% X″d tolerance", "lower bound with unknown kVA base",
+                       "WCR basis and utility-side fault current not checked")),
+])
+def test_request_rule_descriptions_match_screening_scope(results, rule: str, phrases: tuple[str, ...]) -> None:
+    item = results[0].model_copy(update={"rule": rule})
+    text = study_update_request([item])
+    assert all(phrase in text for phrase in phrases)

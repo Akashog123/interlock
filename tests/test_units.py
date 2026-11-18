@@ -130,6 +130,35 @@ def test_asymmetrical_is_not_treated_as_symmetrical():
     assert parse_value("65,000 asymmetrical amperes", "current") is None
 
 
+@pytest.mark.parametrize("text", ["65 kA asymmetrical", "65 kA rms asym", "65 kA asym.",
+                                  "65,000 A asymmetrical", "65,000 rms asymmetrical amperes"])
+def test_asymmetrical_current_is_unparsed(text: str) -> None:
+    q = parse_value(text)
+    assert q.value is None and q.low is None and q.high is None and q.reason
+
+
+@pytest.mark.parametrize("text", ["65 kA symmetrical", "65 kA rms sym", "65 kA", "65 KA RMS SYM"])
+def test_symmetrical_current_keeps_rating(text: str) -> None:
+    q = parse_value(text)
+    assert q.value == 65 and q.unit == "kA" and q.reason is None
+
+
+@pytest.mark.parametrize("unit", ["mW", "mVA", "mVAR"])
+def test_milli_is_not_mega(unit: str) -> None:
+    q = parse_value(f"5 {unit}")
+    assert q.value is None and q.reason
+    assert canonical_unit(unit) is None
+    assert to_canonical(5, unit) is None
+    assert convert(5, unit, "MW" if unit == "mW" else "MVA") is None
+
+
+@pytest.mark.parametrize("text,value,unit", [("5 MW", 5000, "kW"), ("100 MVA", 100000, "kVA"),
+                                           ("500 kVA", 500, "kVA"), ("500 KVA", 500, "kVA")])
+def test_printed_mega_and_kilo_units(text: str, value: float, unit: str) -> None:
+    q = parse_value(text)
+    assert (q.value, q.unit, q.reason) == (value, unit, None)
+
+
 def test_canonical_inch_is_itself_a_unit():
     # EBMUD p.91: "Width: 70 inches" parsed to "in", and "in" could not be looked up again.
     assert units.canonical_unit("in") == "in" and units.convert(1, "in", "inches") == 1

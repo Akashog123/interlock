@@ -59,11 +59,15 @@ UTILIZATION = {480: 460, 208: 200, 240: 230, 4160: 4000, 600: 575}
 STANDARD_AMPS = (15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110,
                  125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500, 600,
                  700, 800, 1000, 1200, 1600, 2000, 2500, 3000, 4000, 5000, 6000)
-# NEC 450.3(B), secondary protection screening multiplier.
+# NEC Tables 450.3(A) (primary > 1000 V) / 450.3(B) (<= 1000 V): 125% secondary screen.
 SECONDARY_FACTOR = 1.25
-# NEC 230.95, 215.10 and 240.13: equipment ground-fault protection screening thresholds. NEC 2020
-# raised the phase-to-phase ceiling from 600 V to 1000 V; the higher one screens more systems.
+# NEC 230.95: 1000 V since 2014; 240.13: 1000 V by 2017; 215.10: 600 V through
+# 2020, 1000 V from 2023. These AC thresholds apply in 2023/2026 (2026: 230.95(A)).
 GFP_AMPS, GFP_GROUND_VOLTS, GFP_LINE_VOLTS = 1000, 150, 1000
+# NEC 240.85: straight voltage ratings are maximums; slash-rating grounding needs review.
+EQUIPMENT_VOLTAGE_ASSUMPTION = (
+    "equipment voltage rating treated as a maximum; slash ratings (for example 480Y/277 V breakers) not checked"
+)
 FAULT_ACTION = ("The fault study assumed different values. Update it with this submittal's "
                 "values before release for manufacture.")
 LINK_NEED = "which package feeds which (one-line diagram or caller)"
@@ -137,7 +141,8 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
     out = _start("fault_duty", sources[0], load)
     out.assumptions = ["motor contribution not included",
                        "three-phase symmetrical only; not valid for arc flash or ground faults",
-                       "PASS line is 90% of rating: our screening margin, not a standard requirement"]
+                       "PASS line is 90% of rating: our screening margin, not a standard requirement; does not cover every motor load",
+                       "dry-type units may have a wider impedance tolerance; use the guaranteed minimum %Z when the supplier states one"]
     if len(sources) > 1:
         out.assumptions.append("both sources in parallel (tie operation unknown)")
     mva = _read(out, utility, "fault_mva", optional=True) if utility is not None else None
@@ -152,9 +157,10 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
         volts = _read(out, source, "secondary_v")
         minimum = _read(out, source, "impedance_min_pct", optional=True)
         nominal = _read(out, source, "impedance_pct", optional=minimum is not None)
-        # IEEE C57.12.00 / C57.12.01: 7.5% above 2.5% Z, otherwise 10%; IEC 60076-1: 10%.
+        # IEEE C57.12.00 cl. 9.2: 7.5% above 2.5% Z, otherwise 10% (two-winding liquid units).
+        # IEC 60076-1 Table 1: 10% below 10% Z, 7.5% at/above; this screen retains 10%.
         tolerance = 0.10 if iec or (nominal is not None and nominal <= 2.5) else 0.075
-        standard = "IEC 60076-1" if iec else "IEEE C57.12.00 / C57.12.01"
+        standard = "IEC 60076-1" if iec else "IEEE C57.12.00"
         if minimum is not None:
             out.assumptions.append(f"{source.package}: guaranteed minimum %Z used; {standard} tolerance not applied")
         else:
@@ -207,10 +213,16 @@ def voltage_match(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     tolerance = _read(out, load, "voltage_tol_pct", optional=True)
     phases = _read(out, source, "phases"), _read(out, load, "phases")
     hz = _read(out, source, "hz"), _read(out, load, "hz")
-    out.assumptions = ["ANSI C84.1 / NEMA MG-1 nominal system/utilization voltage table"]
+    equipment = load.type in {"switchboard", "switchgear", "panelboard", "ats"}
+    out.assumptions = ([EQUIPMENT_VOLTAGE_ASSUMPTION] if equipment else
+                       ["ANSI C84.1 / NEMA MG-1 nominal system/utilization voltage table (motors and control)"])
     if out.needs:
         return out
-    if tolerance is not None:
+    if equipment:
+        # NEC 240.85: conductor-to-conductor voltage must not exceed the straight rating.
+        voltage_ok = volts <= rated
+        out.calc = f"source = {volts:g} V <= equipment maximum = {rated:g} V: {voltage_ok}"
+    elif tolerance is not None:
         low, high = rated * (1 - tolerance / 100), rated * (1 + tolerance / 100)
         if not isfinite(low) or not isfinite(high) or low <= 0:
             out.needs.append("invalid input voltage_tol_pct: band outside supported positive voltage range")
@@ -229,7 +241,10 @@ def secondary_protection(source: PackageRecord, load: PackageRecord) -> Interfac
     out = _start("secondary_protection", source, load)
     kva, volts = _read(out, source, "kva"), _read(out, source, "secondary_v")
     breaker = _read(out, load, "main_breaker_a")
-    out.assumptions = ["NEC 450.3(B): 125% secondary FLA; NEC 240.6(A): next standard size up",
+    out.assumptions = ["NEC 450.3(A) for primaries over 1000 V; 450.3(B) for 1000 V or less; 125% secondary FLA screened here",
+                       "next size up per Table Note 1, sizes from NEC 240.6(A); under 450.3(B) for fuses and non-adjustable breakers only",
+                       "adjustable trip counts at its maximum setting (NEC 240.6(B)); restricted-access settings require review (240.6(C))",
+                       "secondary protection is not always required: primary-only protection or supervised-location exceptions may apply; utility-owned transformers are outside NEC 450",
                        "adopted code edition and applicability require engineer review"]
     if out.needs:
         return out
@@ -251,6 +266,9 @@ def secondary_protection(source: PackageRecord, load: PackageRecord) -> Interfac
 def ups_bypass(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     """Check both printed bypass ranges and the stated phase and wire counts."""
     out = _start("ups_bypass", source, load)
+    out.assumptions = ["the neutral reaches the UPS through the feeder",
+                       "nominal values only; generator frequency excursions and slew rate versus the UPS sync window not screened",
+                       "wires counted without the equipment grounding conductor (TSEWG TP-19)"]
     volts, hz = _read(out, source, _voltage_name(source)), _read(out, source, "hz")
     low_v, high_v = _read(out, load, "bypass_v_min"), _read(out, load, "bypass_v_max")
     low_hz, high_hz = _read(out, load, "bypass_hz_min"), _read(out, load, "bypass_hz_max")
@@ -262,7 +280,7 @@ def ups_bypass(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
             # A quoted line-to-neutral rating (480Y/277 V) is a wye secondary with a neutral: 3-phase 4-wire.
             # PARAMS has no wires value for a transformer, so this is the only cited source of it.
             source_wires = 4
-            out.assumptions.append("transformer wye secondary (line-to-neutral rating quoted) supplies 3-phase 4-wire")
+            out.assumptions.append("transformer wye secondary (line-to-neutral rating quoted): neutral available at transformer; 4-wire source assumed; whether the feeder carries it to the UPS is not checked (TSEWG TP-19)")
         else:
             out.needs.append("wires")
     wires = source_wires, _read(out, load, "wires")
@@ -283,7 +301,8 @@ def chiller_feeder(source: PackageRecord, load: PackageRecord) -> InterfaceResul
     out = _start("chiller_feeder", source, load)
     ampacity, mca = _read(out, source, "ampacity_a"), _read(out, load, "mca_a")
     breaker, mocp = _read(out, source, "ocpd_a"), _read(out, load, "mocp_a")
-    out.assumptions = ["scheduled ampacity taken as printed; heat and grouping corrections are the engineer's"]
+    out.assumptions = ["scheduled ampacity taken as printed; heat, grouping and NEC 110.14(C) terminal temperature corrections are the engineer's",
+                       "a 'Max Fuse' marking permits fuses only (NEC 110.3(B)); the chiller's own short-circuit rating is not checked (NEC 440.10)"]
     checks: list[bool] = []
     calculations: list[str] = []
     if ampacity is not None and mca is not None:
@@ -307,8 +326,13 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     out = _start("generator_ats", source, load)
     out.assumptions = [
         "transfer switch continuous rating compared with generator full-load current (sizing practice, not a code minimum)",
-        "printed subtransient reactance used with no tolerance; a lower actual X″d raises fault current; utility and motor contribution not included",
+        "X″d -10% tolerance applied (PT-6008)",
+        "current is a lower bound because the X″d base is not known",
+        "the withstand rating's basis (time-based, specific breaker or fuse) is not checked",
+        "utility-side fault current is not screened here and often governs",
+        "motor contribution not included; line-to-ground current can exceed this three-phase value (PT-6008 / IEEE 142)",
         "UL 1008 withstand and closing rating; PASS line is 90% of rating: our screening margin, not a standard requirement",
+        EQUIPMENT_VOLTAGE_ASSUMPTION,
     ]
     kva = _read(out, source, "kva")
     volts, rated = _read(out, source, "voltage_v"), _read(out, load, "voltage_v")
@@ -324,8 +348,10 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
     calculations: list[str] = []
     for name, actual, expected in (("voltage V", volts, rated), ("phases", phases, load_phases), ("Hz", hz, load_hz)):
         if actual is not None and expected is not None:
-            checks.append(actual == expected)
-            calculations.append(f"{name} {actual:g} vs {expected:g}: {checks[-1]}")
+            # NEC 240.85: equipment voltage is a maximum; phase count and Hz must match.
+            checks.append(actual <= expected if name == "voltage V" else actual == expected)
+            comparison = "<= equipment maximum" if name == "voltage V" else "vs"
+            calculations.append(f"{name} {actual:g} {comparison} {expected:g}: {checks[-1]}")
     current = None
     if kva is not None and volts is not None and phases in (1, 3):
         # Single/three-phase apparent-power relation; kVA to VA and A to kA are SI conversions.
@@ -340,17 +366,20 @@ def generator_ats(source: PackageRecord, load: PackageRecord) -> InterfaceResult
                 calculations.append(f"continuous rating {amps:g} A >= FLA {fla:.1f} A: {checks[-1]}")
             if reactance is not None:
                 try:
-                    current = fla / (reactance / 100) / 1000
+                    # PT-6008, Generator reactances: use the worst-case minus 10% X″d tolerance.
+                    current = fla / (0.9 * reactance / 100) / 1000
                 except ArithmeticError:
                     current = float("inf")
                 if not isfinite(current) or current <= 0:
                     out.needs.append("fault current outside supported numeric range")
                     current = None
                 else:
-                    calculations.append(f"I = {fla:.4f} / ({reactance:g} / 100) / 1000 = {current:.2f} kA")
+                    calculations.append(f"I (lower bound) = {fla:.4f} / (0.9 x {reactance:g} / 100) / 1000 = {current:.2f} kA")
                     if rating is not None:
                         checks.append(current <= PASS_FRACTION * rating)
                         calculations.append(f"PASS line = {PASS_FRACTION:g} x WCR {rating:g} = {PASS_FRACTION * rating:g} kA (UL 1008)")
+                    if rating is None or current <= PASS_FRACTION * rating:
+                        out.needs.append("kVA base of the printed subtransient reactance (alternator rating); the computed current is a lower bound")
     out.calc = "; ".join(calculations)
     _finish(out, all(checks), current, rating)
     if out.result is not None:
@@ -367,7 +396,8 @@ def ground_fault(source: PackageRecord, load: PackageRecord) -> InterfaceResult:
     out = _start("ground_fault", source, load)
     out.assumptions = [
         "NEC 230.95 (services), 215.10 (feeders) and 240.13 (building disconnects)",
-        "solidly grounded assumed from the wye rating",
+        "solidly grounded assumed; a wye rating does not prove solid grounding; high-resistance grounded systems are exempt (NEC 230.95)",
+        "an adjustable breaker counts at its highest setting the installed device can take (NEC 230.95)",
         "exceptions (continuous industrial process, fire pumps, protection provided upstream) are the engineer's",
     ]
     breaker = _read(out, load, "main_breaker_a", optional=True)
