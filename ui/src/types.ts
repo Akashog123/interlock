@@ -13,7 +13,9 @@ export interface Finding {
   evidence: Evidence | null; reason: string; decided_by: 'code' | 'model' | 'none'; needs: string[]
 }
 export interface PackageValue { value: number; unit: string; cite: Cite }
-export interface Bid { bidder: string; doc: string; price: PackageValue | null; qualifications: Cite[] }
+export type ClockBasis = 'approval' | 'order' | 'unknown'
+export interface LeadTime { weeks_min: number; weeks_max: number; basis: ClockBasis; cite: Cite | null }
+export interface Bid { bidder: string; doc: string; price: PackageValue | null; qualifications: Cite[]; lead_time?: LeadTime | null }
 export interface PackageRecord {
   package: string; type: 'transformer' | 'switchboard' | 'switchgear' | 'ups' | 'chiller' | 'feeder' | 'generator' | 'utility' | 'panelboard' | 'ats' | 'other'
   doc: string; supplier_doc: boolean; values: Record<string, PackageValue | null>
@@ -50,8 +52,13 @@ export interface ChangeResult extends Output {
   rerun: InterfaceResult[]; study_update_request?: string | null; untouched: string[]; counts: Record<string, number>; needs_human: string[]
 }
 export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number }
-export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null }
-export interface DateRun extends Output { results: { item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number; state: 'on_track' | 'at_risk' | 'past_order_by'; calc: string; confidence?: number | null }[] }
+export interface DateResult {
+  item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number
+  state: 'on_track' | 'at_risk' | 'past_order_by'; calc: string; confidence?: number | null
+  approve_by?: string | null; submit_by?: string | null; cycles?: number; drivers?: string[]; action?: string; rank?: number | null
+}
+export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null; delivery?: DateResult[] }
+export interface DateRun extends Output { results: DateResult[] }
 export interface Reverify {
   total: number; found: number; summary: string
   failures: { file: string; location: string; doc?: string | null; page?: number | null; reason: string }[]

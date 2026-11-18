@@ -194,11 +194,24 @@ class Change(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+ClockBasis = Literal["approval", "order", "unknown"]
+
+
+class LeadTime(BaseModel):
+    """A quoted delivery lead time. The factory clock usually starts at the approved submittal or
+    release to manufacture, not the purchase order; "unknown" is treated as approval, the later event."""
+    weeks_min: float = Field(ge=0)
+    weeks_max: float = Field(ge=0)
+    basis: ClockBasis = Field("unknown", description="Event the lead time counts from: approval/release or order.")
+    cite: Cite | None = None
+
+
 class Bid(BaseModel):
     bidder: str
     doc: str
     price: PackageValue | None = None
     qualifications: list[Cite] = Field(default_factory=list, description="Exclusions, clarifications, alternates.")
+    lead_time: LeadTime | None = None
 
 
 class LevelCell(BaseModel):
@@ -225,8 +238,14 @@ class DateItem(BaseModel):
     required_on_site: date
     lead_time_weeks_min: float = Field(ge=0)
     lead_time_weeks_max: float = Field(ge=0)
-    review_days: int = Field(0, ge=0, description="Resubmittal and review cycle days added by rework.")
+    review_days: int = Field(0, ge=0, description="Days the engineer takes to review one submission.")
     cite: Cite | None = None
+    lead_time_basis: ClockBasis = Field("unknown", description="Event the lead time counts from; unknown is treated as approval.")
+    review_cite: Cite | None = Field(None, description="Quote that states the review period.")
+    package: str | None = Field(None, description="Package whose open findings add resubmittal cycles.")
+    open_findings: list[str] = Field(default_factory=list, description="Requirement ids not yet complying (deviates, missing, needs_human).")
+    resubmittal_cycles: int = Field(1, ge=0, description="Revise-and-resubmit rounds expected when any finding is open.")
+    supplier_days: int = Field(0, ge=0, description="Supplier's turnaround per resubmittal, typed by the caller; 0 = not included.")
 
 
 class DateResult(BaseModel):
@@ -238,6 +257,12 @@ class DateResult(BaseModel):
     state: Literal["on_track", "at_risk", "past_order_by"]
     calc: str
     confidence: float | None = Field(None, ge=0, le=1, description="Chance the state is right given its inputs (CONFIDENCE).")
+    approve_by: date | None = Field(None, description="Latest approval/release date that meets the required-on-site date at the long lead time.")
+    submit_by: date | None = Field(None, description="Latest date to submit for approval, after the review cycles still owed.")
+    cycles: int = Field(1, ge=0, description="Review rounds counted: the first review plus expected resubmittals.")
+    drivers: list[str] = Field(default_factory=list, description="What sets the date, largest first, each with its days.")
+    action: str = Field("", description="What to do next, in the buyer's terms.")
+    rank: int | None = Field(None, description="1 = most urgent item in this run.")
 
 
 class RunInfo(BaseModel):
@@ -319,6 +344,7 @@ class ChangeResult(BaseModel):
 class LevelResult(BaseModel):
     rows: list[LevelRow] = Field(default_factory=list)
     award: Award | None = None
+    delivery: list[DateResult] = Field(default_factory=list, description="One row per bidder with a lead time: item = bidder.")
     run: RunInfo
     error: str | None = None
 
