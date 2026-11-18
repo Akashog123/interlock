@@ -46,7 +46,12 @@
         "price": 412000,
         "currency": "USD",
         "price_page": 1,
-        "price_quote": "Total Bid Price: USD 412,000"
+        "price_quote": "Total Bid Price: USD 412,000",
+        "lead_time_weeks_min": 30,
+        "lead_time_weeks_max": 38,
+        "lead_time_page": 1,
+        "lead_time_quote": "Lead time: 30 to 38 weeks after approved submittals",
+        "lead_time_basis": "approval"
       },
       {
         "bidder": "B",
@@ -54,7 +59,12 @@
         "price": 398500,
         "currency": "USD",
         "price_page": 1,
-        "price_quote": "Total Bid Price: USD 398,500"
+        "price_quote": "Total Bid Price: USD 398,500",
+        "lead_time_weeks_min": 44,
+        "lead_time_weeks_max": 52,
+        "lead_time_page": 1,
+        "lead_time_quote": "Lead time: 44 to 52 weeks after approved submittals",
+        "lead_time_basis": "approval"
       },
       {
         "bidder": "C",
@@ -62,18 +72,28 @@
         "price": 405000,
         "currency": "USD",
         "price_page": 1,
-        "price_quote": "Total Bid Price: USD 405,000"
+        "price_quote": "Total Bid Price: USD 405,000",
+        "lead_time_weeks_min": 34,
+        "lead_time_weeks_max": 40,
+        "lead_time_page": 1,
+        "lead_time_quote": "Lead time: 34 to 40 weeks after receipt of order",
+        "lead_time_basis": "order"
       }
     ]
   },
   "dates": [
     {
       "item": "t1",
-      "required_on_site": "2027-08-01",
+      "required_on_site": "2027-09-20",
       "lead_time_weeks_min": 30,
       "lead_time_weeks_max": 38,
-      "review_days": 21
+      "review_days": 21,
+      "lead_time_page": 1,
+      "lead_time_quote": "Lead time: 30 to 38 weeks",
+      "review_page": 1,
+      "review_quote": "Review cycle: 21 days"
     }
   ],
+  "as_of": "2026-12-01",
   "gold": "../../eval/gold/ours_demo"
 }

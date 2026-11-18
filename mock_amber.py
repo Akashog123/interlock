@@ -16,6 +16,7 @@ from mcp.client.stdio import stdio_client
 from interlock.docs import norm
 from interlock.schema import (
     ChangeResult,
+    DateItem,
     DateRun,
     ExtractResult,
     InterfaceRun,
@@ -79,9 +80,12 @@ def narrate(name: str, result: dict, requirements: list[dict] = (), project: str
         award = result.get("award") or {}
         lines = [f'{name}: award {award.get("state", "needs_human")}; bidder {award.get("bidder") or "undecided"}']
         lines.extend("  " + reason for reason in dict.fromkeys([*award.get("reasons", []), *award.get("open_items", [])]))
+        lines.extend(f'  delivery {r["item"]}: {r["state"]}; spare days {r["spare_days_min"]} to {r["spare_days_max"]}'
+                     for r in result.get("delivery", []))
     else:
+        ranked = sorted(result["results"], key=lambda r: r.get("rank") or len(result["results"]) + 1)
         lines = [f'{name}: {r["item"]}: {r["state"]}; spare days {r["spare_days_min"]} to {r["spare_days_max"]}'
-                 for r in result["results"]] or [f"{name}: no dated items"]
+                 + (f'; {r["action"]}' if r.get("action") else "") for r in ranked] or [f"{name}: no dated items"]
 
     def display(line: str) -> str:
         line = re.sub(r'(?:[A-Za-z]:[\\/]|\\\\|/)[^\r\n"<>]*?\.(?:pdf|json)\b',
@@ -143,6 +147,7 @@ async def run(manifest_path: Path) -> int:
                                 "package_type": entry["type"], "supplier_doc": False}, SubmittalResult)
             baseline[name] = result["package"]
         current, checked = dict(baseline), []
+        latest: dict[str, dict] = {}  # each package's newest submittal check: its open findings drive the dates
         for name, entry in definitions.items():
             if entry.get("submittal"):
                 if not requirements[name]:
@@ -153,6 +158,7 @@ async def run(manifest_path: Path) -> int:
                                     "package": name, "package_type": entry["type"]}, SubmittalResult)
                 current[name] = result["package"]
                 checked.append(result)
+                latest[name] = result
         links = [{"from_package": p["from"], "to_package": p["to"], "source": "caller"} for p in config.get("links", [])]
         def screen_records(records: dict) -> list[dict]:
             """Retain declared pairs with empty ratings when a supplier check has no record."""
@@ -177,6 +183,7 @@ async def run(manifest_path: Path) -> int:
                     print(f"check_changes: skipped; new package record is missing for {name}")
                     continue
                 after[name] = result["package"]
+                latest[name] = result
             findings = [{"id": f["requirement_id"], "page": f["evidence"]["page"], "quote": f["evidence"]["quote"]}
                         for result in checked if result["doc"] == doc(entry["old"])
                         for f in result["findings"] if f.get("evidence")]
@@ -189,6 +196,15 @@ async def run(manifest_path: Path) -> int:
                 current = after
                 previous = [r for r in previous if f"{r['rule']}:{r['from_package']}->{r['to_package']}" in result["untouched"]]
                 previous += result["rerun"]
+        dated = {d.get("package", d["item"]): d for d in config.get("dates", [])}
+
+        def quoted(entry: dict, prefix: str, default: str | None) -> dict | None:
+            """A cite from manifest keys <prefix>_doc/_page/_quote; the server verifies it."""
+            source = entry.get(f"{prefix}_doc") or default
+            if source is None or f"{prefix}_page" not in entry or f"{prefix}_quote" not in entry:
+                return None
+            return {"doc": doc(source), "page": entry[f"{prefix}_page"], "quote": entry[f"{prefix}_quote"]}
+
         bidding = config.get("bids")
         if bidding:
             name = bidding["package"]
@@ -205,14 +221,28 @@ async def run(manifest_path: Path) -> int:
                     if entry.get("price") is not None:
                         price = {"value": entry["price"], "unit": entry["currency"],
                                  "cite": {"doc": doc(entry["doc"]), "page": entry["price_page"], "quote": entry["price_quote"]}}
-                    bids.append({"bidder": entry["bidder"], "doc": result["doc"], "price": price})
+                    lead_time = None
+                    if entry.get("lead_time_weeks_min") is not None:
+                        lead_time = {"weeks_min": entry["lead_time_weeks_min"], "weeks_max": entry["lead_time_weeks_max"],
+                                     "basis": entry.get("lead_time_basis", "unknown"), "cite": quoted(entry, "lead_time", entry["doc"])}
+                    bids.append({"bidder": entry["bidder"], "doc": result["doc"], "price": price, "lead_time": lead_time})
                     found[entry["bidder"]] = result["findings"]
                 if bid_error:
                     print("level_bids: skipped; bid check output is missing")
                 else:
-                    await call("level_bids", {"requirements": requirements[name], "bids": bids,
-                               "findings_by_bidder": found}, LevelResult)
-        await call("date_consequence", {"items": config.get("dates", [])}, DateRun)
+                    when = dated.get(name) or {}
+                    await call("level_bids", {"requirements": requirements[name], "bids": bids, "findings_by_bidder": found,
+                               "required_on_site": when.get("required_on_site"), "review_days": when.get("review_days", 0),
+                               "today": config.get("as_of")}, LevelResult)
+        items = []
+        for package, entry in dated.items():
+            newest = latest.get(package)
+            default = newest["doc"] if newest else None
+            fields = {k: v for k, v in entry.items() if k in DateItem.model_fields and k != "open_findings"}
+            items.append(fields | {
+                "package": package, "cite": quoted(entry, "lead_time", default), "review_cite": quoted(entry, "review", default),
+                "open_findings": [f["requirement_id"] for f in (newest or {}).get("findings", []) if f["verdict"] != "complies"]})
+        await call("date_consequence", {"items": items, "today": config.get("as_of")}, DateRun)
     return 2 if had_error else 0
 
 

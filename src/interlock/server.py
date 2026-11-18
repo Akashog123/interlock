@@ -115,25 +115,31 @@ def check_changes(old_doc: str, new_doc: str, findings: Annotated[list[Finding] 
 
 
 @mcp.tool()
-def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]]) -> LevelResult:
+def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]],
+               required_on_site: date | None = None, review_days: int = 0, today: date | None = None) -> LevelResult:
     """Line up bids for one package against the same requirement list and recommend an award.
 
-    Input: requirements, bids (bidder, doc, cited price, cited qualifications/exclusions) and the
-    check_submittal findings per bidder. Output: a requirement x bidder table, gaps no bidder
-    meets, and an award: "recommend" the lowest-priced bid with no deviation, no missing item and
-    no open qualification, with cited reasons for every cheaper bid excluded; otherwise
-    "needs_human" with the open items.
+    Input: requirements, bids (bidder, doc, cited price, cited qualifications/exclusions, optional
+    cited lead time with the event it counts from) and the check_submittal findings per bidder.
+    With required_on_site, each bid with a lead time gets a delivery row (order-by range, state,
+    drivers), and a bid without a verified lead time cannot be awarded. Output: a requirement x
+    bidder table, gaps no bidder meets, delivery rows, and an award: "recommend" the lowest-priced
+    eligible bid when it is on track; "needs_human" when the cheapest eligible bid would be late
+    and a dearer one would not (both options are listed), or when any other item is open.
     """
-    return service.level_bids(requirements, bids, findings_by_bidder)
+    return service.level_bids(requirements, bids, findings_by_bidder, required_on_site, review_days, today)
 
 
 @mcp.tool()
 def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
-    """Turn rework on a long-lead item into calendar consequences.
+    """Find the long-lead items that will hold up the project, rank them and say what to do.
 
-    Input: items with required-on-site date, lead time as a min-max range in weeks and review
-    days added by resubmittal. Output per item: order-by date range, spare days range and state
-    on_track, at_risk or past_order_by, with the arithmetic. It does not predict lead times.
+    Input: items with required-on-site date, cited lead time as a min-max range in weeks and the
+    event it counts from (approval or order; unknown counts from approval), the review period, and
+    the package's open findings (requirement ids not yet complying, from check_submittal). Open
+    findings add revise-and-resubmit rounds. Output per item: approve-by and submit-by dates,
+    order-by and spare-day ranges, state on_track, at_risk or past_order_by, the drivers with their
+    days, one action sentence, and a rank (1 = most urgent). It does not predict lead times.
     """
     return service.date_consequence(items, today)
 

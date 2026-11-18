@@ -15,6 +15,7 @@ import pytest
 
 from interlock import docs, service
 from interlock.schema import (
+    CONFIDENCE,
     PARAMS,
     Bid,
     Cite,
@@ -935,3 +936,90 @@ def test_malformed_finding_stays_inside_service_error_boundary(tmp_path):
     result = service.check_changes(doc, doc, [{"requirement_id": "R001"}])
     assert result.error == "tool error (ValidationError)"
     assert result.run.log_id
+
+
+def timed_project(tmp_path: Path, replacement: str = "Capacity Rating: 500 kVA. Total price: 183000 USD.",
+                  **date_keys) -> Path:
+    """tiny_project with cited lead times on the latest submittal and the bid, and a fixed as_of."""
+    manifest = tiny_project(tmp_path)
+    page_file(tmp_path, "supplier", "Capacity Rating: 500 kVA. Total price: 182000 USD.\n"
+              "Lead time: 10 to 12 weeks after approved submittals.\nReview cycle: 14 days.")
+    page_file(tmp_path, "replacement", replacement + "\nLead time: 10 to 12 weeks.\nReview cycle: 14 days.")
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["as_of"] = "2026-12-01"
+    config["dates"] = [{"item": "source", "required_on_site": "2027-06-01", "lead_time_weeks_min": 10,
+                        "lead_time_weeks_max": 12, "review_days": 14, "lead_time_page": 1,
+                        "lead_time_quote": "Lead time: 10 to 12 weeks", "review_page": 1,
+                        "review_quote": "Review cycle: 14 days", **date_keys}]
+    config["bids"]["bids"][0].update({"lead_time_weeks_min": 10, "lead_time_weeks_max": 12, "lead_time_page": 1,
+                                      "lead_time_quote": "Lead time: 10 to 12 weeks after approved submittals",
+                                      "lead_time_basis": "approval"})
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    return manifest
+
+
+def project_output(tmp_path: Path, manifest: Path, name: str) -> dict:
+    result = service.run_project(manifest, tmp_path / "out")
+    assert result["error"] is None, result["error"]
+    return json.loads((tmp_path / "out" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def test_project_dates_use_as_of_and_verified_quotes(tmp_path, fake_models):
+    row = project_output(tmp_path, timed_project(tmp_path), "dates")["results"][0]
+    assert (date.fromisoformat(row["order_by_earliest"]) - date(2026, 12, 1)).days == row["spare_days_min"]
+    assert row["confidence"] == CONFIDENCE["code_calc"] and row["rank"] == 1
+    assert any("p. 1" in driver for driver in row["drivers"]) and "typed by the caller" not in row["calc"]
+
+
+@pytest.mark.parametrize("key,quote", [("lead_time_quote", "Lead time: 9 to 12 weeks"),
+                                       ("lead_time_quote", "Lead time is quoted on request"),
+                                       ("review_quote", "Review cycle: 30 days")])
+def test_project_date_quote_that_does_not_check_out_counts_as_typed(tmp_path, fake_models, key, quote):
+    row = project_output(tmp_path, timed_project(tmp_path, **{key: quote}), "dates")["results"][0]
+    if key == "lead_time_quote":
+        assert row["confidence"] == CONFIDENCE["code_calc_uncited"]
+    else:
+        assert "review period typed by the caller" in row["calc"]
+
+
+def test_project_open_findings_come_from_the_latest_revision(tmp_path, fake_models):
+    first = project_output(tmp_path, timed_project(tmp_path), "dates")["results"][0]
+    assert first["cycles"] == 1
+    revised = timed_project(tmp_path, "Capacity Rating: 450 kVA. Total price: 183000 USD.",
+                            open_findings=["ignored"])  # the run's own findings win over the manifest
+    row = project_output(tmp_path, revised, "dates")["results"][0]
+    assert row["cycles"] == 2 and any("R001" in driver for driver in row["drivers"])
+    assert not any("ignored" in driver for driver in row["drivers"])
+    assert (date.fromisoformat(first["submit_by"]) - date.fromisoformat(row["submit_by"])).days == 14
+
+
+def test_project_leveling_gets_the_required_on_site_date(tmp_path, fake_models):
+    level = project_output(tmp_path, timed_project(tmp_path), "level")
+    assert [(row["item"], row["state"]) for row in level["delivery"]] == [("ours", "on_track")]
+    assert level["delivery"][0]["submit_by"] is not None
+    assert level["award"]["open_items"] == ["one bid, no competition"]  # the single-bid policy still applies
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda c: c.update(as_of="2026-13-01"), "manifest 'as_of' must be a date written YYYY-MM-DD"),
+    (lambda c: c["bids"]["bids"][0].pop("lead_time_weeks_max"), "bid 1 'lead_time_weeks_max' must be a number"),
+    (lambda c: c["bids"]["bids"][0].pop("lead_time_quote"), "bid 1 has no 'lead_time_quote'"),
+    (lambda c: c["bids"]["bids"][0].update(lead_time_basis="eventually"),
+     "bid 1 'lead_time_basis' must be approval, order or unknown"),
+])
+def test_project_names_invalid_time_keys(tmp_path, change, reason):
+    manifest = timed_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    change(config)
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    assert service.run_project(manifest, tmp_path / "out")["error"] == reason
+
+
+def test_level_bids_tool_reverifies_lead_time_cites(tmp_path):
+    doc = page_file(tmp_path, "bid", "Lead time: 10 to 12 weeks after approved submittals")
+    lead = service.LeadTime(weeks_min=10, weeks_max=14, cite=Cite(doc=doc, page=1, quote="Lead time: 10 to 12 weeks",
+                                                                  verified=True))
+    bid = Bid(bidder="ours", doc=doc, lead_time=lead)
+    result = service.level_bids([], [bid], {"ours": []}, date(2027, 6, 1), 14, date(2026, 12, 1))
+    assert result.error is None and result.delivery == []
+    assert "lead time cite is not verified for this bid" in " ".join(result.award.open_items)

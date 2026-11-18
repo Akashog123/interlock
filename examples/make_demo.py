@@ -207,6 +207,10 @@ def generate(root: Path) -> None:
              ("ours_msb1_submittal", "switchboard", False, None, "Supplier B"),
              *[(f"ours_bid_{b.lower()}", "transformer", False, b, f"Supplier {b}") for b in "ABC"]]
     prices = {"A": 412000, "B": 398500, "C": 405000}
+    # Lead times differ so leveling has a delivery story: B is cheapest but cannot make the date.
+    leads = {"A": ("Lead time: 30 to 38 weeks after approved submittals", 30, 38, "approval"),
+             "B": ("Lead time: 44 to 52 weeks after approved submittals", 44, 52, "approval"),
+             "C": ("Lead time: 34 to 40 weeks after receipt of order", 34, 40, "order")}
     bids, findings, facts = [], [], {}
     for doc, package, substitution, bidder, supplier in cases:
         offered = supplier_rows(rows, package, substitution, bidder)
@@ -216,8 +220,12 @@ def generate(root: Path) -> None:
         if bidder:
             price_quote = f"Total Bid Price: USD {prices[bidder]:,}"
             pages[0].append(price_quote)
+            lead_quote, weeks_min, weeks_max, basis = leads[bidder]
+            pages[0].append(lead_quote)
             bids.append({"bidder": bidder, "doc": f"{doc}.pdf", "price": prices[bidder], "currency": "USD",
-                             "price_page": 1, "price_quote": price_quote})
+                             "price_page": 1, "price_quote": price_quote,
+                             "lead_time_weeks_min": weeks_min, "lead_time_weeks_max": weeks_max,
+                             "lead_time_page": 1, "lead_time_quote": lead_quote, "lead_time_basis": basis})
         for item in offered:
             if item["quote"] not in pages[item["page"] - 1]:
                 if substitution and item["parameter"] == "windings":
@@ -237,7 +245,7 @@ def generate(root: Path) -> None:
         if package == "transformer" and not substitution:
             pages[MINIMUM["page"] - 1].append(MINIMUM["quote"])
         if not bidder and package == "transformer":
-            pages[0].extend(["Required on site: 2027-08-01", "Lead time: 30 to 38 weeks", "Review cycle: 21 days"])
+            pages[0].extend(["Required on site: 2027-09-20", "Lead time: 30 to 38 weeks", "Review cycle: 21 days"])
         if bidder == "C":
             pages[2].append(INJECTION)
         write_pdf(demo / f"{doc}.pdf", pages, blank_page=3 if package == "switchboard" else None)
@@ -252,8 +260,12 @@ def generate(root: Path) -> None:
                     "changes": [{"old": "ours_spec.pdf", "new": "ours_spec_rev1.pdf"},
                                 {"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
                     "bids": {"package": "t1", "bids": bids},
-                    "dates": [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30,
-                                "lead_time_weeks_max": 38, "review_days": 21}],
+                    "dates": [{"item": "t1", "required_on_site": "2027-09-20", "lead_time_weeks_min": 30,
+                                "lead_time_weeks_max": 38, "review_days": 21,
+                                "lead_time_page": 1, "lead_time_quote": "Lead time: 30 to 38 weeks",
+                                "review_page": 1, "review_quote": "Review cycle: 21 days"}],
+                    # A fixed evaluation date, so the replay shows the same dates on any day.
+                    "as_of": "2026-12-01",
                     # Every run of this project scores itself against our labels for it.
                     "gold": "../../eval/gold/ours_demo"}
     write_json(demo / "project.json", manifest)

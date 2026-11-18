@@ -110,15 +110,15 @@ def test_no_findings_preserve_every_existing_field():
         "item": "equipment", "order_by_earliest": date(2027, 1, 15),
         "order_by_latest": date(2027, 1, 29), "spare_days_min": 14, "spare_days_max": 28,
         "state": "on_track", "confidence": CONFIDENCE["code_calc_uncited"],
-        "calc": "earliest: 2027-03-01 - ceil(6.0 weeks * 7) (42 days) - 3 review days = 2027-01-15; "
-                "latest: 2027-03-01 - ceil(4.0 weeks * 7) (28 days) - 3 review days = 2027-01-29; "
+        "calc": "earliest: 2027-03-01 - ceil(6 weeks * 7) (42 days) - 3 review days = 2027-01-15; "
+                "latest: 2027-03-01 - ceil(4 weeks * 7) (28 days) - 3 review days = 2027-01-29; "
                 "spare days: 2027-01-15 - 2027-01-01 = 14, 2027-01-29 - 2027-01-01 = 28; "
                 "calendar days, no holidays; lead time typed by the caller, no cite" + assumptions,
     }
     assert result.approve_by == date(2027, 1, 18)
     assert result.submit_by == result.order_by_earliest
     assert result.cycles == result.rank == 1
-    assert result.drivers == ["lead time 6.0 weeks from approval (42 days)",
+    assert result.drivers == ["lead time 6 weeks from approval (42 days)",
                               "first review 3 days, typed by the caller"]
 
 
@@ -144,7 +144,7 @@ def test_two_resubmittals_include_supplier_turnaround_and_sort_drivers():
     assert result.order_by_latest == date(2026, 11, 16)
     assert (result.spare_days_min, result.spare_days_max) == (1, 15)
     assert result.drivers == ["2 resubmittal(s) for open findings R1, R2 (56 days)",
-                              "lead time 6.0 weeks from approval (42 days)",
+                              "lead time 6 weeks from approval (42 days)",
                               "first review 21 days, typed by the caller"]
     assert "21 days * 3 cycles + 7 supplier days * 2 resubmittals = 77 days" in result.calc
 
@@ -157,7 +157,7 @@ def test_clock_basis_keeps_conservative_dates(basis):
     assert result.submit_by == date(2026, 11, 30)  # 49 review/turnaround days
     assert ("lead time basis not stated: counted from approval, the later event" in result.calc) == (basis == "unknown")
     if basis == "order":
-        assert result.drivers[0] == "lead time 6.0 weeks from the order (42 days)"
+        assert result.drivers[0] == "lead time 6 weeks from the order (42 days)"
         assert result.drivers[-1] == ("lead time counts from the order: if the factory starts before approval, "
                                       "dates move later by up to 49 days")
 
@@ -167,7 +167,7 @@ def test_review_citation_and_lead_citation_are_independent(verified):
     lead = Cite(doc="ours_lead", page=2, quote="4 to 6 weeks", verified=True)
     review = None if verified is None else Cite(doc="ours_review", page=3, quote="3 days", verified=verified)
     result = date_consequence([item(cite=lead, review_cite=review)], date(2027, 1, 1))[0]
-    assert result.drivers[0] == "lead time 6.0 weeks from approval (42 days), ours_lead p. 2"
+    assert result.drivers[0] == "lead time 6 weeks from approval (42 days), ours_lead p. 2"
     assert result.drivers[1] == "first review 3 days, " + ("ours_review p. 3" if verified else "typed by the caller")
     assert ("review period typed by the caller" in result.calc) == (not verified)
     assert result.confidence == CONFIDENCE["code_calc"]
@@ -184,8 +184,8 @@ def test_unverified_lead_cite_is_not_printed_in_drivers():
 @pytest.mark.parametrize("today, opened, expected", [
     (date(2027, 1, 30), False, "Past the order-by date even at the short lead time: ask the supplier to confirm a factory slot and an expedited date, or find an alternate."),
     (date(2027, 1, 30), True, "Past the order-by date even at the short lead time: ask the supplier to confirm a factory slot and an expedited date, or find an alternate. Resolve R1 first; each round costs 10 days."),
-    (date(2027, 1, 16), False, "Submit by 2027-01-15 to hold the date at the long lead time."),
-    (date(2027, 1, 16), True, "Submit by 2027-01-05 to hold the date at the long lead time. Resolve R1 before resubmitting; each round costs 10 days."),
+    (date(2027, 1, 16), False, "The long-lead date (2027-01-15) has passed: submit by 2027-01-29 and ask the supplier to confirm the 4-week lead time."),
+    (date(2027, 1, 16), True, "The long-lead date (2027-01-05) has passed: submit by 2027-01-19 and ask the supplier to confirm the 4-week lead time. Resolve R1 before resubmitting; each round costs 10 days."),
     (date(2027, 1, 1), True, "Resolve R1 before 2027-01-05; each round costs 10 days."),
     (date(2027, 1, 1), False, "Submit by 2027-01-15."),
 ])

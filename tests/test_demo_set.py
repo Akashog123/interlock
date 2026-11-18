@@ -220,9 +220,17 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
     assert manifest["links"] == [{"from": "t1", "to": "msb1"}] and manifest["series_forbidden"]
     assert manifest["changes"][0] == {"old": "ours_spec.pdf", "new": "ours_spec_rev1.pdf"}
     assert manifest["changes"][1]["package"] == manifest["bids"]["package"] == "t1"
-    assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-08-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38, "review_days": 21}]
+    assert manifest["dates"] == [{"item": "t1", "required_on_site": "2027-09-20", "lead_time_weeks_min": 30,
+                                  "lead_time_weeks_max": 38, "review_days": 21, "lead_time_page": 1,
+                                  "lead_time_quote": "Lead time: 30 to 38 weeks", "review_page": 1,
+                                  "review_quote": "Review cycle: 21 days"}]
+    assert manifest["as_of"] == "2026-12-01"
     for bid in manifest["bids"]["bids"]:
         checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))
+        # Each bid's lead time is printed on its page: both week numbers are in the quote.
+        lead = {"doc": Path(bid["doc"]).stem, "page": bid["lead_time_page"], "quote": bid["lead_time_quote"]}
+        checked(lead, pages, str(bid["lead_time_weeks_min"]))
+        checked(lead, pages, str(bid["lead_time_weeks_max"]))
     meta = json.loads((gold / "set.json").read_text(encoding="utf-8"))
     assert meta["blind"] is False and meta["labelled_by"] == "make_demo.py (synthetic)" and meta["checked_by"] == ""
     cases = jsonl(gold / "adversarial.jsonl")

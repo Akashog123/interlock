@@ -188,7 +188,7 @@ const proofHtml = renderRun(decoded.data)
 const scoreTable = html => html.match(/<table[^>]*aria-label="Scorecard"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 const reliabilityTable = html => html.match(/<table[^>]*aria-label="Reliability buckets"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.match(proofHtml, /<h2>Proof<\/h2>/)
-assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">458 of 458 quotes re-found on their pages/)
+assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">461 of 461 quotes re-found on their pages/)
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
 assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours_demo<\/h3>/)
@@ -197,7 +197,7 @@ assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
 assert.match(scoreTable(proofHtml), /91\.8%/)
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
-assert.match(scoreTable(proofHtml), /458 of 458 quotes re-found/)
+assert.match(scoreTable(proofHtml), /461 of 461 quotes re-found/)
 assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
@@ -207,7 +207,7 @@ assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Acc
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
-assert.match(overview, /Quotes re-found<\/p><div><p class="">458 of 458<\/p>/)
+assert.match(overview, /Quotes re-found<\/p><div><p class="">461 of 461<\/p>/)
 
 const legacyRun = structuredClone(decoded.data)
 delete legacyRun.steps.reverify
@@ -233,7 +233,7 @@ incompleteProof.steps.scorecard.metrics.A1 = {
 }
 incompleteProof.steps.scorecard.reliability.buckets = []
 const incompleteHtml = renderRun(incompleteProof)
-assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">457 of 458/)
+assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">460 of 461/)
 assert.match(incompleteHtml, /Quote checks to review: <span class="text-negative">2<\/span>/)
 assert.match(incompleteHtml, /<th[^>]*>File<\/th><th[^>]*text-right[^>]*>Page<\/th><th[^>]*>Reason<\/th>/)
 assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
@@ -242,7 +242,7 @@ assert.doesNotMatch(incompleteHtml, /private|Labels written by our team/)
 assert.match(incompleteHtml, /Labels pending/)
 assert.match(scoreTable(incompleteHtml), /data-score-status="not run" class="text-muted-foreground">not run/)
 assert.match(reliabilityTable(incompleteHtml), /class="[^"]*text-muted-foreground" colSpan="4">not run/i)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">457 of 458/)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">460 of 461/)
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
@@ -253,7 +253,7 @@ for (const key of ['reverify', 'scorecard']) {
   delete onlyOne.steps[key]
   const html = renderRun(onlyOne)
   assert.match(html, key === 'reverify' ? /Not re-verified/ : /No labelled set/)
-  assert.match(html, key === 'reverify' ? /Scored against/ : /458 of 458 quotes re-found on their pages/)
+  assert.match(html, key === 'reverify' ? /Scored against/ : /461 of 461 quotes re-found on their pages/)
 }
 const unreadableProof = structuredClone(decoded.data)
 unreadableProof.steps.reverify = { error: 'Quote check could not be read.' }
@@ -262,7 +262,7 @@ const unreadableHtml = renderRun(unreadableProof)
 assert.match(unreadableHtml, /Quote check could not be read\./)
 assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
-assert.doesNotMatch(unreadableHtml, /458 of 458|0 of 0|Not re-verified|No labelled set/)
+assert.doesNotMatch(unreadableHtml, /461 of 461|0 of 0|Not re-verified|No labelled set/)
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
   'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
@@ -579,7 +579,10 @@ const navHtml = render(WorkspaceNav, { run: scheduled, runId: scheduled.id, scre
 assert.ok(navHtml.indexOf('/bids') < navHtml.indexOf('/schedule') && navHtml.indexOf('/schedule') < navHtml.indexOf('/needs'))
 assert.match(navHtml, /schedule"[^>]*aria-current="page"/)
 assert.match(render(Schedule, { run: { ...scheduled, steps: {} }, retry() {} }), /No delivery dates in this run\./)
-const oldDateHtml = render(Schedule, { run: decoded.data, retry() {} })
+// A run recorded before the time chain: strip the newer date fields from the reference rows.
+const oldDates = structuredClone(decoded.data)
+for (const row of oldDates.steps.dates.results) for (const key of ['approve_by', 'submit_by', 'cycles', 'drivers', 'action', 'rank']) delete row[key]
+const oldDateHtml = render(Schedule, { run: oldDates, retry() {} })
 assert.match(oldDateHtml, /not computed/)
 assert.match(oldDateHtml, /Required on site/)
 const scheduleError = structuredClone(scheduled)
@@ -601,7 +604,11 @@ assert.match(deliveryHtml, /Past order-by/)
 assert.match(deliveryHtml, /On track/)
 assert.match(deliveryHtml, /spare days/)
 assert.match(deliveryHtml, /page 1/)
-assert.match(render(Bids, { run: decoded.data, retry() {} }), /lead time not stated/)
+// A run recorded before lead times: no lead time on any bid and no delivery rows.
+const oldBids = structuredClone(decoded.data)
+for (const bid of oldBids.steps.bids) delete bid.lead_time
+delete oldBids.steps.level.delivery
+assert.match(render(Bids, { run: oldBids, retry() {} }), /lead time not stated/)
 scheduled.steps.bids[0].lead_time.cite.verified = false
 assert.match(render(Bids, { run: scheduled, retry() {} }), /Lead time quote is unverified/)
 

@@ -104,8 +104,11 @@ export function reviewItems(run: RunData): OpenItem[] {
     const requirement = extract?.requirements?.find(item => item.id === row.requirement_id)
     const bidder = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(bid => bid.doc === row.doc)?.bidder ?? (run.steps.level as LevelResult | undefined)?.rows.flatMap(item => item.cells).find(cell => sameFinding(cell.finding, row))?.bidder
     const subject = bidder ? `Bid ${bidder}` : pkg ?? fileName(row.doc)
-    const parameter = requirement ? label(requirement.parameter) : 'Supplier response'
     const value = row.evidence?.verified && row.evidence.value != null ? `${row.evidence.value}${row.evidence.unit ? ` ${row.evidence.unit}` : ''}` : ''
+    // "sound level dB 66 dB" reads twice: drop a trailing unit word when the value prints that unit.
+    const named = requirement ? label(requirement.parameter) : 'Supplier response'
+    const unit = value ? row.evidence?.unit : undefined
+    const parameter = unit && named.endsWith(` ${unit}`) ? named.slice(0, -unit.length - 1) : named
     const operators = { '=': '=', '>=': '≥', '<=': '≤', range: '', standard: '', text: '' }
     const required = requirement?.verified && requirement.value != null ? `, required ${operators[requirement.operator]} ${requirement.value}${requirement.operator === 'range' ? `–${requirement.value_max ?? '?'}` : ''}${requirement.unit ? ` ${requirement.unit}` : ''}` : ''
     const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${labels[row.verdict]}`}`

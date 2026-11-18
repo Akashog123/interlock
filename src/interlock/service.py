@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from collections import Counter
@@ -57,6 +58,7 @@ from interlock.schema import (
     Finding,
     InterfaceResult,
     InterfaceRun,
+    LeadTime,
     LevelResult,
     Link,
     PackageRecord,
@@ -180,6 +182,42 @@ def _price_cite(cite: Cite, value: float, currency: str) -> Cite:
     if not any(q.unit is None or q.unit.upper() == currency.upper() for q in matches):
         raise InputError("price currency does not match the quote")
     return checked
+
+
+def _number_cite(cite: Cite, numbers: list[float]) -> Cite:
+    """Verify a cited lead time or review period: on its page, and printing every number it supports.
+    Weeks and days are plain counts here, so a number check is enough (units has no week unit)."""
+    checked = _cite(cite)
+    printed = {float(token) for token in re.findall(r"\d+(?:\.\d+)?", cite.quote.replace(",", ""))}
+    if any(float(number) not in printed for number in numbers):
+        raise InputError("quote does not contain the value")
+    return checked
+
+
+def _quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:
+    """A verified cite from manifest keys <prefix>_doc, _page and _quote, or None so the value counts
+    as typed by the caller. The document defaults to the package's latest submittal."""
+    doc = entry.get(f"{prefix}_doc") or default_doc
+    if doc is None or f"{prefix}_page" not in entry or f"{prefix}_quote" not in entry:
+        return None
+    try:
+        return _number_cite(Cite(doc=doc, page=entry[f"{prefix}_page"], quote=entry[f"{prefix}_quote"]), numbers)
+    except InputError:
+        return None
+
+
+def _manifest_lead_time(entry: dict[str, Any], doc: str) -> LeadTime | None:
+    """A bid's lead time from manifest keys; a quote that does not check out stays visible as unverified,
+    so leveling blocks the bid instead of trusting it."""
+    if entry.get("lead_time_weeks_min") is None:
+        return None
+    low, high = entry["lead_time_weeks_min"], entry["lead_time_weeks_max"]
+    cite = Cite(doc=doc, page=entry["lead_time_page"], quote=entry["lead_time_quote"])
+    try:
+        cite = _number_cite(cite, [low, high])
+    except InputError:
+        cite = cite.model_copy(update={"verified": False})
+    return LeadTime(weeks_min=low, weeks_max=high, basis=entry.get("lead_time_basis", "unknown"), cite=cite)
 
 
 def _requirements(items: list[Requirement]) -> list[Requirement]:
@@ -403,9 +441,11 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
     return _call("check_changes", inputs, empty, action)
 
 
-def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]]) -> LevelResult:
-    """Level verified bid prices and findings, preserving a human award handoff."""
-    inputs = {"requirements": requirements, "bids": bids, "findings_by_bidder": findings_by_bidder}
+def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]],
+               required_on_site: date | None = None, review_days: int = 0, today: date | None = None) -> LevelResult:
+    """Level verified bid prices, findings and, with a required-on-site date, delivery."""
+    inputs = {"requirements": requirements, "bids": bids, "findings_by_bidder": findings_by_bidder,
+              "required_on_site": required_on_site, "review_days": review_days, "today": today}
     def action() -> LevelResult:
         checked = [Bid.model_validate(bid).model_copy(deep=True) for bid in bids]
         for bid in checked:
@@ -419,6 +459,15 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                     # Never trust the supplied flag; leveling lists "price cite is not verified" and blocks the award.
                     bid.price.cite = bid.price.cite.model_copy(update={"verified": False})
             bid.qualifications = [_cite(cite) for cite in bid.qualifications]
+            if bid.lead_time and bid.lead_time.cite:
+                lead, lead_cite = bid.lead_time, bid.lead_time.cite
+                try:
+                    if resolve_doc(lead_cite.doc) != bid.doc:
+                        raise InputError("lead time cites a different bid document")
+                    lead.cite = _number_cite(lead_cite, [lead.weeks_min, lead.weeks_max])
+                except InputError:
+                    # As for prices: leveling then lists "lead time cite is not verified" and blocks the bid.
+                    lead.cite = lead_cite.model_copy(update={"verified": False})
         found: dict[str, list[Finding]] = {}
         for bidder, items in findings_by_bidder.items():
             found[bidder] = []
@@ -429,8 +478,9 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                     item.evidence = item.evidence.model_copy(update=_cite(
                         item.evidence, item.evidence.value, item.evidence.unit).model_dump())
                 found[bidder].append(item)
-        rows, award, _ = leveling.level_bids(_requirements(requirements), checked, found)
-        return LevelResult(rows=rows, award=award, run=RunInfo(tool="level_bids"))
+        rows, award, delivery = leveling.level_bids(_requirements(requirements), checked, found,
+                                                    required_on_site, review_days, today)
+        return LevelResult(rows=rows, award=award, delivery=delivery, run=RunInfo(tool="level_bids"))
     return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
 
 
@@ -440,7 +490,9 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
         checked = [DateItem.model_validate(item).model_copy(deep=True) for item in items]
         for item in checked:
             if item.cite:
-                item.cite = _cite(item.cite)
+                item.cite = _number_cite(item.cite, [item.lead_time_weeks_min, item.lead_time_weeks_max])
+            if item.review_cite:
+                item.review_cite = _number_cite(item.review_cite, [item.review_days])
         try:
             results = dates.date_consequence(checked, today or date.today())
         except ValueError:
@@ -530,6 +582,11 @@ def _manifest_fields(config: dict) -> None:
     fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
            "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool})
     fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
+    if "as_of" in config:
+        try:
+            date.fromisoformat(config["as_of"])
+        except (TypeError, ValueError):
+            raise InputError("manifest 'as_of' must be a date written YYYY-MM-DD") from None
     names = set()
     for index, entry in enumerate(config.get("packages", [])):
         where = f"package '{entry['name']}'" if isinstance(entry, dict) and "name" in entry else f"package {index + 1}"
@@ -553,6 +610,13 @@ def _manifest_fields(config: dict) -> None:
                 if type(entry["price"]) not in (int, float):
                     raise InputError(f"{where} 'price' must be a number")
                 fields(entry, where, {"currency": str, "price_page": int, "price_quote": str})
+            if entry.get("lead_time_weeks_min") is not None:
+                for key in ("lead_time_weeks_min", "lead_time_weeks_max"):
+                    if type(entry.get(key)) not in (int, float):
+                        raise InputError(f"{where} '{key}' must be a number")
+                fields(entry, where, {"lead_time_page": int, "lead_time_quote": str}, {"lead_time_basis": str})
+                if entry.get("lead_time_basis", "unknown") not in ("approval", "order", "unknown"):
+                    raise InputError(f"{where} 'lead_time_basis' must be approval, order or unknown")
 
 
 def _project_reason(exc: Exception) -> str:
@@ -629,6 +693,8 @@ class _Project:
         self.bid_results: list[SubmittalResult] = []
         self.packages: list[PackageRecord] = []
         self.links: list[Link] = []
+        self.today: date = date.today()  # the manifest's as_of replaces it, so a replay gives the same dates
+        self.latest: dict[str, SubmittalResult] = {}  # each package's newest submittal check
 
     def save[T: ToolResult](self, name: str, result: T) -> T:
         """Save once per output name and count tool usage only once."""
@@ -702,6 +768,7 @@ class _Project:
             )
             self.results = {name: future.result() for name, future in pending.items()}
             self.bid_results = [future.result() for future in bid_pending]
+        self.latest = dict(self.results)
 
     def packages_step(self) -> None:
         """Choose supplier ratings or the cited spec baseline for each package."""
@@ -786,7 +853,8 @@ class _Project:
         if built.error or built.package is None:
             self.skip(f"changes_{index}", "check_changes", f"new package record is missing for {name}")
             return None
-        after = [p for p in self.packages if p.package != name] + [built.package]
+        self.latest[name] = built
+        after =[p for p in self.packages if p.package != name] + [built.package]
         after.sort(key=lambda p: list(self.definitions).index(p.package))
         return after
 
@@ -876,10 +944,20 @@ class _Project:
                 except InputError:
                     pass
                 price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
-            bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price))
+            bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price,
+                            lead_time=_manifest_lead_time(entry, entry["doc"])))
         (self.dest / "bids.json").write_text(_json(bids), encoding="utf-8")
         self.summary["paths"].append(str(self.dest / "bids.json"))
-        return level_bids(self.requirements[name], bids, found)
+        when = self.date_entry(name)
+        if when is None:
+            return level_bids(self.requirements[name], bids, found)
+        return level_bids(self.requirements[name], bids, found, date.fromisoformat(when["required_on_site"]),
+                          when.get("review_days", 0), self.today)
+
+    def date_entry(self, package: str | None) -> dict[str, Any] | None:
+        """The manifest dates entry for a package: its `package` key, else its `item`."""
+        return next((d for d in self.config.get("dates", [])
+                     if isinstance(d, dict) and d.get("package", d.get("item")) == package), None)
 
     def dates(self) -> None:
         """Calculate dates independently, containing malformed date items."""
@@ -888,9 +966,22 @@ class _Project:
                 "dates",
                 _attempt(
                     DateRun(run=RunInfo(tool="date_consequence")),
-                    lambda: date_consequence([DateItem.model_validate(p) for p in self.config["dates"]]),
+                    lambda: date_consequence([self.date_item(p) for p in self.config["dates"]], self.today),
                 ),
             )
+
+    def date_item(self, entry: dict[str, Any]) -> DateItem:
+        """One dates entry with verified quotes and its package's open findings. The run's own latest
+        findings decide what is open; an `open_findings` list in the manifest is ignored."""
+        package = entry.get("package", entry.get("item"))
+        latest = self.latest.get(package) if isinstance(package, str) else None
+        fields = {key: value for key, value in entry.items() if key in DateItem.model_fields and key != "open_findings"}
+        item = DateItem.model_validate(fields | {"package": package})
+        default_doc = latest.doc if latest else None
+        item.cite = _quoted(entry, "lead_time", default_doc, [item.lead_time_weeks_min, item.lead_time_weeks_max]) or item.cite
+        item.review_cite = _quoted(entry, "review", default_doc, [item.review_days]) or item.review_cite
+        item.open_findings = [f.requirement_id for f in latest.findings if f.verdict != "complies"] if latest else []
+        return item
 
     def proof(self) -> None:
         """Write the workbook and independent proof even for a partial project."""
@@ -928,6 +1019,8 @@ class _Project:
             self.config = {}
             raise InputError("manifest must be an object")
         _manifest_fields(self.config)
+        if "as_of" in self.config:
+            self.today = date.fromisoformat(self.config["as_of"])
         self.summary["project"] = str(self.config.get("project", ""))[:200]
         self.summary["revisions"] = [
             {
