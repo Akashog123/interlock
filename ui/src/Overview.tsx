@@ -18,6 +18,7 @@ import { cn } from './lib/utils'
 function itemTarget(run: string, item: OpenItem) {
   if (item.requirement && item.step) return href(run, 'compliance', { step: item.step, req: item.requirement })
   if (item.key.startsWith('interface:')) return href(run, 'interfaces', { interface: item.key.slice(10) })
+  if (item.key.startsWith('dates:')) return href(run, 'schedule')
   return href(run, 'needs', { item: item.key })
 }
 

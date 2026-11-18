@@ -429,7 +429,7 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                     item.evidence = item.evidence.model_copy(update=_cite(
                         item.evidence, item.evidence.value, item.evidence.unit).model_dump())
                 found[bidder].append(item)
-        rows, award = leveling.level_bids(_requirements(requirements), checked, found)
+        rows, award, _ = leveling.level_bids(_requirements(requirements), checked, found)
         return LevelResult(rows=rows, award=award, run=RunInfo(tool="level_bids"))
     return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
 

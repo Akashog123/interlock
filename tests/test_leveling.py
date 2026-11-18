@@ -1,10 +1,20 @@
 """Award policy and the leveling edge-case matrix in BUILD_PLAN section 4."""
 from copy import deepcopy
+from datetime import date
 
 import pytest
 
+from interlock import dates
 from interlock.leveling import level_bids, to_table
-from interlock.schema import Bid, Cite, Evidence, Finding, PackageValue, Requirement
+from interlock.schema import (
+    Bid,
+    Cite,
+    Evidence,
+    Finding,
+    LeadTime,
+    PackageValue,
+    Requirement,
+)
 from interlock.submittal import HANDOFF_CONFIDENCE
 
 
@@ -40,7 +50,7 @@ def human(award) -> None:
 
 def test_three_bids_share_an_unchecked_item():
     bids = [bid(name, price) for name, price in [("a", 100), ("b", 200), ("c", 300)]]
-    rows, award = level_bids([requirement()], bids, {})
+    rows, award, _ = level_bids([requirement()], bids, {})
     human(award)
     assert rows[0].shared_gap
     for cell in rows[0].cells:
@@ -53,7 +63,7 @@ def test_three_bids_share_an_unchecked_item():
 def test_three_bids_one_complete_and_lowest():
     bids = [bid("a", 100), bid("b", 200), bid("c", 300)]
     findings = {"a": [finding("a")], "b": [finding("b", "deviates")], "c": [finding("c", "missing")]}
-    rows, award = level_bids([requirement()], bids, findings)
+    rows, award, _ = level_bids([requirement()], bids, findings)
     assert not rows[0].shared_gap
     assert award.state == "recommend" and award.bidder == "a"
     assert award.confidence == 0.9
@@ -68,7 +78,7 @@ def test_cheaper_exclusions_cite_findings_and_qualifications():
     bids[1].qualifications = [Cite(doc="b", page=3, quote="Installation excluded", verified=True)]
     findings = checked(bids)
     findings["a"] = [finding("a", "deviates")]
-    _, award = level_bids([requirement()], bids, findings)
+    _, award, _ = level_bids([requirement()], bids, findings)
     assert award.state == "recommend" and award.bidder == "c"
     assert len(award.reasons) == 3
     assert 'a p2: "Capacity 1500 kVA"' in award.reasons[1]
@@ -80,10 +90,10 @@ def test_lowest_qualification_moves_award_to_next_clean_bid():
     bids = [bid("a", 100), bid("b", 200)]
     qualification = Cite(doc="a", page=3, quote="Alternate construction", verified=True)
     bids[0].qualifications = [qualification]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.state == "recommend" and award.bidder == "b"
     bids[1].qualifications = [qualification.model_copy(update={"doc": "b"})]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     human(award)
     assert all(any(b.bidder + ": open qualification" in item for item in award.open_items) for b in bids)
 
@@ -91,7 +101,7 @@ def test_lowest_qualification_moves_award_to_next_clean_bid():
 def test_unverified_qualification_still_blocks_without_repeating_quote():
     bids = [bid("a", 100), bid("b", 200)]
     bids[0].qualifications = [Cite(doc="a", page=3, quote="Unverified content")]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.bidder == "b"
     assert "cite not verified" in str(award.reasons)
     assert "Unverified content" not in award.model_dump_json()
@@ -99,10 +109,10 @@ def test_unverified_qualification_still_blocks_without_repeating_quote():
 
 def test_no_price_is_ineligible_and_all_missing_prices_need_a_person():
     bids = [bid("a", None), bid("b", 200)]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.bidder == "b"
     bids[1].price = None
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     human(award)
     assert "a: price missing" in award.open_items and "b: price missing" in award.open_items
 
@@ -110,7 +120,7 @@ def test_no_price_is_ineligible_and_all_missing_prices_need_a_person():
 @pytest.mark.parametrize("units", [("USD", "EUR"), ("USD/lot", "USD/unit"), ("USD", ""), ("XYZ", "XYZ")])
 def test_different_currencies_and_unknown_price_bases_need_a_person(units):
     bids = [bid("a", 100, units[0]), bid("b", 200, units[1])]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     human(award)
     if units[0] != units[1]:
         assert "prices in different currencies" in award.reasons
@@ -120,20 +130,20 @@ def test_different_currencies_and_unknown_price_bases_need_a_person(units):
 
 def test_currency_case_and_whitespace_use_the_document_normalizer():
     bids = [bid("a", 100, " usd "), bid("b", 200)]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.bidder == "a"
 
 
 def test_price_explanation_keeps_cents_for_large_prices():
     bids = [bid("a", 1234567.89), bid("b", 1234568.01)]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.bidder == "a"
     assert '1234567.89 USD (a p1: "Total price 1234567.89 USD")' in award.reasons[0]
 
 
 def test_price_tie_between_lowest_eligible_bids():
     bids = [bid("a", 100), bid("b", 100), bid("c", 200)]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     human(award)
     assert "tie" in award.reasons[0]
     assert len(award.open_items) == 2
@@ -144,14 +154,14 @@ def test_tie_with_an_ineligible_bid_does_not_block_award():
     bids = [bid("a", 100), bid("b", 100)]
     findings = checked(bids)
     findings["a"] = [finding("a", "deviates")]
-    _, award = level_bids([requirement()], bids, findings)
+    _, award, _ = level_bids([requirement()], bids, findings)
     assert award.bidder == "b"
 
 
 @pytest.mark.parametrize("count", [0, 1])
 def test_fewer_than_two_bids(count):
     bids = [bid("a", 100)][:count]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     human(award)
     assert "one bid, no competition" in award.reasons
 
@@ -161,7 +171,7 @@ def test_eight_bids_build_a_rectangular_cited_table():
     requirements = [requirement(), requirement("R2")]
     findings = {b.bidder: [finding(b.bidder), finding(b.bidder, "deviates", "R2")] for b in bids}
     findings["bid0"][1] = finding("bid0", id="R2")
-    rows, award = level_bids(requirements, bids, findings)
+    rows, award, _ = level_bids(requirements, bids, findings)
     table = to_table(rows, bids)
     assert len(table) == 3 and all(len(row) == 9 for row in table)
     assert table[0] == ["Requirement", *(b.bidder for b in bids)]
@@ -175,7 +185,7 @@ def test_eight_bids_build_a_rectangular_cited_table():
 def test_confidence_is_minimum_of_winners_findings_with_a_cap():
     bids = [bid("a", 100), bid("b", 200)]
     findings = {b.bidder: [finding(b.bidder, confidence=0.8), finding(b.bidder, id="R2", confidence=0.72)] for b in bids}
-    _, award = level_bids([requirement(), requirement("R2")], bids, findings)
+    _, award, _ = level_bids([requirement(), requirement("R2")], bids, findings)
     assert award.bidder == "a" and award.confidence == 0.72
 
 
@@ -188,7 +198,7 @@ def test_words_handoff_keeps_reading_confidence_in_the_table():
     })
     findings["a"] = [reading]
     findings["b"] = [reading.model_copy(update={"doc": "b", "evidence": None})]
-    rows, award = level_bids([requirement()], bids, findings)
+    rows, award, _ = level_bids([requirement()], bids, findings)
     assert all(cell.finding.confidence == 0.69 for cell in rows[0].cells)
     human(award)
 
@@ -198,7 +208,7 @@ def test_every_blocking_verdict_excludes_a_bid(verdict):
     bids = [bid("a", 100), bid("b", 200)]
     findings = checked(bids)
     findings["a"] = [finding("a", verdict)]
-    _, award = level_bids([requirement()], bids, findings)
+    _, award, _ = level_bids([requirement()], bids, findings)
     assert award.bidder == "b"
 
 
@@ -217,7 +227,7 @@ def test_ambiguous_or_unverified_findings_are_scrubbed(problem):
         item.evidence.doc = "other"
     else:
         findings["a"].append(item.model_copy(deep=True))
-    rows, award = level_bids([requirement()], bids, findings)
+    rows, award, _ = level_bids([requirement()], bids, findings)
     assert award.bidder == "b"
     assert rows[0].cells[0].finding.verdict == "needs_human"
     assert rows[0].cells[0].finding.confidence == HANDOFF_CONFIDENCE
@@ -237,14 +247,14 @@ def test_invalid_prices_are_not_eligible(problem):
         price.cite.doc = "other"
     else:
         price.value = {"negative": -1, "nan": float("nan"), "infinity": float("inf")}[problem]
-    _, award = level_bids([requirement()], bids, checked(bids))
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
     assert award.bidder == "b"
     assert "Total price 100 USD" not in str(award.reasons)
 
 
 def test_shared_gap_blocks_even_if_another_requirement_is_met():
     bids = [bid("a", 100), bid("b", 200)]
-    rows, award = level_bids([requirement(), requirement("R2")], bids, checked(bids))
+    rows, award, _ = level_bids([requirement(), requirement("R2")], bids, checked(bids))
     human(award)
     assert [row.shared_gap for row in rows] == [False, True]
     assert any("R2: shared gap" in item for item in award.open_items)
@@ -264,7 +274,7 @@ def test_ambiguous_inputs_need_human_review(problem):
     else:
         for name in findings:
             findings[name].append(finding(name, id="unknown"))
-    _, award = level_bids(requirements, bids, findings)
+    _, award, _ = level_bids(requirements, bids, findings)
     human(award)
 
 
@@ -279,13 +289,187 @@ def test_inputs_are_unchanged_and_empty_table_is_valid():
 
 def test_table_respects_requested_bid_order_and_hides_unverified_values():
     bids = [bid("a", 100), bid("b", 200)]
-    rows, _ = level_bids([requirement()], bids, checked(bids))
+    rows, _, _ = level_bids([requirement()], bids, checked(bids))
     rows[0].cells[0].finding.evidence.verified = False
     assert to_table(rows, list(reversed(bids)))[1] == ["R1", "complies (p2)", "complies"]
 
 
 def test_generated_output_uses_screening_language():
     bids = [bid("a", 100), bid("b", 200)]
-    rows, award = level_bids([requirement()], bids, {})
+    rows, award, _ = level_bids([requirement()], bids, {})
     output = str(to_table(rows, bids)) + award.model_dump_json()
     assert all(word not in output.lower() for word in ["unsafe", "fails", "violation", "non-compliant"])
+
+
+def delivery_bid(name: str, price: float, minimum: float = 4, maximum: float = 6) -> Bid:
+    result = bid(name, price)
+    result.lead_time = LeadTime(weeks_min=minimum, weeks_max=maximum, basis="approval",
+                               cite=Cite(doc=name, page=3, quote=f"Lead time {minimum} to {maximum} weeks",
+                                         verified=True))
+    return result
+
+
+ROS = date(2027, 3, 1)
+TODAY = date(2027, 1, 1)
+
+
+def test_no_ros_keeps_existing_award_and_skips_delivery(monkeypatch):
+    bids = [delivery_bid("a", 100, 20, 30), bid("b", 200)]
+    def unexpected(*args):
+        pytest.fail("dates must not run without a required-on-site date")
+    monkeypatch.setattr(dates, "date_consequence", unexpected)
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), review_days=-1)
+    assert award.bidder == "a" and delivery == []
+    assert len(award.reasons) == 1
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_all_on_time_keeps_lowest_price_and_tie_policy(tied):
+    bids = [delivery_bid("b", 100 if tied else 200), delivery_bid("a", 100)]
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), ROS, 3, TODAY)
+    assert [r.item for r in delivery] == ["b", "a"]
+    assert all(r.state == "on_track" for r in delivery)
+    assert delivery[0].spare_days_min == 14
+    if tied:
+        human(award)
+        assert "tie" in award.reasons[0]
+    else:
+        assert award.bidder == "a"
+        assert "a delivery on track: submit by 2027-01-15" in award.reasons
+
+
+@pytest.mark.parametrize("minimum, maximum, state, spare", [
+    (4, 10, "at_risk", "-11 to 31"),
+    (10, 12, "past_order_by", "-25 to -11"),
+])
+def test_price_delivery_tradeoff_goes_to_person(minimum, maximum, state, spare):
+    bids = [delivery_bid("b", 200), delivery_bid("a", 100, minimum, maximum), delivery_bid("c", 300)]
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    human(award)
+    assert [r.item for r in delivery] == ["b", "a", "c"]
+    assert award.open_items == ["price against delivery: choose between a and b"]
+    assert len(award.reasons) == 2
+    assert award.reasons[0].startswith('a: 100 USD (a p1: "Total price 100 USD")')
+    assert f", {state} (spare {spare} days)" in award.reasons[0]
+    assert award.reasons[1].startswith('b: 200 USD (b p1: "Total price 200 USD")')
+    assert ", on track (spare 17 to 31 days), 100 more" in award.reasons[1]
+
+
+def test_no_eligible_bid_on_time_even_when_an_excluded_bid_is_on_time():
+    bids = [delivery_bid("a", 100, 4, 10), delivery_bid("b", 200, 10, 12), delivery_bid("c", 300)]
+    findings = checked(bids)
+    findings["c"] = [finding("c", "deviates")]
+    _, award, delivery = level_bids([requirement()], bids, findings, ROS, today=TODAY)
+    human(award)
+    assert len(delivery) == 3
+    assert award.open_items == ["no eligible bid meets the required-on-site date at its long lead time"]
+    assert "a:" in award.reasons[0] and "at_risk" in award.reasons[0]
+    assert "b:" in award.reasons[1] and "past_order_by" in award.reasons[1]
+
+
+def test_cheapest_on_time_can_be_recommended_with_later_expensive_bid():
+    bids = [delivery_bid("a", 100), delivery_bid("b", 200, 4, 10)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    assert award.bidder == "a"
+
+
+def test_tied_price_with_mixed_delivery_still_goes_to_person():
+    bids = [delivery_bid("a", 100, 4, 10), delivery_bid("b", 100)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    human(award)
+    assert award.open_items == ["price against delivery: choose between a and b"]
+    assert award.reasons[1].endswith(", 0 more")
+
+
+def test_tradeoff_price_difference_keeps_decimal_cents():
+    bids = [delivery_bid("a", 100.1, 4, 10), delivery_bid("b", 100.3)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    human(award)
+    assert award.reasons[1].endswith(", 0.2 more")
+
+
+@pytest.mark.parametrize("problem", ["missing", "no_cite", "unverified", "different_doc", "blank_quote", "blank_doc"])
+def test_missing_or_unverified_lead_time_blocks_bid_without_repeating_it(problem):
+    bids = [delivery_bid("a", 100), delivery_bid("b", 200)]
+    lead = bids[0].lead_time
+    if problem == "missing":
+        bids[0].lead_time = None
+    elif problem == "no_cite":
+        lead.cite = None
+    elif problem == "unverified":
+        lead.cite.verified = False
+    elif problem == "different_doc":
+        lead.cite.doc = "other"
+    elif problem == "blank_quote":
+        lead.cite.quote = " "
+    else:
+        lead.cite.doc = " "
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    assert award.bidder == "b"
+    assert [r.item for r in delivery] == ["b"]
+    reason = "lead time not stated" if problem == "missing" else "lead time cite is not verified for this bid"
+    assert reason in award.reasons[-1]
+    assert "Lead time 4 to 6 weeks" not in award.model_dump_json()
+    bids[1].lead_time = None
+    _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    human(award)
+    assert "no eligible bid" in award.open_items
+
+
+def test_delegates_basis_open_findings_and_preserves_date_drivers(monkeypatch):
+    bids = [delivery_bid("a", 100), delivery_bid("b", 200)]
+    bids[0].lead_time.basis = "order"
+    findings = checked(bids)
+    findings["a"] += [finding("a", "missing", "R2"), finding("a", "needs_human", "R3")]
+    original = dates.date_consequence
+    seen = []
+    def calculate(items, today):
+        seen.extend(items)
+        results = original(items, today)
+        for result in results:
+            result.drivers = [f"{items[0].lead_time_basis} lead time"]
+            result.submit_by = date(2027, 1, 10)
+        return results
+    monkeypatch.setattr(dates, "date_consequence", calculate)
+    before = deepcopy((bids, findings))
+    _, award, delivery = level_bids([requirement()], bids, findings, ROS, 3, TODAY)
+    assert seen[0].lead_time_basis == "order"
+    assert seen[0].open_findings == ["R2", "R3"]
+    assert seen[1].open_findings == []
+    assert seen[0].cite == bids[0].lead_time.cite
+    assert delivery[0].drivers == ["order lead time"]
+    assert "b delivery on track: submit by 2027-01-10" in award.reasons
+    assert (bids, findings) == before
+
+
+def test_today_defaults_only_when_ros_is_present(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return TODAY
+    monkeypatch.setattr("interlock.leveling.date", FixedDate)
+    bids = [delivery_bid("a", 100), delivery_bid("b", 200)]
+    default = level_bids([requirement()], bids, checked(bids), ROS)
+    explicit = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
+    assert default == explicit
+
+
+@pytest.mark.parametrize("problem", ["reversed", "infinite", "negative_review", "underflow"])
+def test_invalid_delivery_inputs_are_blocked_without_raising(problem):
+    bids = [delivery_bid("a", 100), delivery_bid("b", 200)]
+    review_days, ros = 0, ROS
+    if problem == "reversed":
+        bids[0].lead_time.weeks_min = 7
+    elif problem == "infinite":
+        bids[0].lead_time.weeks_max = float("inf")
+    elif problem == "negative_review":
+        review_days = -1
+    else:
+        ros = date.min
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), ros, review_days, TODAY)
+    assert any("delivery inputs need review" in reason for reason in award.reasons + award.open_items)
+    if problem in {"reversed", "infinite"}:
+        assert award.bidder == "b" and len(delivery) == 1
+    else:
+        human(award)
+        assert delivery == []

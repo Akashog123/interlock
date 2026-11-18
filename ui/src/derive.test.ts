@@ -5,6 +5,8 @@ import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openI
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 import { changeClassLabel } from './derive.ts'
+import { scheduleRows, requiredOnSite, scheduleFindings, deliveryOptions } from './derive.ts'
+import type { DateRun, DateResult } from './types.ts'
 
 for (const [kind, name] of [['layout', 'Layout'], ['value', 'Value'], ['wording', 'Wording']] as const) {
   assert.equal(changeClassLabel({ class: kind, requirement: false }), name)
@@ -337,3 +339,47 @@ console.log('T24 formatting checks passed: boolean answers, units, zero and scre
 const { runLabel } = await import('./derive.ts')
 assert.equal(runLabel({ project: 'Example', updated: '2026-11-18T14:02:00' }), 'Example · 18 Nov 2026, 14:02')
 assert.equal(runLabel({ project: 'Example' }), 'Example')
+
+// T39: urgency, delivery trade-offs and recordings before the schedule extension.
+const dateRow = (item: string, state: DateResult['state'], rank?: number): DateResult => ({
+  item, state, rank, order_by_earliest: '2026-11-01', order_by_latest: '2026-11-21',
+  spare_days_min: state === 'on_track' ? 2 : -10, spare_days_max: state === 'past_order_by' ? -2 : 10,
+  calc: 'earliest: 2027-06-01 - ceil(20 weeks * 7); latest: 2027-06-01 - ceil(18 weeks * 7)',
+  submit_by: '2026-11-01', approve_by: '2026-12-01', cycles: 2,
+  drivers: ['Manufacture: 140 days', 'Review: 28 days'], action: `Submit ${item} now.`,
+})
+const scheduleRun: RunData = { ...empty, steps: { dates: {
+  run: steps.dates.run, error: null, results: [dateRow('Later', 'at_risk', 3), dateRow('Urgent', 'past_order_by', 1), dateRow('Ready', 'on_track', 2)],
+} satisfies DateRun } }
+assert.deepEqual(scheduleRows(scheduleRun).map(row => row.item), ['Urgent', 'Ready', 'Later'])
+assert.deepEqual((scheduleRun.steps.dates as DateRun).results.map(row => row.item), ['Later', 'Urgent', 'Ready'], 'Sorting does not mutate a saved run')
+assert.deepEqual(openItems(scheduleRun).map(row => row.title), ['Urgent: Submit Urgent now.', 'Later: Submit Later now.'])
+assert.equal(requiredOnSite(dateRow('Ready', 'on_track')), '2027-06-01')
+assert.equal(requiredOnSite({ ...dateRow('Ready', 'on_track'), calc: 'required_on_site: 2027-05-01' }), '2027-05-01')
+assert.equal(requiredOnSite({ ...dateRow('Ready', 'on_track'), calc: 'No stated site date; evaluated 2026-11-19' }), 'not computed')
+assert.equal(requiredOnSite({ ...dateRow('Ready', 'on_track'), calc: 'earliest: 2027-05-01 - 20; latest: 2027-06-01 - 10' }), 'not computed')
+const legacyDate = dateRow('Old', 'at_risk')
+for (const key of ['approve_by', 'submit_by', 'cycles', 'drivers', 'action', 'rank'] as const) delete legacyDate[key]
+const oldSchedule = { ...empty, steps: { dates: { run: steps.dates.run, error: null, results: [legacyDate] } } }
+assert.equal(scheduleRows(oldSchedule)[0].item, 'Old')
+assert.equal(openItems(oldSchedule)[0].title, 'Old: not computed')
+assert.deepEqual(scheduleRows(empty), [])
+const tradeoff: RunData = structuredClone(run)
+const tradeLevel = tradeoff.steps.level as LevelResult
+tradeLevel.award = { state: 'needs_human', bidder: null, reasons: ['Price against delivery requires a person.'], open_items: ['Choose price or earlier delivery.'], confidence: .95 }
+const priced = priceGroups(tradeoff).groups[0].bids.slice(0, 2)
+tradeLevel.delivery = priced.map((bid, i) => dateRow(bid.bidder, i ? 'on_track' : 'past_order_by', i + 1))
+assert.equal(deliveryOptions(tradeoff).length, 2)
+tradeLevel.award.state = 'recommend'
+assert.deepEqual(deliveryOptions(tradeoff), [])
+tradeLevel.award.state = 'needs_human'
+tradeLevel.delivery = tradeLevel.delivery.map(row => ({ ...row, state: 'at_risk' }))
+assert.deepEqual(deliveryOptions(tradeoff), [])
+delete tradeLevel.delivery
+assert.deepEqual(deliveryOptions(tradeoff), [])
+const namedFinding = complianceRows(run).flatMap(source => source.data.findings).find(row => row.verdict !== 'complies')!
+const findingDate = { ...dateRow('Finding', 'at_risk'), drivers: [`Review ${namedFinding.requirement_id}: 28 days`] }
+assert.ok(scheduleFindings(run, findingDate).some(row => row.finding.requirement_id === namedFinding.requirement_id))
+assert.deepEqual(scheduleFindings(run, { ...findingDate, drivers: ['Review unknown-id: 28 days'] }), [])
+assert.equal(parseRoute(href('ours', 'schedule'))?.screen, 'schedule')
+console.log('T39 derive checks passed: three states, rank, action, stated dates, finding links, trade-off and old runs.')

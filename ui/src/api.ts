@@ -40,8 +40,16 @@ function scorecard(value: Record<string, unknown>): boolean {
   }
   return (value.synthetic === undefined || typeof value.synthetic === 'boolean') && strings(value.issues) && rows(value.dangerous_errors, row => object(row) && ['requirement', 'doc', 'gold', 'predicted'].every(key => typeof row[key] === 'string')) && rows(value.interfaces, row => object(row) && typeof row.id === 'string' && typeof row.correct === 'boolean' && (row.state === undefined || ['PASS', 'INVESTIGATE', 'INDETERMINATE'].includes(String(row.state))) && (row.result == null || finite(row.result)) && (row.reason === undefined || typeof row.reason === 'string')) && rows(value.adversarial, row => object(row) && typeof row.id === 'string' && typeof row.expect === 'string' && typeof row.correct === 'boolean') && object(value.costs) && Object.values(value.costs).every(cost) && reverify(value.reverification) && count(value.exit_code)
 }
+const dateString = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value))
+const dateResult = (row: unknown) => object(row) && typeof row.item === 'string' && dateString(row.order_by_earliest) && dateString(row.order_by_latest) && typeof row.calc === 'string' && finite(row.spare_days_min) && finite(row.spare_days_max) && ['on_track', 'at_risk', 'past_order_by'].includes(String(row.state))
+  && (row.approve_by == null || dateString(row.approve_by)) && (row.submit_by == null || dateString(row.submit_by))
+  && (row.cycles === undefined || count(row.cycles)) && (row.drivers === undefined || strings(row.drivers))
+  && (row.action === undefined || typeof row.action === 'string') && (row.rank == null || (count(row.rank) && Number(row.rank) >= 1))
+const leadTime = (value: unknown) => value == null || (object(value) && finite(value.weeks_min) && finite(value.weeks_max)
+  && Number(value.weeks_min) >= 0 && Number(value.weeks_max) >= Number(value.weeks_min)
+  && ['approval', 'order', 'unknown'].includes(String(value.basis)) && (value.cite == null || cite(value.cite)))
 function validStep(key: string, value: unknown): boolean {
-  if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
+  if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && leadTime(row.lead_time) && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
   if (key === 'reverify') return reverify(value)
   if (key === 'scorecard') return scorecard(value)
@@ -51,8 +59,8 @@ function validStep(key: string, value: unknown): boolean {
   if (key.startsWith('package_') || key.startsWith('submittal_')) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
   if (key.startsWith('changes')) return (value.study_update_request == null || typeof value.study_update_request === 'string') && typeof value.same_document === 'boolean' && typeof value.addendum_like === 'boolean' && changes(value.changes) && rows(value.repointed, row => object(row) && typeof row.id === 'string' && Number.isInteger(row.old_page) && (row.new_page === null || Number.isInteger(row.new_page)) && ['unchanged', 'moved', 'stale', 'removed'].includes(String(row.status))) && rows(value.rerun, interfaceResult) && strings(value.untouched) && strings(value.needs_human)
   if (key === 'interfaces') return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
-  if (key === 'dates') return rows(value.results, row => object(row) && typeof row.item === 'string' && typeof row.order_by_earliest === 'string' && Number.isFinite(Date.parse(row.order_by_earliest)) && typeof row.order_by_latest === 'string' && Number.isFinite(Date.parse(row.order_by_latest)) && typeof row.calc === 'string' && finite(row.spare_days_min) && finite(row.spare_days_max) && ['on_track', 'at_risk', 'past_order_by'].includes(String(row.state)))
-  if (key === 'level') return rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items)))
+  if (key === 'dates') return rows(value.results, dateResult)
+  if (key === 'level') return (value.delivery === undefined || rows(value.delivery, dateResult)) && rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items)))
   return false
 }
 /** Keep malformed blocks local so the rest of a saved run can still be reviewed. */

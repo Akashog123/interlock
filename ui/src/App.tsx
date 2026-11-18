@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Cable, CircleAlert, FileCheck2, GitCompareArrows, History, LayoutGrid, Menu, Moon, Receipt, Sun,
+  Cable, CalendarDays, CircleAlert, FileCheck2, GitCompareArrows, History, LayoutGrid, Menu, Moon, Receipt, Sun,
 } from 'lucide-react'
 import { getConfig, getRun, getRuns } from './api'
 import { EmptyState, ErrorState, Loading } from './components/states'
@@ -15,6 +15,7 @@ import Interfaces from './Interfaces'
 import Overview from './Overview'
 import Changes from './Changes'
 import Bids from './Bids'
+import Schedule from './Schedule'
 import Needs from './Needs'
 import Runs from './Runs'
 import { openItems, runLabel } from './derive'
@@ -35,7 +36,7 @@ function Brand() {
 
 const icons = {
   overview: LayoutGrid, interfaces: Cable, compliance: FileCheck2, changes: GitCompareArrows,
-  bids: Receipt, needs: CircleAlert, runs: History,
+  bids: Receipt, schedule: CalendarDays, needs: CircleAlert, runs: History,
 }
 
 export function WorkspaceNav({ run, screen, runId, close }: {
@@ -151,6 +152,7 @@ function RunScreen({ run, screen, query, retry, reviewed, opened }: {
     case 'compliance': return <Compliance run={run} query={query} retry={retry} reviewed={reviewed} />
     case 'changes': return <Changes run={run} retry={retry} />
     case 'bids': return <Bids run={run} retry={retry} />
+    case 'schedule': return <Schedule run={run} retry={retry} />
     case 'needs': return <Needs run={run} query={query} reviewed={reviewed} />
     case 'runs': return <Runs run={run} opened={opened} retry={retry} />
   }

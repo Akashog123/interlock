@@ -1,16 +1,21 @@
 """Build bid comparisons and apply the Round 1 award rule without a model."""
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from typing import TypeGuard
 
+from interlock import dates
 from interlock.docs import norm
 from interlock.schema import (
     CONFIDENCE,
     Award,
     Bid,
     Cite,
+    DateItem,
+    DateResult,
     Finding,
     LevelCell,
     LevelRow,
@@ -64,7 +69,8 @@ def _price(bid: Bid) -> str:
 
 def level_bids(
     requirements: list[Requirement], bids: list[Bid], findings: dict[str, list[Finding]],
-) -> tuple[list[LevelRow], Award]:
+    required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
+) -> tuple[list[LevelRow], Award, list[DateResult]]:
     """Compare each requirement and recommend only an unambiguous, evidenced award."""
     rows = []
     for requirement in requirements:
@@ -90,9 +96,31 @@ def level_bids(
         open_items.append("unknown currency or price basis; confirm comparable total prices")
     open_items.extend(f"{row.requirement_id}: shared gap, no bid complies" for row in rows if row.shared_gap)
 
+    delivery: dict[int, DateResult] = {}
+    if required_on_site is not None and today is None:
+        today = date.today()
     blockers: list[list[str]] = []
     for index, bid in enumerate(bids):
         blocked = []
+        if required_on_site is not None:
+            lead = bid.lead_time
+            if lead is None:
+                blocked.append("lead time not stated")
+            elif not _verified(lead.cite) or lead.cite.doc != bid.doc:
+                blocked.append("lead time cite is not verified for this bid")
+            else:
+                assert today is not None
+                try:
+                    item = DateItem(
+                        item=bid.bidder, required_on_site=required_on_site,
+                        lead_time_weeks_min=lead.weeks_min, lead_time_weeks_max=lead.weeks_max,
+                        review_days=review_days, cite=lead.cite, lead_time_basis=lead.basis,
+                        open_findings=[f.requirement_id for f in findings.get(bid.bidder, [])
+                                       if f.verdict != "complies"],
+                    )
+                    delivery[index] = dates.date_consequence([item], today)[0]
+                except ValueError as exc:
+                    blocked.append(f"delivery inputs need review: {exc}")
         if bid.price is None:
             blocked.append("price missing")
         elif not _verified(bid.price.cite) or bid.price.cite.doc != bid.doc:
@@ -117,7 +145,7 @@ def level_bids(
     if open_items:
         return rows, Award(state="needs_human", reasons=open_items, open_items=open_items + [
             f"{bid.bidder}: {item}" for bid, blocked in zip(bids, blockers) for item in blocked
-        ], confidence=CONFIDENCE["award_needs_human"])
+        ], confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
 
     prices = {}
     for i in eligible:
@@ -126,12 +154,36 @@ def level_bids(
         prices[i] = eligible_price.value
     lowest = min(prices.values())
     winners = [i for i in eligible if prices[i] == lowest]
+    if required_on_site is not None:
+        on_time = [i for i in eligible if delivery[i].state == "on_track"]
+        if not on_time:
+            return rows, Award(
+                state="needs_human", reasons=[_delivery_option(bids[i], delivery[i]) for i in eligible],
+                open_items=["no eligible bid meets the required-on-site date at its long lead time"],
+                confidence=CONFIDENCE["award_needs_human"],
+            ), list(delivery.values())
+        late_cheapest = [i for i in winners if delivery[i].state != "on_track"]
+        if late_cheapest:
+            cheapest = late_cheapest[0]
+            timely = min(on_time, key=lambda i: prices[i])
+            difference = Decimal(str(prices[timely])) - Decimal(str(prices[cheapest]))
+            return rows, Award(
+                state="needs_human", reasons=[
+                    _delivery_option(bids[cheapest], delivery[cheapest]),
+                    f"{_delivery_option(bids[timely], delivery[timely])}, {format(difference.normalize(), 'f')} more",
+                ],
+                open_items=[f"price against delivery: choose between {bids[cheapest].bidder} and {bids[timely].bidder}"],
+                confidence=CONFIDENCE["award_needs_human"],
+            ), list(delivery.values())
     if len(winners) > 1:
         return rows, Award(state="needs_human", reasons=["lowest eligible price tie"],
                            open_items=[f"{bids[i].bidder}: {_price(bids[i])}" for i in winners],
-                           confidence=CONFIDENCE["award_needs_human"])
+                           confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
     winner = winners[0]
     reasons = [f"{bids[winner].bidder}: lowest eligible price {_price(bids[winner])}"]
+    if required_on_site is not None:
+        result = delivery[winner]
+        reasons.append(f"{bids[winner].bidder} delivery on track: submit by {result.submit_by}")
     for index, bid in enumerate(bids):
         if blockers[index]:
             price = ""
@@ -139,7 +191,14 @@ def level_bids(
                 price = f": {_price(bid)}"
             reasons.append(f"{bid.bidder}{price} excluded: " + "; ".join(blockers[index]))
     confidence = min(CONFIDENCE["award_recommend"], *(row.cells[winner].finding.confidence for row in rows))
-    return rows, Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence)
+    return rows, Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence), list(delivery.values())
+
+
+def _delivery_option(bid: Bid, delivery: DateResult) -> str:
+    """Show an evidenced price and the delegated schedule range for a person."""
+    state = "on track" if delivery.state == "on_track" else delivery.state
+    return (f"{bid.bidder}: {_price(bid)}, {state} "
+            f"(spare {delivery.spare_days_min} to {delivery.spare_days_max} days)")
 
 
 def to_table(rows: list[LevelRow], bids: list[Bid]) -> list[list[str]]:

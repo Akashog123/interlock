@@ -204,7 +204,7 @@ def test_bid_award_from_complete_verified_gold(demo: tuple) -> None:
         findings[row["bidder"]] = [Finding(requirement_id=f["requirement"], doc=f["doc"], verdict=f["verdict"],
             confidence=0.8, evidence=Evidence(**checked(f, pages).model_dump()), reason="Synthetic construction label", decided_by="code")
             for f in labels if f["doc"] == row["doc"]]
-    rows, award = leveling.level_bids(requirements, bids, findings)
+    rows, award, _ = leveling.level_bids(requirements, bids, findings)
     assert (award.state, award.bidder) == (case["expected_award"], case["expected_bidder"])
     assert not any(row.shared_gap for row in rows)
     assert bids[1].qualifications and not bids[0].qualifications

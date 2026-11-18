@@ -46,13 +46,13 @@ globalThis.fetch = originalFetch
 assert.ok(decoded.data)
 assert.ok(Object.values(decoded.data.steps).every(step => Array.isArray(step) || !step.error),
   'Every reference step must pass API validation')
-for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Needs', 'Runs']) {
+for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Schedule', 'Needs', 'Runs']) {
   const Screen = (await import(`../src/${name}.tsx`)).default
   const html = renderToStaticMarkup(React.createElement(Screen, {
     run: decoded.data, retry() {}, reviewed() {}, opened() {},
     query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'),
   }))
-  assert.ok(html.length > (name === 'Runs' ? 1000 : 2000), `${name} renders its real content`)
+  assert.ok(html.length > (['Runs', 'Schedule'].includes(name) ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
   if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
@@ -171,7 +171,7 @@ assert.match(phoneMap, /69.7 \/ 65.*kA/)
 assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
-for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Needs', 'Runs']) {
+for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Schedule', 'Needs', 'Runs']) {
   const Screen = (await import(`../src/${name}.tsx`)).default
   const html = renderToStaticMarkup(React.createElement(Screen, {
     run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams(),
@@ -555,3 +555,69 @@ assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confid
 disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = null })
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence not recorded/)
 console.log('T33 render checks passed: server drafts, revision selection, confidence and unknown prices.')
+
+// T39: use synthetic fields while the tracked recording awaits a planner refresh.
+const Schedule = (await import('../src/Schedule.tsx')).default
+const scheduled = structuredClone(decoded.data)
+const deliveryRow = (item, state, rank) => ({
+  item, state, rank, action: `Submit ${item} for approval today.`,
+  order_by_earliest: '2026-11-01', order_by_latest: '2026-12-01',
+  submit_by: '2026-11-05', approve_by: '2026-12-05', cycles: 2,
+  spare_days_min: state === 'on_track' ? 5 : -10, spare_days_max: state === 'past_order_by' ? -1 : 20,
+  drivers: ['Manufacture: 140 days', 'Review: 28 days'],
+  calc: 'required on site: 2027-06-01; calendar days, no holidays',
+})
+scheduled.steps.dates.results = [deliveryRow('Later item', 'at_risk', 3), deliveryRow('Urgent item', 'past_order_by', 1), deliveryRow('Ready item', 'on_track', 2)]
+const scheduleHtml = render(Schedule, { run: scheduled, retry() {} })
+assert.ok(scheduleHtml.indexOf('Urgent item') < scheduleHtml.indexOf('Ready item'))
+assert.ok(scheduleHtml.indexOf('Ready item') < scheduleHtml.indexOf('Later item'))
+for (const value of ['Submit Urgent item for approval today.', 'Submit by', '2026-11-05', 'Approve by', '2026-12-05', 'Required on site', '2027-06-01', 'Review cycles', 'Manufacture: 140 days', 'Review: 28 days', 'On track', 'At risk', 'Past order-by']) assert.ok(scheduleHtml.includes(value), value)
+const scheduleOverview = render(Overview, { run: { ...scheduled, steps: { dates: scheduled.steps.dates } }, retry() {} })
+assert.ok(scheduleOverview.indexOf('Submit Urgent item') < scheduleOverview.indexOf('Submit Later item'))
+assert.match(scheduleOverview, /reference\/schedule/)
+const navHtml = render(WorkspaceNav, { run: scheduled, runId: scheduled.id, screen: 'schedule', close() {} })
+assert.ok(navHtml.indexOf('/bids') < navHtml.indexOf('/schedule') && navHtml.indexOf('/schedule') < navHtml.indexOf('/needs'))
+assert.match(navHtml, /schedule"[^>]*aria-current="page"/)
+assert.match(render(Schedule, { run: { ...scheduled, steps: {} }, retry() {} }), /No delivery dates in this run\./)
+const oldDateHtml = render(Schedule, { run: decoded.data, retry() {} })
+assert.match(oldDateHtml, /not computed/)
+assert.match(oldDateHtml, /Required on site/)
+const scheduleError = structuredClone(scheduled)
+scheduleError.steps.dates.error = 'OURS schedule unavailable'
+assert.match(render(Schedule, { run: scheduleError, retry() {} }), /OURS schedule unavailable/)
+
+const linkedFinding = scheduled.steps.level.rows.flatMap(row => row.cells).find(cell => cell.finding.verdict !== 'complies')
+scheduled.steps.dates.results[0].drivers.push(`Open ${linkedFinding.finding.requirement_id}: review needed`)
+assert.match(render(Schedule, { run: scheduled, retry() {} }), new RegExp(`compliance\\?[^" ]*req=${linkedFinding.finding.requirement_id}`))
+const bidders = scheduled.steps.bids.slice(0, 2)
+scheduled.steps.level.delivery = bidders.map((bid, i) => deliveryRow(bid.bidder, i ? 'on_track' : 'past_order_by', i + 1))
+for (const bid of bidders) bid.lead_time = { weeks_min: 18, weeks_max: 20, basis: 'approval', cite: { ...bid.price.cite, quote: 'OURS lead time: 18 to 20 weeks from approval.' } }
+scheduled.steps.level.award = { state: 'needs_human', bidder: null, reasons: ['Choose price against delivery.'], open_items: ['Confirm the delivery premium.'], confidence: .95 }
+const deliveryHtml = render(Bids, { run: scheduled, retry() {} })
+assert.match(deliveryHtml, />Delivery</)
+assert.match(deliveryHtml, /18 to 20 weeks · approval basis/)
+assert.match(deliveryHtml, /Price and delivery options/)
+assert.match(deliveryHtml, /Past order-by/)
+assert.match(deliveryHtml, /On track/)
+assert.match(deliveryHtml, /spare days/)
+assert.match(deliveryHtml, /page 1/)
+assert.match(render(Bids, { run: decoded.data, retry() {} }), /lead time not stated/)
+scheduled.steps.bids[0].lead_time.cite.verified = false
+assert.match(render(Bids, { run: scheduled, retry() {} }), /Lead time quote is unverified/)
+
+// New nested fields must cross the same transport boundary as the old fields.
+globalThis.fetch = async () => Response.json(scheduled)
+assert.equal((await getRun('reference')).data.steps.dates.error, null)
+for (const [step, corrupt] of [
+  ['dates', data => { data.steps.dates.results[0].drivers = 'bad' }],
+  ['dates', data => { data.steps.dates.results[0].rank = -1 }],
+  ['level', data => { data.steps.level.delivery[0].state = 'unknown' }],
+  ['bids', data => { data.steps.bids[0].lead_time.weeks_min = 30 }],
+]) {
+  const malformed = structuredClone(scheduled)
+  corrupt(malformed)
+  globalThis.fetch = async () => Response.json(malformed)
+  assert.ok((await getRun('reference')).data.steps[step].error)
+}
+globalThis.fetch = originalFetch
+console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')

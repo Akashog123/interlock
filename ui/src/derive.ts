@@ -1,4 +1,4 @@
-import type { Bid, Change, ChangeResult, Cite, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict } from './types.ts'
+import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict } from './types.ts'
 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
@@ -136,7 +136,7 @@ export function reviewItems(run: RunData): OpenItem[] {
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
     if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`)
   }
-  for (const row of (run.steps.dates as DateRun | undefined)?.results ?? []) if (['at_risk', 'past_order_by'].includes(row.state)) need(`dates:${row.item}`, `Order ${row.item} by ${row.order_by_earliest} to ${row.order_by_latest}`, `${signed(row.spare_days_min)} to ${signed(row.spare_days_max)} spare days; review the order date.`, row.item, 'Dates', 2)
+  for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2)
   return [...items.values()].sort((a, b) => a.priority - b.priority).map(item => ({ ...item, review: latestReview(run.reviews, item.key) }))
 }
 export const openItems = (run: RunData) => reviewItems(run).filter(item => item.review?.decision !== 'resolve')
@@ -344,4 +344,37 @@ export function interfaceFinding(count: number, total: number): string {
 /** Use the same full project and date label in run options and their tooltip. */
 export function runLabel(run: Summary & { updated?: string }): string {
   return `${projectName(run)}${run.updated ? ` · ${updatedWords(run.updated)}` : ''}`
+}
+
+/** Keep server urgency; older recordings have no rank. */
+export function scheduleRows(run: RunData): DateResult[] {
+  return [...((run.steps.dates as DateRun | undefined)?.results ?? [])]
+    .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity))
+}
+
+/** Read the stated site date, never reconstruct it with new calendar arithmetic. */
+export function requiredOnSite(row: DateResult): string {
+  const explicit = [...row.calc.matchAll(/required[ _-]on[ _-]site\s*[:=]?\s*(\d{4}-\d{2}-\d{2})/gi)].map(match => match[1])
+  const dates = explicit.length ? explicit : [...row.calc.matchAll(/(?:earliest|latest):\s*(\d{4}-\d{2}-\d{2})\s*-/g)].map(match => match[1])
+  return dates.length && new Set(dates).size === 1 ? dates[0] : 'not computed'
+}
+
+/** Only link finding ids actually named in the server's calculation or drivers. */
+export function scheduleFindings(run: RunData, row: DateResult) {
+  const tokens = new Set([row.calc, ...(row.drivers ?? [])].join(' ').split(/[^\w-]+/))
+  return complianceRows(run).flatMap(source => source.data.findings
+    .filter(finding => finding.verdict !== 'complies' && tokens.has(finding.requirement_id))
+    .map(finding => ({ finding, target: findingTarget(run, finding) })))
+}
+
+/** Compare the recorded delivery options without making an award decision in the UI. */
+export function deliveryOptions(run: RunData) {
+  const level = run.steps.level as LevelResult | undefined
+  if (level?.award?.state !== 'needs_human') return []
+  const bids = priceGroups(run).groups.flatMap(group => group.bids)
+  const options = bids.flatMap(bid => {
+    const delivery = level.delivery?.find(row => row.item === bid.bidder)
+    return delivery ? [{ bid, delivery }] : []
+  })
+  return options.some(row => row.delivery.state === 'on_track') && options.some(row => row.delivery.state !== 'on_track') ? options : []
 }

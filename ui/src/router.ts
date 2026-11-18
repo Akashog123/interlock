@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
-export const screens = ['overview', 'interfaces', 'compliance', 'changes', 'bids', 'needs', 'runs'] as const
+export const screens = ['overview', 'interfaces', 'compliance', 'changes', 'bids', 'schedule', 'needs', 'runs'] as const
 export type Screen = typeof screens[number]
-export const screenNames: Record<Screen, string> = { overview: 'Overview', interfaces: 'Interfaces', compliance: 'Compliance', changes: 'Changes', bids: 'Bids', needs: 'Needs a person', runs: 'Runs' }
+export const screenNames: Record<Screen, string> = { overview: 'Overview', interfaces: 'Interfaces', compliance: 'Compliance', changes: 'Changes', bids: 'Bids', schedule: 'Schedule', needs: 'Needs a person', runs: 'Runs' }
 export interface Route { run: string; screen: Screen; query: URLSearchParams }
 export function parseRoute(hash: string): Route | null {
   const match = /^#\/runs\/([^/?]+)\/([^/?]+)(?:\?(.*))?$/.exec(hash)

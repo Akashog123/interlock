@@ -1,8 +1,8 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import './vendor/charts.js'
-import { bidMatrix, findingTarget, label, number, priceGroups, reasonParts, stepError } from './derive'
+import { bidMatrix, deliveryOptions, findingTarget, label, number, priceGroups, reasonParts, signed, stepError } from './derive'
 import { href } from './router'
-import type { Bid, Finding, LevelResult, RunData } from './types'
+import type { Bid, DateResult, Finding, LevelResult, RunData } from './types'
 import { FileRef, Quote, ShowPage } from './components/evidence'
 import { TabBar } from './components/layout'
 import { PageHeader } from './components/page-header'
@@ -41,11 +41,20 @@ function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recomm
 
 function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; retry: () => void }) {
   const award = level?.award
+  const options = deliveryOptions(run)
   const error = stepError(level)
   return <Card className="grid content-start gap-3">
     <CardHeader title="Award recommendation" className="mb-0" />
     {error ? <ErrorState error={error} retry={retry} /> : <>
       {award ? <>
+        {!!options.length && <div className="grid gap-3 sm:grid-cols-2" aria-label="Price and delivery options">
+          {options.map(({ bid, delivery }) => <div key={bid.bidder} className="grid content-start gap-2 rounded-md bg-muted p-3">
+            <h3>Bidder {bid.bidder}</h3>
+            <p>{bid.price!.unit} {number(bid.price!.value)}</p>
+            <FileRef doc={bid.price!.cite.doc} page={bid.price!.cite.page} /><ShowPage cite={bid.price!.cite} />
+            <DeliveryState delivery={delivery} />
+          </div>)}
+        </div>}
         <ul className="list-disc space-y-3 pl-4">{award.reasons.map((text, index) => <li key={index}>
           <div className="grid gap-2">{reasonParts(run, text).map((part, partIndex) => part.cite
             ? <Quote key={partIndex} cite={part.cite} /> : <p key={partIndex}>{part.text}</p>)}</div>
@@ -96,6 +105,25 @@ function MatrixCell({ run, finding, bidder, id }: { run: RunData; finding?: Find
   </a>
 }
 
+function DeliveryState({ delivery }: { delivery: DateResult }) {
+  return <div className="grid gap-2"><StatusBadge value={delivery.state} />
+    <p>{signed(delivery.spare_days_min)} to {signed(delivery.spare_days_max)} spare days</p>
+  </div>
+}
+
+function DeliveryCell({ run, bidder }: { run: RunData; bidder: string }) {
+  const bid = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(row => row.bidder === bidder)
+  const delivery = (run.steps.level as LevelResult | undefined)?.delivery?.find(row => row.item === bidder)
+  const lead = bid?.lead_time
+  return <div className="grid gap-2">
+    {lead && (!lead.cite || lead.cite.verified) ? <>
+      <p>{number(lead.weeks_min)} to {number(lead.weeks_max)} weeks · {lead.basis} basis</p>
+      {lead.cite && <><FileRef doc={lead.cite.doc} page={lead.cite.page} /><ShowPage cite={lead.cite} /></>}
+    </> : <p className="text-muted-foreground">{lead?.cite ? 'Lead time quote is unverified.' : 'lead time not stated'}</p>}
+    {delivery ? <DeliveryState delivery={delivery} /> : <p className="text-muted-foreground">lead time not stated</p>}
+  </div>
+}
+
 function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
   const [onlyDifferences, setOnlyDifferences] = useState(true)
   const matrix = bidMatrix(run)
@@ -114,13 +142,18 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
       <p className="text-xs text-muted-foreground">{hidden} rows hidden</p>
     </div>
     {error ? <ErrorState error={error} retry={retry} /> : <>
-      {!rows.length ? <EmptyState>{matrix.rows.length
-        ? 'No differences between the recorded bids.' : 'No requirements were leveled.'}</EmptyState> : <Table aria-label="Leveling matrix">
+      {!rows.length && <EmptyState>{matrix.rows.length
+        ? 'No differences between the recorded bids.' : 'No requirements were leveled.'}</EmptyState>}
+      {!!matrix.bidders.length && <Table aria-label="Leveling matrix">
         <TableHeader><TableRow><TableHead>Requirement</TableHead>
           {matrix.bidders.map(bidder => <TableHead key={bidder}>Bidder {bidder}</TableHead>)}
           <TableHead>Shared gap</TableHead>
         </TableRow></TableHeader>
-        <TableBody>{rows.map(row => <TableRow key={row.requirement_id}>
+        <TableBody><TableRow>
+          <TableCell>Delivery</TableCell>
+          {matrix.bidders.map(bidder => <TableCell key={bidder} data-label={`Bidder ${bidder}`}><DeliveryCell run={run} bidder={bidder} /></TableCell>)}
+          <TableCell><span className="sr-only">Delivery is shown per bidder</span></TableCell>
+        </TableRow>{rows.map(row => <TableRow key={row.requirement_id}>
           <TableCell><details>
             <summary className="[overflow-wrap:anywhere]">
               <span className="font-mono text-xs text-muted-foreground">{row.requirement_id}</span>{' '}
