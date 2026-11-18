@@ -33,6 +33,10 @@ CONFIDENCE = {
     "code_converted": 0.90,  # numeric, quote verified, unit converted in code
     "model_words_max": 0.80,  # words requirement judged by the model: model score capped here
     "missing_searched": 0.70,  # value not found anywhere in the document
+    "requirement_numeric": 0.90,  # extracted requirement: quote verified, value and unit parsed in code
+    "requirement_words": 0.80,  # extracted requirement in words: quote verified, classified by the model
+    "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)
+    "code_calc_uncited": 0.75,  # code arithmetic on caller-typed inputs that carry no verified cite
 }
 NEEDS_HUMAN_BELOW = 0.70
 
@@ -46,7 +50,8 @@ PackageType = Literal[
 PARAMS: dict[str, dict[str, str]] = {
     "transformer": {"kva": "kVA", "primary_v": "V", "secondary_v": "V", "phases": "count",
                     "hz": "Hz", "impedance_pct": "%", "impedance_min_pct": "%",
-                    "secondary_ln_v": "V"},  # line-to-neutral; present only for a wye secondary (480Y/277)
+                    "secondary_ln_v": "V",  # line-to-neutral; present only for a wye secondary (480Y/277)
+                    "dry_type": "bool"},  # 1 dry-type (UL 1561), 0 liquid-immersed (IEEE C57.12.00); picks the %Z tolerance
     "switchboard": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
                     "main_breaker_a": "A", "series_rated": "bool", "gfp": "bool"},
     "switchgear": {"sccr_ka": "kA", "voltage_v": "V", "phases": "count", "hz": "Hz",
@@ -59,7 +64,8 @@ PARAMS: dict[str, dict[str, str]] = {
                 "voltage_tol_pct": "%"},
     "feeder": {"ampacity_a": "A", "ocpd_a": "A"},
     "generator": {"kva": "kVA", "voltage_v": "V", "phases": "count", "hz": "Hz",
-                  "subtransient_x_pct": "%"},
+                  "subtransient_x_pct": "%",
+                  "x_base_kva": "kVA"},  # kVA base the data sheet states X″d on (often the alternator rating)
     "utility": {"fault_mva": "MVA", "voltage_v": "V"},
     # Automatic transfer switch: continuous rating and withstand and closing rating (UL 1008).
     "ats": {"voltage_v": "V", "phases": "count", "hz": "Hz", "ampere_a": "A", "wcr_ka": "kA"},
@@ -89,6 +95,7 @@ class Requirement(BaseModel):
     unit: str | None = None
     standard: str | None = Field(None, description="Named standard, e.g. IEEE C57.12.00.")
     verified: bool = False
+    confidence: float | None = Field(None, ge=0, le=1, description="Chance this is a real requirement, extracted correctly. Set by extract (CONFIDENCE).")
 
 
 class Evidence(Cite):
@@ -163,6 +170,7 @@ class Repoint(BaseModel):
     old_page: int
     new_page: int | None
     status: Literal["unchanged", "moved", "stale", "removed"]
+    confidence: float | None = Field(None, ge=0, le=1, description="Chance the status is right (CONFIDENCE).")
 
 
 class Change(BaseModel):
@@ -175,6 +183,7 @@ class Change(BaseModel):
     added_words: str = ""
     affected_findings: list[str] = Field(default_factory=list)
     affected_interfaces: list[str] = Field(default_factory=list, description="'rule:from->to' keys.")
+    confidence: float | None = Field(None, ge=0, le=1, description="Chance the change and its class are right (CONFIDENCE).")
 
     model_config = {"populate_by_name": True}
 
@@ -222,6 +231,7 @@ class DateResult(BaseModel):
     spare_days_max: int
     state: Literal["on_track", "at_risk", "past_order_by"]
     calc: str
+    confidence: float | None = Field(None, ge=0, le=1, description="Chance the state is right given its inputs (CONFIDENCE).")
 
 
 class RunInfo(BaseModel):
@@ -230,6 +240,7 @@ class RunInfo(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    cost_known: bool = Field(True, description="False when a model was called but its price is not configured: cost_usd is then 0 but the run was not free.")
     seconds: float = 0.0
     cache_hits: int = 0
     log_id: str = ""
@@ -291,6 +302,7 @@ class ChangeResult(BaseModel):
     changes: list[Change] = Field(default_factory=list)
     repointed: list[Repoint] = Field(default_factory=list)
     rerun: list[InterfaceResult] = Field(default_factory=list)
+    study_update_request: str | None = Field(None, description="Draft text for the engineer when a re-run screen is INVESTIGATE.")
     untouched: list[str] = Field(default_factory=list, description="'rule:from->to' keys proved untouched.")
     counts: dict[str, int] = Field(default_factory=dict)
     needs_human: list[str] = Field(default_factory=list)

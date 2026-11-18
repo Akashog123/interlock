@@ -14,3 +14,7 @@ For secondary_v keep a printed slash/wye label intact. Phases and wires are
 printed counts, with unit phase or wire as appropriate. For series_rated provide
 the exact statement saying series rated or fully rated; code determines 1.0/0.0.
 Use value "1" or "0" respectively and unit "bool" for that categorical field.
+For dry_type provide the exact statement naming the transformer construction (for
+example dry-type, cast coil, liquid-filled, mineral oil); unit "bool"; code decides.
+Use x_base_kva only when the document states the kVA base of the subtransient
+reactance (often the alternator rating); otherwise leave it null.

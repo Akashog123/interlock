@@ -345,6 +345,12 @@ def _bool_value(name: str, quote: str) -> float:
             r"\b(?:ground[- ]fault protection(?: of equipment)?|gfp)\s*:?\s*(?:is\s+)?(?:not provided|not included|no|absent|disabled|0)\b|\bno ground[- ]fault protection\b",
             r"\b(?:unless|optional|option|alternatives|not required|shall|may|never)\b",
         ),
+        # UL 1561 dry-type vs IEEE C57.12.00 liquid-immersed construction.
+        "dry_type": (
+            r"\b(?:dry[- ]type|cast[- ](?:coil|resin)|vacuum[- ]pressure[- ]impregnated|vpi)\b",
+            r"\b(?:liquid[- ](?:filled|immersed)|oil[- ](?:filled|immersed)|mineral oil|natural ester|fr3|less[- ]flammable liquid)\b",
+            r"\b(?:or|unless|optional|option|alternates?|either|may)\b",
+        ),
     }
     positive, negative, unclear = patterns.get(name, (r"(?!)", r"(?!)", r"(?!)"))
     yes, no = bool(re.search(positive, text)), bool(re.search(negative, text))

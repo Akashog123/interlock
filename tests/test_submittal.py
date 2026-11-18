@@ -434,6 +434,22 @@ def test_package_boolean_quotes_decide_gfp(monkeypatch, quote, expected) -> None
         assert rating.value == expected and rating.unit == "bool" and rating.cite.verified
 
 
+@pytest.mark.parametrize("quote,expected", [
+    ("Transformer type: dry-type, ventilated", 1), ("Cast coil construction", 1), ("VPI windings", 1),
+    ("Liquid-filled, pad-mounted", 0), ("Mineral oil insulated", 0), ("FR3 natural ester fluid", 0),
+    ("Liquid-filled or dry-type", None), ("Dry-type optional", None), ("Pad-mounted transformer", None),
+])
+def test_package_boolean_quotes_decide_dry_type(monkeypatch, quote, expected) -> None:
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    model = FakeLLM(ratings=[{"name": "dry_type", **candidate("1", "bool", quote)}])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", model)
+    rating = record.values["dry_type"]
+    if expected is None:
+        assert rating is None and any("ambiguous" in note for note in notes)
+    else:
+        assert rating.value == expected and rating.unit == "bool" and rating.cite.verified
+
+
 def test_package_gfp_quote_must_be_on_page(monkeypatch) -> None:
     monkeypatch.setattr(docs, "load", lambda doc: ["Ground-fault protection: not provided" + PADDING])
     model = FakeLLM(ratings=[{"name": "gfp", **candidate("1", "bool", "GFP: yes")}])
