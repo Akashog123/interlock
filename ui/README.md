@@ -1,54 +1,20 @@
-# React + TypeScript + Vite
+﻿# Interlock review UI
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Requires the existing Node dependencies and the Interlock Python environment.
 
-Currently, two official plugins are available:
+- Start the API from the repository root: `interlock ui` (port 8770).
+- In `ui/`, run `npm run dev` (port 5173); Vite proxies `/api` to the API.
+- `npm run build`: TypeScript checks and a production build in `dist/`.
+- `npm run check`: offline data, API and server-rendered screen checks.
+- `npm run lint`: ESLint for the UI.
+- `npx tsc -b`: TypeScript only, using the installed compiler.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Code lives in `src/`:
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default tseslint.config({
-  extends: [
-    // Remove ...tseslint.configs.recommended and replace with this
-    ...tseslint.configs.recommendedTypeChecked,
-    // Alternatively, use this for stricter rules
-    ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
-    ...tseslint.configs.stylisticTypeChecked,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default tseslint.config({
-  plugins: {
-    // Add the react-x and react-dom plugins
-    'react-x': reactX,
-    'react-dom': reactDom,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended typescript rules
-    ...reactX.configs['recommended-typescript'].rules,
-    ...reactDom.configs.recommended.rules,
-  },
-})
-```
+- Data: `api.ts`, `types.ts`, `useResource.ts`; pure view helpers in `derive.ts`.
+- Kit: `components/ui/` primitives and `components/` evidence, states and layouts.
+- Screens: `Overview`, `Interfaces`, `Compliance`, `Changes`, `Bids`, `Needs`, `Runs`.
+- Shell and routing: `App.tsx`, `router.ts`; connection map: `ConnectionMap.tsx`.
+- Theme: `styles/tokens.css` mapped to Tailwind in `index.css`.
+- Bid charts: `vendor/charts.js`.
+- Offline reference run: `fixtures/demo_run/`; render checks: `scripts/render-check.mjs`.

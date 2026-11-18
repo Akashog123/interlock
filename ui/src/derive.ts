@@ -17,6 +17,11 @@ export function fileName(path: string): string {
   return name.includes('.') || name === 'Unknown document' ? name : `${name}.pdf`
 }
 export const words = (value: string) => value.replaceAll('_', ' ')
+/** Keep change badges in sentence case with one separator before the requirement flag. */
+export function changeClassLabel(change: Pick<Change, 'class' | 'requirement'>): string {
+  const names = { layout: 'Layout', value: 'Value', wording: 'Wording' }
+  return names[change.class] + (change.requirement ? ' · requirement' : '')
+}
 export const number = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? '—' : new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(value)
 export const signed = (value: number | null | undefined) => value == null ? '—' : `${value < 0 ? '−' : '+'}${number(Math.abs(value))}`
 export const interfaceKey = (row: InterfaceResult) => `${row.rule}:${row.from_package}->${row.to_package}`
@@ -50,7 +55,8 @@ export function packages(run: RunData) {
   for (const row of documents) if (!current.has(row.name)) current.set(row.name, row)
   for (const [step, change] of changeSteps(run)) {
     const source = revisionSource(run, step)
-    if (!source?.package || change.error || !change.same_document || change.addendum_like) continue
+    // A substitution's ratings stand even when its text is a new document (the diff then goes to a person).
+    if (!source?.package || change.error) continue
     const next = documents.find(row => row.name === source.package && fileName(row.doc) === fileName(source.new))
     if (next) current.set(next.name, { ...next, replaces: fileName(source.old) })
   }
@@ -73,7 +79,7 @@ export function latestInterfaces(run: RunData, throughRevision?: string): MapRes
   const entries = changeSteps(run)
   const last = entries.findIndex(([key]) => key === throughRevision)
   for (const [, change] of last < 0 ? entries : entries.slice(0, last + 1)) {
-    if (change.error || change.addendum_like || !change.same_document) continue
+    if (change.error) continue  // re-runs come from package snapshots, valid whatever the text diff found
     for (const key of change.untouched ?? []) {
       const row = rows.get(key)
       if (row) rows.set(key, { ...row, revision: row.rerun ? `${row.revision}; unchanged after revision` : 'unchanged after revision' })
@@ -301,3 +307,39 @@ export function demoName(now = new Date()) {
   return `demo-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
 }
 export const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
+
+/** One value label for map rows and calculation cards; absent numbers are explicit. */
+export function interfaceValue(row: InterfaceResult): string {
+  if (row.result == null || row.limit == null) {
+    return row.state === 'INDETERMINATE' ? 'inputs missing' : 'no numeric limit'
+  }
+  const unit = interfaceUnit(row.rule)
+  return `${number(row.result)} / ${number(row.limit)}${unit ? ` ${unit}` : ''}`
+}
+
+/** Only current-duty screens have a single shared engineering unit for their result and limit. */
+export function interfaceUnit(rule: InterfaceResult['rule']): string {
+  return ['fault_duty', 'generator_ats'].includes(rule) ? 'kA' : ''
+}
+
+/** Render canonical boolean inputs as answers; keep numbers and their printed units otherwise. */
+export function inputValue(value: number, unit: string): string {
+  if (unit === 'bool') {
+    if (value === 0) return 'No'
+    if (value === 1) return 'Yes'
+    return 'Needs a person'
+  }
+  return `${number(value)} ${unit}`.trim()
+}
+
+/** Name the engineering screenings explicitly and agree the verb with the review count. */
+export function interfaceFinding(count: number, total: number): string {
+  const noun = total === 1 ? 'screening' : 'screenings'
+  const verb = count === 1 ? 'needs' : 'need'
+  return `${count} of ${total} interface ${noun} ${verb} an engineer's review · screening only, a person decides`
+}
+
+/** Use the same full project and date label in run options and their tooltip. */
+export function runLabel(run: Summary & { updated?: string }): string {
+  return `${projectName(run)}${run.updated ? ` · ${updatedWords(run.updated)}` : ''}`
+}

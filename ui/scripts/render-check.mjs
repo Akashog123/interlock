@@ -18,7 +18,12 @@ registerHooks({
     return next(specifier, context)
   },
   load(url, context, next) {
-    if (/\.tsx?$/.test(url)) return { format: 'module', shortCircuit: true, source: ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText }
+    if (/\.tsx?$/.test(url)) return {
+      format: 'module', shortCircuit: true,
+      source: ts.transpileModule(readFileSync(fileURLToPath(url), 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+      }).outputText,
+    }
     return next(url, context)
   },
 })
@@ -26,7 +31,9 @@ globalThis.window = {}
 globalThis.document = { createElement: () => ({ style: {} }) }
 globalThis.matchMedia = () => ({ matches: false })
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
-const steps = Object.fromEntries(readdirSync(folder).filter(name => name.endsWith('.json') && name !== 'summary.json').map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
+const steps = Object.fromEntries(readdirSync(folder)
+  .filter(name => name.endsWith('.json') && name !== 'summary.json')
+  .map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 const run = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
 const { getRun } = await import('../src/api.ts')
 const originalFetch = globalThis.fetch
@@ -34,19 +41,56 @@ globalThis.fetch = async () => Response.json(run)
 const decoded = await getRun('reference')
 globalThis.fetch = originalFetch
 assert.ok(decoded.data)
-assert.ok(Object.values(decoded.data.steps).every(step => Array.isArray(step) || !step.error), 'Every reference step must pass API validation')
+assert.ok(Object.values(decoded.data.steps).every(step => Array.isArray(step) || !step.error),
+  'Every reference step must pass API validation')
 for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Needs', 'Runs']) {
   const Screen = (await import(`../src/${name}.tsx`)).default
-  const html = renderToStaticMarkup(React.createElement(Screen, { run: decoded.data, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013') }))
+  const html = renderToStaticMarkup(React.createElement(Screen, {
+    run: decoded.data, retry() {}, reviewed() {}, opened() {},
+    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'),
+  }))
   assert.ok(html.length > (name === 'Runs' ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
+  assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
   if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
   if (name === 'Interfaces') { assert.match(html, /67.8/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
-  if (name === 'Changes') { assert.match(html, /Show unchanged \(59\)/); assert.match(html, /<del>64<\/del>/); assert.match(html, /<ins>62<\/ins>/); assert.match(html, /Date consequence/); assert.equal((html.match(/<section class="panel stack">/g) ?? []).length, 3) }
-  if (name === 'Bids') { assert.match(html, /Recommend bidder A/); assert.match(html, /Export to Excel/); assert.match(html, /\/api\/runs\/reference\/report.xlsx/); assert.match(html, /35 rows hidden/); assert.match(html, /req=R011/); assert.match(html, /Show page/); assert.match(html, /Total Bid Price: USD 398,500/); assert.doesNotMatch(html, /Price quote is unverified/); assert.doesNotMatch(html, /style="width:[^\"]+%/) }
-  if (name === 'Needs') { assert.match(html, /Open \(8\)/); assert.match(html, /Resolved \(0\)/); assert.match(html, /Resolve…/); assert.match(html, /What to check/); assert.match(html, /Show page/) }
-  if (name === 'Runs') { assert.match(html, /Run demo again/); assert.match(html, /59 of 59 text units accounted for/); assert.match(html, /check_changes/); assert.match(html, /Replayed from recorded answers/); assert.match(html, /Errors and skipped steps/); assert.match(html, /Run notes/); assert.match(html, /U006 on page 1/); assert.match(html, /Guaranteed minimum impedance/); assert.doesNotMatch(html, /<details[^>]*\bopen\b/) }
+  if (name === 'Changes') {
+    assert.match(html, /Show unchanged \(59\)/)
+    assert.match(html, /<del>64<\/del>/)
+    assert.match(html, /<ins>62<\/ins>/)
+    assert.match(html, /Date consequence/)
+    assert.equal((html.match(/aria-label="Revision"/g) ?? []).length, 2)
+  }
+  if (name === 'Bids') {
+    assert.match(html, /Recommend bidder A/)
+    assert.match(html, /Export to Excel/)
+    assert.match(html, /\/api\/runs\/reference\/report.xlsx/)
+    assert.match(html, /35 rows hidden/)
+    assert.match(html, /req=R011/)
+    assert.match(html, /Show page/)
+    assert.match(html, /Total Bid Price: USD 398,500/)
+    assert.doesNotMatch(html, /Price quote is unverified/)
+    assert.doesNotMatch(html, /style="width:[^\"]+%/)
+  }
+  if (name === 'Needs') {
+    assert.match(html, /Open \(8\)/)
+    assert.match(html, /Resolved \(0\)/)
+    assert.match(html, /Resolve…/)
+    assert.match(html, /Why it needs a person/)
+    assert.match(html, /Show page/)
+  }
+  if (name === 'Runs') {
+    assert.match(html, /Run demo again/)
+    assert.match(html, /59 of 59 text units accounted for/)
+    assert.match(html, /check_changes/)
+    assert.match(html, /Replayed from recorded answers/)
+    assert.match(html, /Errors and skipped steps/)
+    assert.match(html, /Run notes/)
+    assert.match(html, /U006 on page 1/)
+    assert.match(html, /Guaranteed minimum impedance/)
+    assert.doesNotMatch(html, /<details[^>]*\bopen\b/)
+  }
 }
 const { default: Changes } = await import('../src/Changes.tsx')
 const rejected = structuredClone(decoded.data)
@@ -59,8 +103,11 @@ assert.doesNotMatch(handoff, /Show unchanged|<del>|<ins>|Re-pointed/)
 const { default: Needs } = await import('../src/Needs.tsx')
 const { reviewItems } = await import('../src/derive.ts')
 const key = reviewItems(decoded.data)[0].key
-const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.', reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
-const inbox = renderToStaticMarkup(React.createElement(Needs, { run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }) }))
+const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.',
+  reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
+const inbox = renderToStaticMarkup(React.createElement(Needs, {
+  run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }),
+}))
 assert.match(inbox, /Open \(7\)/)
 assert.match(inbox, /Resolved \(1\)/)
 assert.match(inbox, /Engineer checked the source/)
@@ -72,21 +119,23 @@ const { default: Compliance } = await import('../src/Compliance.tsx')
 const { SavedRow } = await import('../src/Runs.tsx')
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props))
 for (const data of [decoded.data, resolved]) {
-  const badge = render(WorkspaceNav, { run: data, runId: data.id, screen: 'needs', close() {} }).match(/class="nav-count">(\d+)</)?.[1] ?? '0'
+  const badge = render(WorkspaceNav, { run: data, runId: data.id, screen: 'needs', close() {} })
+    .match(/data-open-count[^>]*>(\d+)</)?.[1] ?? '0'
   const open = render(Needs, { run: data, reviewed() {}, query: new URLSearchParams() }).match(/Open \((\d+)\)/)?.[1]
   const overview = render(Overview, { run: data, retry() {} })
   assert.equal(badge, open, 'Sidebar badge and Open tab use the same decision count, including resolved reviews')
   assert.ok(overview.includes(`${badge} open`), 'Overview agrees with the badge')
 }
 const overview = render(Overview, { run: decoded.data, retry() {} })
-const packageTable = overview.match(/<table class="package-table">([\s\S]*?)<\/table>/)?.[1] ?? ''
-assert.equal((packageTable.match(/class="clickable"/g) ?? []).length, 2)
+const packageTable = overview.match(/<table[^>]*aria-label="Packages"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
+assert.equal((packageTable.match(/data-package=/g) ?? []).length, 2)
 assert.match(packageTable, /replaces ours_t1_submittal_rev0.pdf/)
 assert.doesNotMatch(packageTable, /ours_bid_[abc]/)
 assert.match(overview, /3 bids for t1 · recommend A/)
 const interfaceHtml = render(Interfaces, { run: decoded.data, retry() {}, query: new URLSearchParams() })
-assert.match(interfaceHtml, /class="stack interface-left">[\s\S]*All interfaces[\s\S]*<\/div>\s*<section class="panel calc-card/)
-assert.ok(interfaceHtml.indexOf('All interfaces') < interfaceHtml.indexOf('Study-update request'))
+assert.match(interfaceHtml, /data-interface-rule=[\s\S]*aria-label="Selected interface calculation"/)
+assert.equal((interfaceHtml.match(/data-interface-rule=/g) ?? []).length, 4)
+assert.ok(interfaceHtml.indexOf('Selected interface calculation') < interfaceHtml.indexOf('Study-update request'))
 assert.match(interfaceHtml, /Short-circuit rating/)
 assert.doesNotMatch(interfaceHtml, /sccr_ka|impedance_pct/)
 const saved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: decoded.data, choose() {} })
@@ -94,44 +143,53 @@ assert.match(saved, /Interlock team synthetic electrical room/)
 assert.match(saved, /18 Nov 2026, 01:46/)
 assert.match(saved, /Replayed from recorded answers/)
 assert.doesNotMatch(saved, /USD 0.000/)
-const originalCost = render(SavedRow, { row: { id: 'reference' }, run: { ...decoded.data, summary: { ...decoded.data.summary, original_cost_usd: 1.25 } }, choose() {} })
+const originalCost = render(SavedRow, { row: { id: 'reference' },
+  run: { ...decoded.data, summary: { ...decoded.data.summary, original_cost_usd: 1.25 } }, choose() {} })
 assert.match(originalCost, /Recording: USD 1.250/)
 const findingKey = 'finding:submittal_ours_t1_submittal_rev1_substitution:R013'
 for (const decision of ['accept', 'override']) {
-  const props = { run: { ...decoded.data, reviews: [{ key: findingKey, decision, note: 'Checked', reviewer: 'Engineer', time: '2026-11-18T12:00:00Z' }] }, query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'), retry() {}, reviewed() {} }
+  const props = {
+    run: { ...decoded.data, reviews: [{ key: findingKey, decision, note: 'Checked',
+      reviewer: 'Engineer', time: '2026-11-18T12:00:00Z' }] },
+    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'), retry() {}, reviewed() {},
+  }
   assert.match(render(Compliance, props), new RegExp(decision === 'accept' ? 'Reviewed' : 'Overridden'))
   const reloaded = render(Compliance, { ...props, run: decoded.data })
-  assert.doesNotMatch(reloaded, /finding-review|Checked|Engineer/)
+  assert.doesNotMatch(reloaded, /data-review-mark|Checked|Engineer/)
 }
 globalThis.matchMedia = () => ({ matches: true })
-const { default: InterfaceMap } = await import('../src/InterfaceMap.tsx')
+const { default: ConnectionMap } = await import('../src/ConnectionMap.tsx')
 const { latestInterfaces } = await import('../src/derive.ts')
-const phoneMap = render(InterfaceMap, { rows: latestInterfaces(decoded.data), records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
+const phoneMap = render(ConnectionMap, { rows: latestInterfaces(decoded.data),
+  records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
 assert.match(phoneMap, /67.8 \/ 65.*kA/)
-assert.equal((phoneMap.match(/class="edge-button map-list-row"/g) ?? []).length, 4)
+assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
-for (const name of ['Changes', 'Bids', 'Needs', 'Runs']) {
+for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Needs', 'Runs']) {
   const Screen = (await import(`../src/${name}.tsx`)).default
-  const html = renderToStaticMarkup(React.createElement(Screen, { run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams() }))
+  const html = renderToStaticMarkup(React.createElement(Screen, {
+    run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams(),
+  }))
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-console.log('Render checks passed: seven screens, matching decision counts (8 open / 7 after resolution), package revisions, phone map, labels, replay costs and server-only review marks.')
+console.log('Render checks passed: seven screens, matching decision counts (8 open / 7 after resolution), ' +
+  'package revisions, phone map, labels, replay costs and server-only review marks.')
 
 const { default: Runs } = await import('../src/Runs.tsx')
 const renderRun = data => render(Runs, { run: data, retry() {}, opened() {} })
 const proofHtml = renderRun(decoded.data)
-const scoreTable = html => html.match(/<table aria-label="Scorecard">([\s\S]*?)<\/table>/)?.[1] ?? ''
-const reliabilityTable = html => html.match(/<table aria-label="Reliability buckets">([\s\S]*?)<\/table>/)?.[1] ?? ''
+const scoreTable = html => html.match(/<table[^>]*aria-label="Scorecard"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
+const reliabilityTable = html => html.match(/<table[^>]*aria-label="Reliability buckets"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.match(proofHtml, /<h2>Proof<\/h2>/)
-assert.match(proofHtml, /469 of 469 quotes re-found on their pages/)
+assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">469 of 469 quotes re-found on their pages/)
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
-assert.match(proofHtml, /Scored against ours_demo/)
+assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours_demo<\/h3>/)
 assert.match(proofHtml, /Labels written by our team for our own documents; real-document labels are pending\./)
-assert.match(scoreTable(proofHtml), /class="mono">A1/)
+assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
 assert.match(scoreTable(proofHtml), /91\.8%/)
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
@@ -139,13 +197,13 @@ assert.match(scoreTable(proofHtml), /469 of 469 quotes re-found/)
 assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
-assert.match(scoreTable(proofHtml), /class="pill ">PASS/)
-assert.match(scoreTable(proofHtml), /class="pill neg">FAIL/)
+assert.match(scoreTable(proofHtml), /bg-pill-neutral[^>]*data-score-status="PASS">PASS/)
+assert.match(scoreTable(proofHtml), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/)
 assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
-assert.match(overview, /Quotes re-found<\/p><p class="strip-value ">469 of 469<\/p>/)
+assert.match(overview, /Quotes re-found<\/p><div><p class="">469 of 469<\/p>/)
 
 const legacyRun = structuredClone(decoded.data)
 delete legacyRun.steps.reverify
@@ -154,7 +212,7 @@ const legacyHtml = renderRun(legacyRun)
 assert.match(legacyHtml, /Not re-verified: this run was saved before the check existed\./)
 assert.match(legacyHtml, /No labelled set for this project: accuracy is not measured on this run\./)
 assert.doesNotMatch(legacyHtml, /0 of 0|Scored against|aria-label="Scorecard"/)
-assert.match(render(Overview, { run: legacyRun, retry() {} }), /Quotes re-found<\/p><p class="strip-value muted">not checked<\/p>/)
+assert.match(render(Overview, { run: legacyRun, retry() {} }), /Quotes re-found<\/p><div><p class="text-muted-foreground">not checked<\/p>/)
 const legacySaved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: legacyRun, choose() {} })
 assert.equal(saved, legacySaved, 'Saved row, its six cells and its cost text are unchanged by proof files')
 assert.equal((saved.match(/<td\b/g) ?? []).length, 6, 'No column added to saved runs')
@@ -166,24 +224,26 @@ incompleteProof.steps.reverify.failures = [
   { file: '/private/ours_unreadable.json', reason: 'File could not be read', location: '$' },
 ]
 incompleteProof.steps.scorecard.synthetic = false
-incompleteProof.steps.scorecard.metrics.A1 = { ...incompleteProof.steps.scorecard.metrics.A1, status: 'not run', value: null, reason: 'Labels pending' }
+incompleteProof.steps.scorecard.metrics.A1 = {
+  ...incompleteProof.steps.scorecard.metrics.A1, status: 'not run', value: null, reason: 'Labels pending',
+}
 incompleteProof.steps.scorecard.reliability.buckets = []
 const incompleteHtml = renderRun(incompleteProof)
-assert.match(incompleteHtml, /class="proof-summary negative">468 of 469/)
-assert.match(incompleteHtml, /Quote checks to review: <span class="negative">2<\/span>/)
-assert.match(incompleteHtml, /<th>File<\/th><th class="num">Page<\/th><th>Reason<\/th>/)
+assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">468 of 469/)
+assert.match(incompleteHtml, /Quote checks to review: <span class="text-negative">2<\/span>/)
+assert.match(incompleteHtml, /<th[^>]*>File<\/th><th[^>]*text-right[^>]*>Page<\/th><th[^>]*>Reason<\/th>/)
 assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
-assert.match(incompleteHtml, /ours_unreadable\.json[\s\S]*class="num missing" data-label="Page">—/)
+assert.match(incompleteHtml, /ours_unreadable\.json[\s\S]*class="[^"]*text-right text-muted-foreground" data-label="Page">—/)
 assert.doesNotMatch(incompleteHtml, /private|Labels written by our team/)
 assert.match(incompleteHtml, /Labels pending/)
-assert.match(scoreTable(incompleteHtml), /class="pill muted">not run/)
-assert.match(reliabilityTable(incompleteHtml), /colSpan="4" class="muted">not run/i)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value negative">468 of 469/)
+assert.match(scoreTable(incompleteHtml), /data-score-status="not run" class="text-muted-foreground">not run/)
+assert.match(reliabilityTable(incompleteHtml), /class="[^"]*text-muted-foreground" colSpan="4">not run/i)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">468 of 469/)
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
 assert.match(renderRun(incompleteProof), /0 of 0 quotes re-found on their pages/)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><p class="strip-value ">0 of 0/)
+assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="">0 of 0/)
 for (const key of ['reverify', 'scorecard']) {
   const onlyOne = structuredClone(decoded.data)
   delete onlyOne.steps[key]
@@ -200,7 +260,8 @@ assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
 assert.doesNotMatch(unreadableHtml, /469 of 469|0 of 0|Not re-verified|No labelled set/)
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
-console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
+console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
+  'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
 
 // New interface names must survive transport validation and the actual screen render.
 const quote = { doc: 'ours_ratings.json', page: 1, quote: 'OURS synthetic equipment ratings.', verified: true }
@@ -209,10 +270,15 @@ const screen = { state: 'PASS', result: null, limit: null, margin_pct: null, ass
 const newRulesRun = {
   id: 'new-rules', summary: {}, reviews: [], steps: {
     interfaces: { run: { tool: 'check_interfaces' }, error: null, study_update_request: null, results: [
-      { ...screen, rule: 'generator_ats', from_package: 'generator', to_package: 'transfer', result: 5.01, limit: 42, margin_pct: 88.1, calc: 'FLA = 601.4 A; I = 5.01 kA', inputs: [newInput('generator', 'subtransient_x_pct', 12, '%'), newInput('transfer', 'ampere_a', 800, 'A'), newInput('transfer', 'wcr_ka', 42, 'kA')] },
-      { ...screen, rule: 'ground_fault', from_package: 'transformer', to_package: 'board', result: 1200, limit: 1000, calc: 'Ground-fault protection provided', inputs: [newInput('transformer', 'secondary_ln_v', 277, 'V'), newInput('board', 'gfp', 1, 'bool')] },
+      { ...screen, rule: 'generator_ats', from_package: 'generator', to_package: 'transfer', result: 5.01, limit: 42, margin_pct: 88.1,
+        calc: 'FLA = 601.4 A; I = 5.01 kA', inputs: [newInput('generator', 'subtransient_x_pct', 12, '%'),
+          newInput('transfer', 'ampere_a', 800, 'A'), newInput('transfer', 'wcr_ka', 42, 'kA')] },
+      { ...screen, rule: 'ground_fault', from_package: 'transformer', to_package: 'board', result: 1200, limit: 1000,
+        calc: 'Ground-fault protection provided', inputs: [newInput('transformer', 'secondary_ln_v', 277, 'V'),
+          newInput('board', 'gfp', 1, 'bool')] },
     ] },
-    submittal_transfer: { run: { tool: 'check_submittal' }, error: null, findings: [], counts: {}, needs_human: [], doc: quote.doc, package: { package: 'transfer', type: 'ats', doc: quote.doc, supplier_doc: true, values: {} } },
+    submittal_transfer: { run: { tool: 'check_submittal' }, error: null, findings: [], counts: {}, needs_human: [], doc: quote.doc,
+      package: { package: 'transfer', type: 'ats', doc: quote.doc, supplier_doc: true, values: {} } },
   },
 }
 globalThis.fetch = async () => Response.json(newRulesRun)
@@ -222,8 +288,9 @@ assert.ok(newRules)
 assert.equal(newRules.steps.interfaces.error, null)
 assert.equal(newRules.steps.interfaces.results.length, 2)
 for (const [rule, connection, labels] of [
-  ['generator_ats', 'generator->transfer', ['Generator to transfer switch', 'Continuous rating', 'Withstand and closing rating', 'Subtransient reactance', '5.01', 'kA']],
-  ['ground_fault', 'transformer->board', ['Ground-fault protection', 'Secondary line-to-neutral voltage', '1200']],
+  ['generator_ats', 'generator->transfer', ['Generator to transfer switch', 'Continuous rating', 'Withstand and closing rating',
+    'Subtransient reactance', '5.01', 'kA']],
+  ['ground_fault', 'transformer->board', ['Ground-fault protection', 'Secondary line-to-neutral voltage', '1,200']],
 ]) {
   const html = render(Interfaces, { run: newRules, retry() {}, query: new URLSearchParams({ interface: `${rule}:${connection}` }) })
   for (const text of labels) assert.ok(html.includes(text), `${rule} renders ${text}`)
@@ -232,6 +299,227 @@ for (const [rule, connection, labels] of [
 }
 assert.match(render(Overview, { run: newRules, retry() {} }), /transfer switch/)
 globalThis.matchMedia = () => ({ matches: true })
-assert.match(render(InterfaceMap, { rows: latestInterfaces(newRules), records: [newRules.steps.submittal_transfer.package], select() {} }), /transfer switch/)
+assert.match(render(ConnectionMap, { rows: latestInterfaces(newRules),
+  records: [newRules.steps.submittal_transfer.package], select() {} }), /transfer switch/)
 globalThis.matchMedia = () => ({ matches: false })
 console.log('T22 checks passed: both new rules validate and render; transfer switch and all five parameter labels render.')
+
+// T23: one CSS-responsive DOM, one package pair, and all four selectable rules.
+const mapRows = latestInterfaces(decoded.data)
+const records = Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : [])
+const mapProps = { rows: mapRows, records, selected: 'fault_duty:t1->msb1', select() {} }
+const map = render(ConnectionMap, mapProps)
+assert.equal((map.match(/data-connection=/g) ?? []).length, 1)
+assert.equal((map.match(/data-interface-rule=/g) ?? []).length, 4)
+assert.equal((map.match(/aria-pressed="true"/g) ?? []).length, 1)
+assert.match(map, /no numeric limit/)
+assert.match(map, /inputs missing/)
+assert.match(map, /4,000 \/ 5,000/)
+assert.match(map, /Screened value/)
+assert.match(map, /90% PASS line/)
+assert.match(map, /What the states mean/)
+assert.match(map, /re-run after ours_t1_submittal_rev1_substitution.pdf/)
+assert.match(map, /unchanged after revision/)
+const compactMap = render(ConnectionMap, { ...mapProps, compact: true })
+assert.doesNotMatch(compactMap, /re-run after|unchanged after revision/)
+assert.equal((compactMap.match(/data-interface-rule=/g) ?? []).length, 4)
+globalThis.matchMedia = () => ({ matches: true })
+assert.equal(render(ConnectionMap, mapProps), map, 'Phone and desktop use the same DOM; CSS changes the layout')
+globalThis.matchMedia = () => ({ matches: false })
+const pairs = render(ConnectionMap, { ...mapProps, rows: [
+  ...mapRows,
+  { ...mapRows[0], from_package: 'ours_source', to_package: 'ours_target' },
+  { ...mapRows[0], from_package: 'msb1', to_package: 't1' },
+] })
+assert.equal((pairs.match(/data-connection=/g) ?? []).length, 3, 'Direction is part of the pair identity')
+assert.equal((pairs.match(/data-interface-rule=/g) ?? []).length, 6)
+assert.match(pairs, /Type not supplied/)
+assert.doesNotMatch(pairs, /undefined|NaN|<svg|<path/)
+
+const selectedHtml = render(Interfaces, {
+  run: decoded.data, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
+})
+assert.match(selectedHtml, /data-back[^>]*[\s\S]*Back to interfaces/)
+assert.match(selectedHtml, /Result \/ limit[\s\S]*67.8 \/ 65 kA[\s\S]*Margin[\s\S]*−4.4%/)
+assert.match(selectedHtml, /How it was calculated/)
+assert.doesNotMatch(selectedHtml, /All interfaces|<table/)
+const revisionHtml = render(Interfaces, {
+  run: decoded.data, retry() {}, query: new URLSearchParams({ revision: 'changes_0', interface: 'fault_duty:t1->msb1' }),
+})
+assert.match(revisionHtml, /Return to latest screenings/)
+assert.match(revisionHtml, /57.7 \/ 65 kA/)
+assert.doesNotMatch(revisionHtml, /Copy request/)
+const unverifiedRun = structuredClone(decoded.data)
+unverifiedRun.steps.interfaces.results[0].inputs[0].cite = {
+  doc: 'C:\\private\\ours_unverified.pdf', page: 2, quote: 'OURS hidden quote 9999', verified: false,
+}
+unverifiedRun.steps.interfaces.results[0].inputs[0].value = 9999
+delete unverifiedRun.steps.changes
+delete unverifiedRun.steps.changes_0
+delete unverifiedRun.steps.changes_1
+const unverifiedHtml = render(Interfaces, {
+  run: unverifiedRun, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
+})
+assert.match(unverifiedHtml, /Needs a person/)
+assert.match(unverifiedHtml, /inputs missing/)
+assert.doesNotMatch(unverifiedHtml, /9999|OURS hidden quote|C:\\private|57.7 \/ 65/)
+for (const Component of [Overview, Interfaces]) {
+  const empty = render(Component, { run: { id: 'empty', summary: {}, steps: {}, reviews: [] }, retry() {},
+    query: new URLSearchParams() })
+  assert.equal((empty.match(/<h1>/g) ?? []).length, 1)
+  assert.doesNotMatch(empty, /undefined|NaN/)
+  const brokenRun = structuredClone(decoded.data)
+  brokenRun.steps.interfaces = { error: 'Screening is unavailable.' }
+  const broken = render(Component, { run: brokenRun, retry() {}, query: new URLSearchParams() })
+  assert.match(broken, /Screening is unavailable/)
+  assert.match(broken, /Retry/)
+}
+assert.match(overview, /title="Needs a person">Needs person/)
+assert.equal((overview.match(/<h1>/g) ?? []).length, 1)
+console.log('T23 render checks passed: grouped directions, CSS map, selection, compact notes, revisions and evidence gates.')
+
+// The shell owns one theme state; controlled Radix triggers keep dialog focus restoration.
+const { default: App } = await import('../src/App.tsx')
+const { ShowPage } = await import('../src/components/evidence.tsx')
+globalThis.window.location = { hash: '#/runs/reference/overview' }
+const shell = render(App, {})
+assert.match(shell, /aria-label="Open navigation"[^>]*aria-haspopup="dialog"/)
+assert.match(shell, /h-12[\s\S]*Menu/)
+assert.match(shell, /grid-cols-\[232px_minmax\(0,1fr\)\]/)
+assert.equal((shell.match(/<h1>/g) ?? []).length, 1)
+assert.match(shell, /Switch to dark theme/)
+assert.match(shell, /<main[^>]*>[\s\S]*aria-label="Loading"/)
+globalThis.matchMedia = () => ({ matches: true })
+assert.match(render(App, {}), /Switch to light theme/)
+globalThis.matchMedia = () => ({ matches: false })
+assert.match(render(ShowPage, { cite: quote }), /aria-haspopup="dialog"/)
+console.log('T23 shell checks passed: page heading, loading card, menu/page triggers and OS theme defaults.')
+
+// T24: the port keeps evidence gates, route selections and clear action placement.
+const complianceProps = { run: decoded.data, retry() {}, reviewed() {}, query: new URLSearchParams({
+  step: 'submittal_ours_t1_submittal_rev1_substitution', req: 'R013',
+}) }
+const compliance = render(Compliance, complianceProps)
+assert.match(compliance, /<label[^>]*for="supplier-document"[^>]*>Supplier document/)
+assert.match(compliance, /<select[^>]*id="supplier-document"/)
+assert.match(compliance, /<option[^>]*selected=""[^>]*>t1 · ours_t1_submittal_rev1_substitution.pdf/)
+assert.ok(compliance.indexOf('aria-label="Selected finding"') < compliance.indexOf('<h2>Specification'))
+assert.match(compliance, /@container/)
+assert.match(compliance, /@min-\[700px\]:grid-cols-2/)
+assert.match(compliance, /What the states mean/)
+assert.match(compliance, /aria-haspopup="dialog"[\s\S]*Override…/)
+const filtered = render(Compliance, { ...complianceProps,
+  query: new URLSearchParams({ step: 'submittal_ours_t1_submittal_rev1_substitution', verdict: 'deviates' }),
+})
+assert.equal((filtered.match(/role="option"/g) ?? []).length, 1)
+assert.equal((filtered.match(/aria-pressed="true"/g) ?? []).length, 1)
+assert.match(filtered, /Show all/)
+const absentRequirement = structuredClone(decoded.data)
+delete absentRequirement.steps.extract
+assert.match(render(Compliance, { ...complianceProps, run: absentRequirement }), /source requirement is missing/)
+const noSupplier = structuredClone(decoded.data)
+const noEvidence = noSupplier.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R013')
+noEvidence.verdict = 'missing'
+noEvidence.evidence = null
+const missingSupplier = render(Compliance, { ...complianceProps, run: noSupplier })
+assert.match(missingSupplier, /Not found in ours_t1_submittal_rev1_substitution.pdf; confirm it is not in another volume/)
+const hiddenEvidence = structuredClone(decoded.data)
+const hiddenFinding = hiddenEvidence.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R013')
+hiddenFinding.evidence = { doc: 'private/ours_hidden.pdf', page: 1, quote: 'OURS hidden supplier quote', verified: false }
+hiddenEvidence.steps.extract.requirements.find(r => r.id === 'R013').verified = false
+const gated = render(Compliance, { ...complianceProps, run: hiddenEvidence })
+assert.match(gated, /quote was not verified/)
+assert.doesNotMatch(gated, /OURS hidden supplier quote|private\//)
+
+const repeatNeeds = structuredClone(decoded.data)
+const originalItem = reviewItems(repeatNeeds)[0]
+const queueProps = { run: repeatNeeds, reviewed() {}, query: new URLSearchParams({ item: originalItem.key }) }
+const decisionHtml = render(Needs, queueProps)
+const detailHtml = decisionHtml.slice(decisionHtml.indexOf('aria-label="Selected decision"'))
+const needs = originalItem.needs.filter(text => text.trim() !== originalItem.reason.trim())
+assert.equal(detailHtml.includes('<h3>What to check</h3>'), needs.length > 0)
+const reasonParagraph = renderToStaticMarkup(React.createElement('p', null, originalItem.reason))
+assert.equal(detailHtml.split(reasonParagraph).length - 1, 1)
+assert.match(detailHtml, /Why it needs a person/)
+assert.match(detailHtml, /bg-primary[\s\S]*aria-haspopup="dialog"[\s\S]*Resolve…/)
+assert.match(detailHtml, /Open in Interfaces/)
+assert.match(inbox, /Reviewer[\s\S]*Engineer checked the source[\s\S]*Reopen/)
+const duplicateItem = reviewItems(decoded.data).find(item => item.needs.every(text => text === item.reason))
+assert.ok(duplicateItem, 'The reference run exercises a checklist that only repeats the reason')
+const duplicateHtml = render(Needs, { run: decoded.data, reviewed() {},
+  query: new URLSearchParams({ item: duplicateItem.key }) })
+const duplicateDetail = duplicateHtml.slice(duplicateHtml.indexOf('aria-label="Selected decision"'))
+assert.doesNotMatch(duplicateDetail, /<h3>What to check<\/h3>/)
+assert.match(duplicateDetail, /Why it needs a person/)
+const distinctItem = reviewItems(decoded.data).find(item => item.needs.some(text => text !== item.reason))
+assert.ok(distinctItem, 'The reference run also has a distinct checklist')
+const distinctHtml = render(Needs, { run: decoded.data, reviewed() {},
+  query: new URLSearchParams({ item: distinctItem.key }) })
+assert.match(distinctHtml, /<h3>What to check<\/h3>/)
+
+const manyChanges = structuredClone(decoded.data)
+delete manyChanges.steps.changes_1
+manyChanges.steps.changes_0.changes = Array.from({ length: 7 }, (_, i) => ({
+  ...manyChanges.steps.changes_0.changes[0],
+  old: { page: 1, text: `OURS old clause ${i}` }, new: { page: 2, text: `OURS new clause ${i}` },
+}))
+const capped = render(Changes, { run: manyChanges, retry() {} })
+assert.match(capped, /View all 7 changes/)
+assert.equal((capped.match(/page 1 → 2/g) ?? []).length, 6)
+assert.match(capped, />Value · requirement<\/span>/)
+assert.match(capped, /Order between/)
+const unrelated = structuredClone(rejected)
+unrelated.steps.changes_0.addendum_like = false
+unrelated.steps.changes_0.same_document = false
+assert.doesNotMatch(render(Changes, { run: unrelated, retry() {} }), /Re-pointed|<del>|<ins>/)
+const statusRun = structuredClone(manyChanges)
+statusRun.steps.changes_0.repointed = ['stale', 'removed', 'moved', 'unchanged'].map((status, i) => ({
+  id: `OURS-${i}`, status, old_page: 1, new_page: status === 'removed' ? null : 2,
+}))
+const repointHtml = render(Changes, { run: statusRun, retry() {} })
+assert.match(repointHtml, /bg-pill-warning[^>]*>stale/)
+assert.match(repointHtml, /bg-pill-negative[^>]*>removed/)
+assert.match(repointHtml, />moved</)
+assert.match(repointHtml, /Show unchanged \(1\)/)
+assert.doesNotMatch(repointHtml, /OURS-3/)
+assert.match(render(Changes, { run: decoded.data, retry() {} }), /href="#[^"]*interfaces\?revision=changes_1[^"]*"/)
+
+const { default: Bids } = await import('../src/Bids.tsx')
+const bidsHtml = render(Bids, { run: decoded.data, retry() {} })
+const matrixHtml = bidsHtml.match(/<table[^>]*aria-label="Leveling matrix"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
+assert.ok(matrixHtml.indexOf('Requirement') < matrixHtml.indexOf('Bidder A'))
+assert.ok(matrixHtml.indexOf('Bidder C') < matrixHtml.indexOf('Shared gap'))
+assert.equal((bidsHtml.match(/Sources for USD/g) ?? []).length, 1)
+assert.match(bidsHtml, /aria-label="Price comparison: Bidder B: USD 398,500; Bidder C: USD 405,000; Bidder A: USD 412,000"/)
+const shared = structuredClone(decoded.data)
+shared.steps.level.rows[0].shared_gap = true
+assert.match(render(Bids, { run: shared, retry() {} }), /bg-pill-warning[^>]*>No bidder meets this/)
+shared.steps.level.award.state = 'needs_human'
+shared.steps.level.award.open_items = ['OURS qualification needs review']
+assert.match(render(Bids, { run: shared, retry() {} }), /Open items[\s\S]*OURS qualification needs review/)
+shared.steps.bids[0].price.cite.verified = false
+shared.steps.bids[0].price.value = 999999
+assert.match(render(Bids, { run: shared, retry() {} }), /Price quote is unverified/)
+assert.doesNotMatch(render(Bids, { run: shared, retry() {} }), /999,999/)
+
+for (const value of [0, 1]) {
+  const booleanRun = structuredClone(newRules)
+  booleanRun.steps.interfaces.results.find(row => row.rule === 'ground_fault').inputs[1].value = value
+  const html = render(Interfaces, { run: booleanRun, retry() {},
+    query: new URLSearchParams({ interface: 'ground_fault:transformer->board' }) })
+  assert.match(html, new RegExp(`class="text-right">${value === 0 ? 'No' : 'Yes'}<`))
+  assert.doesNotMatch(html, />[01] bool</)
+}
+assert.match(interfaceHtml, /1 of 4 interface screenings needs an engineer&#x27;s review/)
+const { RunSwitcher } = await import('../src/App.tsx')
+const longProject = 'OURS long project name that does not fit within the sidebar'
+const switcher = render(RunSwitcher, { selected: 'ours-selected', created: null, close() {}, resource: {
+  result: { data: [{ id: 'ours-selected', project: longProject, updated: '2026-11-18T14:02:00' }] }, retry() {},
+} })
+assert.match(switcher, new RegExp(`title="${longProject} · 18 Nov 2026, 14:02"`))
+assert.match(switcher, new RegExp(`>${longProject} · 18 Nov 2026, 14:02</`))
+const createdSwitcher = render(RunSwitcher, { selected: 'ours-created', created: { id: 'ours-created', project: longProject },
+  close() {}, resource: { result: { data: [] }, retry() {} } })
+assert.match(createdSwitcher, new RegExp(`title="${longProject}"`))
+console.log('T24 render checks passed: selectors, evidence order, filters, evidence gates, ' +
+  'queue actions, change cap, bid sources and boolean inputs.')

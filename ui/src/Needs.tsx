@@ -1,57 +1,138 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { saveReview } from './api'
-import { Empty, ErrorBlock, Modal, PageImage } from './components'
-import { fileName, openItems, reviewItems, updatedWords } from './derive'
+import { openItems, reviewItems, updatedWords } from './derive'
 import type { OpenItem } from './derive'
 import { href } from './router'
-import type { Cite, Review, RunData } from './types'
+import type { Review, RunData } from './types'
+import { Quote } from './components/evidence'
+import { ListDetail, listRow, TabBar } from './components/layout'
+import { PageHeader } from './components/page-header'
+import { EmptyState, ErrorState } from './components/states'
+import { Button } from './components/ui/button'
+import { Card, CardHeader } from './components/ui/card'
+import { Dialog } from './components/ui/dialog'
+import { Input, Label, Textarea } from './components/ui/form'
 
 function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed: (review: Review) => void }) {
   const [resolving, setResolving] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [page, setPage] = useState<Cite | null>(null)
   const pending = useRef(false)
   const resolved = item.review?.decision === 'resolve'
+  const needs = item.needs.filter(text => text.trim() !== item.reason.trim())
   const submit = async (decision: 'resolve' | 'reopen') => {
     if (pending.current || (decision === 'resolve' && !note.trim())) return
-    pending.current = true; setBusy(true); setError('')
-    const result = await saveReview(run.id, { key: item.key, decision, note: decision === 'resolve' ? note.trim() : '', reviewer: 'Local reviewer' })
-    pending.current = false; setBusy(false)
+    pending.current = true
+    setBusy(true)
+    setError('')
+    const result = await saveReview(run.id, {
+      key: item.key, decision, note: decision === 'resolve' ? note.trim() : '', reviewer: 'Local reviewer',
+    })
+    pending.current = false
+    setBusy(false)
     if (result.error) setError(result.error)
-    else if (result.data) { reviewed(result.data); setResolving(false); setNote('') }
+    else if (result.data) {
+      reviewed(result.data)
+      setResolving(false)
+      setNote('')
+    }
   }
-  return <article className="panel stack inbox-item"><div className="inline spread"><h2>{item.title}</h2><span className="muted small">{item.tool}</span></div><p className="muted small">{item.where}</p>
-    {item.cite ? <div className="stack"><div className="inline spread"><p className="small"><span className="mono">{fileName(item.cite.doc)}</span> · page {item.cite.page}</p><button className="text-button small" onClick={() => setPage(item.cite!)}>Show page</button></div>{item.cite.verified ? <blockquote>“{item.cite.quote}”</blockquote> : <p className="muted small">Needs a person: this evidence quote has not been verified.</p>}</div> : <p className="muted small">No page evidence was attached to this hand-off.</p>}
-    <div className="stack"><h3>Reason</h3><p>{item.reason}</p></div><div className="stack"><h3>What to check</h3><ul className="assumptions">{item.needs.map((text, index) => <li key={index}>{text}</li>)}</ul></div>
-    {resolved && item.review && <div className="review-log stack"><h3>Resolved</h3><p className="muted small">{item.review.reviewer || 'Local reviewer'} · <time dateTime={item.review.time}>{updatedWords(item.review.time)}</time></p><p>{item.review.note || 'No note was recorded.'}</p></div>}
-    {error && !resolving && <ErrorBlock error={error} retry={() => { void submit('reopen') }} />}
-    <div className="inline"><button className={`btn ${resolved ? '' : 'primary'}`} disabled={busy} onClick={() => { if (resolved) void submit('reopen'); else { setError(''); setResolving(true) } }}>{busy ? 'Saving…' : resolved ? 'Reopen' : 'Resolve…'}</button>{item.requirement && <a className="btn" href={href(run.id, 'compliance', { step: item.step ?? '', pkg: item.pkg ?? '', req: item.requirement })}>Open in Compliance</a>}{item.key.startsWith('interface:') && <a className="btn" href={href(run.id, 'interfaces', { interface: item.key.slice(10) })}>Open in Interfaces</a>}</div>
-    {resolving && <Modal title="Resolve item" close={() => { if (!busy) setResolving(false) }}><form className="stack" onSubmit={event => { event.preventDefault(); void submit('resolve') }}><label htmlFor="resolve-note">Resolution note (required)</label><textarea id="resolve-note" required maxLength={1900} value={note} onChange={event => setNote(event.target.value)} />{error && <p role="alert" className="muted">{error}</p>}<button className="btn primary" disabled={busy || !note.trim()} type="submit">{busy ? 'Saving…' : 'Resolve item'}</button></form></Modal>}
-    {page && <Modal title="Document page" close={() => setPage(null)} drawer><PageImage cite={page} title="Review evidence" /></Modal>}
-  </article>
+  return <Card className="grid gap-3" aria-label="Selected decision">
+    <CardHeader title={<span className="[overflow-wrap:anywhere]">{item.title}</span>} className="mb-0" />
+    <p className="text-xs text-muted-foreground">{item.where} · {item.tool}</p>
+    {item.cite ? <Quote cite={item.cite} />
+      : <p className="text-xs text-muted-foreground">No page evidence was attached to this hand-off.</p>}
+    <div className="grid gap-2"><h3>Why it needs a person</h3><p>{item.reason}</p></div>
+    {needs.length > 0 && <div className="grid gap-2">
+      <h3>What to check</h3>
+      <ul className="list-disc space-y-1 pl-4">{needs.map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </div>}
+    {resolved && item.review && <div className="grid gap-2 border-t border-rule pt-3">
+      <h3>Resolved</h3>
+      <p className="text-xs text-muted-foreground">{item.review.reviewer || 'Local reviewer'} ·{' '}
+        <time dateTime={item.review.time}>{updatedWords(item.review.time)}</time></p>
+      <p>{item.review.note || 'No note was recorded.'}</p>
+    </div>}
+    {error && !resolving && <ErrorState error={error} retry={() => { void submit('reopen') }} />}
+    <div className="flex flex-wrap gap-3">
+      {resolved ? <Button disabled={busy} onClick={() => { void submit('reopen') }}>{busy ? 'Saving…' : 'Reopen'}</Button>
+        : <Dialog open={resolving} onOpenChange={open => { if (!busy) { setError(''); setResolving(open) } }}
+          title="Resolve item" trigger={<Button variant="primary" disabled={busy}>Resolve…</Button>}>
+          <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void submit('resolve') }}>
+            <Label htmlFor="resolve-note">Resolution note (required)</Label>
+            <Textarea id="resolve-note" required maxLength={1900} value={note} onChange={event => setNote(event.target.value)} />
+            {error && <p role="alert" className="text-muted-foreground">{error}</p>}
+            <Button variant="primary" disabled={busy || !note.trim()} type="submit">{busy ? 'Saving…' : 'Resolve item'}</Button>
+          </form>
+        </Dialog>}
+      {item.requirement && <Button asChild>
+        <a href={href(run.id, 'compliance', { step: item.step ?? '', pkg: item.pkg ?? '', req: item.requirement })}>
+          Open in Compliance
+        </a>
+      </Button>}
+      {item.key.startsWith('interface:') && <Button asChild>
+        <a href={href(run.id, 'interfaces', { interface: item.key.slice(10) })}>Open in Interfaces</a>
+      </Button>}
+    </div>
+  </Card>
 }
-export default function Needs({ run, query, reviewed }: { run: RunData; query: URLSearchParams; reviewed: (review: Review) => void }) {
+
+export default function Needs({ run, query, reviewed }: {
+  run: RunData; query: URLSearchParams; reviewed: (review: Review) => void
+}) {
   const [search, setSearch] = useState('')
   const items = reviewItems(run)
   const open = openItems(run)
   const resolved = items.filter(item => item.review?.decision === 'resolve')
   const tab = query.get('tab') === 'resolved' ? 'resolved' : 'open'
-  const rows = (tab === 'open' ? open : resolved).filter(item => `${item.title} ${item.text} ${item.where} ${item.tool}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+  const rows = (tab === 'open' ? open : resolved).filter(item =>
+    `${item.title} ${item.text} ${item.where} ${item.tool}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const selected = rows.find(item => item.key === query.get('item')) ?? rows[0]
   const workspace = useRef<HTMLDivElement>(null)
   const requested = query.get('item')
   const previous = useRef(requested)
+  const listScroll = useRef(0)
   useEffect(() => {
-    if (matchMedia('(max-width:640px)').matches && requested !== previous.current) {
-      if (requested) workspace.current?.querySelector<HTMLElement>('.back-link')?.focus()
-      else workspace.current?.querySelector<HTMLElement>('.queue-row[aria-current=true]')?.focus()
+    if (requested === previous.current) return
+    const back = workspace.current?.querySelector<HTMLElement>('[data-back]')
+    if (requested && back?.getClientRects().length) back.focus()
+    if (!requested) {
+      workspace.current?.querySelector<HTMLElement>('[data-decision][aria-current=true]')?.focus({ preventScroll: true })
+      window.scrollTo({ top: listScroll.current })
     }
     previous.current = requested
   }, [requested])
-  return <div ref={workspace} className={`inbox-workspace ${query.has('item') && selected ? 'has-selection' : ''}`}><section className="panel queue-panel"><div className="queue-toolbar stack"><nav className="tabs" aria-label="Review queue"><a aria-current={tab === 'open' ? 'page' : undefined} href={href(run.id, 'needs')}>Open ({open.length})</a><a aria-current={tab === 'resolved' ? 'page' : undefined} href={href(run.id, 'needs', { tab: 'resolved' })}>Resolved ({resolved.length})</a></nav><label><span className="sr-only">Search review items</span><input className="input queue-search" type="search" placeholder="Search review items" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
-    {!rows.length ? <Empty>{search ? 'No review items match this search.' : tab === 'open' ? 'No open decisions in this run.' : 'No resolved decisions yet.'}</Empty> : <div className="queue-rows">{rows.map(item => <a key={item.key} className="queue-row" aria-current={selected?.key === item.key ? 'true' : undefined} href={href(run.id, 'needs', { tab, item: item.key })}><span className="queue-first"><strong>{item.title}</strong><span className="muted small">{item.tool}</span></span><span className="queue-reason">{item.reason}</span></a>)}</div>}</section>
-    <div className="inbox-detail stack"><a className="back-link text-button small" href={href(run.id, 'needs', { tab })}>← Back to queue</a>{selected ? <Item key={selected.key} run={run} item={selected} reviewed={reviewed} /> : <section className="panel"><Empty>Select a decision to inspect its evidence.</Empty></section>}</div>
-  </div>
+  let empty = tab === 'open' ? 'No open decisions in this run.' : 'No resolved decisions yet.'
+  if (search) empty = 'No review items match this search.'
+  return <>
+    <PageHeader title="Needs a person" finding={`${open.length} open decisions · ${resolved.length} resolved`} run={run} />
+    <div ref={workspace}>
+      <ListDetail selected={!!requested && !!selected} backHref={href(run.id, 'needs', { tab })} backLabel="Back to queue"
+        list={<Card className="overflow-hidden p-0">
+          <div className="grid gap-3 p-4">
+            <TabBar label="Review queue" items={[
+              { label: `Open (${open.length})`, active: tab === 'open', href: href(run.id, 'needs') },
+              { label: `Resolved (${resolved.length})`, active: tab === 'resolved', href: href(run.id, 'needs', { tab: 'resolved' }) },
+            ]} />
+            <Label htmlFor="review-search" className="sr-only">Search review items</Label>
+            <Input id="review-search" type="search" placeholder="Search review items" value={search}
+              onChange={event => setSearch(event.target.value)} />
+          </div>
+          {!rows.length ? <div className="p-4"><EmptyState>{empty}</EmptyState></div> : <div>{rows.map(item => <a
+            key={item.key} data-decision className={listRow(selected?.key === item.key)}
+            aria-current={selected?.key === item.key ? 'true' : undefined} href={href(run.id, 'needs', { tab, item: item.key })}
+            onClick={() => { listScroll.current = window.scrollY }}>
+            <span className="flex min-w-0 items-baseline justify-between gap-2">
+              <span className="min-w-0 truncate font-medium" title={item.title}>{item.title}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{item.tool}</span>
+            </span>
+            <span className="truncate text-xs text-muted-foreground">{item.reason}</span>
+          </a>)}</div>}
+        </Card>}
+        detail={selected ? <Item key={selected.key} run={run} item={selected} reviewed={reviewed} />
+          : <Card><EmptyState>Select a decision to inspect its evidence.</EmptyState></Card>}
+      />
+    </div>
+  </>
 }

@@ -1,0 +1,31 @@
+import type { ComponentProps } from 'react'
+import { cva, type VariantProps } from 'class-variance-authority'
+import { Slot } from 'radix-ui'
+import { cn } from '../../lib/utils'
+
+// One filled primary per screen; everything else is secondary (outlined) or a quiet link.
+export const buttonVariants = cva(
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:size-4 [&_svg]:shrink-0',
+  {
+    variants: {
+      variant: {
+        primary: 'bg-primary text-primary-foreground hover:bg-primary/85',
+        secondary: 'border border-input bg-card hover:bg-accent',
+        ghost: 'hover:bg-accent',
+        link: 'underline underline-offset-4 decoration-input hover:decoration-current',
+      },
+      size: {
+        default: 'h-9 px-3',
+        sm: 'h-8 px-2.5 text-xs',
+        icon: 'size-9',
+      },
+    },
+    compoundVariants: [{ variant: 'link', className: 'h-auto px-0' }],
+    defaultVariants: { variant: 'secondary', size: 'default' },
+  },
+)
+
+export function Button({ className, variant, size, asChild = false, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+  const Component = asChild ? Slot.Root : 'button'
+  return <Component className={cn(buttonVariants({ variant, size }), className)} {...props} />
+}

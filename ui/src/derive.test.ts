@@ -4,6 +4,13 @@ import { resolve } from 'node:path'
 import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
+import { changeClassLabel } from './derive.ts'
+
+for (const [kind, name] of [['layout', 'Layout'], ['value', 'Value'], ['wording', 'Wording']] as const) {
+  assert.equal(changeClassLabel({ class: kind, requirement: false }), name)
+  assert.equal(changeClassLabel({ class: kind, requirement: true }), `${name} · requirement`)
+}
+console.log('Change class labels passed: all three classes, with and without the requirement flag.')
 
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const files = readdirSync(folder).filter(name => name.endsWith('.json'))
@@ -148,9 +155,13 @@ assert.equal(wordDiff({ ...repeated, new: repeated.old }).filter(part => part.ki
 const longDiff = wordDiff({ ...repeated, old: { page: 1, text: 'old '.repeat(1001) }, new: { page: 1, text: 'new '.repeat(1001) } })
 assert.equal(longDiff.filter(part => part.kind === 'removed').length, 1001)
 assert.equal(longDiff.filter(part => part.kind === 'added').length, 1001)
+// A substitution on another document gets no text diff, but its package re-run still applies.
 const refused = structuredClone(run)
 ;(refused.steps.changes_1 as ChangeResult).same_document = false
-assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 57.7)
+assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 67.8)
+const failed = structuredClone(run)
+;(failed.steps.changes_1 as ChangeResult).error = 'ours tool unavailable'
+assert.equal(latestInterfaces(failed).find(row => row.rule === 'fault_duty')?.result, 57.7)
 const later = structuredClone(run)
 later.steps.changes_2 = structuredClone(later.steps.changes_1)
 ;(later.steps.changes_2 as ChangeResult).rerun[0].result = 50
@@ -200,7 +211,8 @@ const currentT1 = rows.find(row => row.name === 't1')!
 assert.equal(fileName(currentT1.doc), 'ours_t1_submittal_rev1_substitution.pdf')
 assert.equal(currentT1.replaces, 'ours_t1_submittal_rev0.pdf')
 assert.equal(currentT1.counts.deviates, 1)
-assert.equal(packages(refused).find(row => row.name === 't1')?.replaces, undefined, 'A refused revision cannot replace a package')
+assert.equal(packages(refused).find(row => row.name === 't1')?.replaces, 'ours_t1_submittal_rev0.pdf', 'A substitution on another document still replaces the package')
+assert.equal(packages(failed).find(row => row.name === 't1')?.replaces, undefined, 'A failed revision cannot replace a package')
 const withoutNew = structuredClone(run)
 delete withoutNew.steps.submittal_ours_t1_submittal_rev1_substitution
 assert.equal(fileName(packages(withoutNew).find(row => row.name === 't1')!.doc), 'ours_t1_submittal_rev0.pdf')
@@ -270,3 +282,39 @@ assert.equal(errorCount(proofDiagnostics.summary, proofDiagnostics.steps), error
 assert.equal(runCost(proofDiagnostics.summary, proofDiagnostics.steps), runCost(legacy.summary, legacy.steps), 'Proof metadata cannot change the cost cell')
 console.log('T21 accounting checks passed: tool usage, error counts, notes, submittals, changes and replay costs ignore proof files.')
 
+
+// T23: formatting preserves zero, missing values and rule-specific units.
+const { interfaceUnit, interfaceValue } = await import('./derive.ts')
+const displayRow = latestInterfaces(run)[0]
+assert.equal(interfaceValue({ ...displayRow, result: 67.8, limit: 65 }), '67.8 / 65 kA')
+assert.equal(interfaceValue({ ...displayRow, rule: 'generator_ats', result: 5.01, limit: 42 }), '5.01 / 42 kA')
+assert.equal(interfaceValue({ ...displayRow, rule: 'secondary_protection', result: 4000, limit: 5000 }), '4,000 / 5,000')
+assert.equal(interfaceValue({ ...displayRow, result: 0, limit: 0 }), '0 / 0 kA')
+assert.equal(interfaceValue({ ...displayRow, state: 'INDETERMINATE', result: null }), 'inputs missing')
+assert.equal(interfaceValue({ ...displayRow, state: 'PASS', result: null, limit: null }), 'no numeric limit')
+assert.equal(interfaceValue({ ...displayRow, state: 'PASS', limit: null }), 'no numeric limit')
+console.log('T23 formatting checks passed: units, numeric limits, zero and missing inputs.')
+for (const rule of ['fault_duty', 'generator_ats'] as const) assert.equal(interfaceUnit(rule), 'kA')
+for (const rule of ['secondary_protection', 'voltage_match', 'ups_bypass', 'chiller_feeder', 'ground_fault'] as const) {
+  assert.equal(interfaceUnit(rule), '')
+}
+
+// T24: boolean inputs are answers, and screening summaries never call them UI screens.
+const { inputValue, interfaceFinding } = await import('./derive.ts')
+assert.equal(inputValue(0, 'bool'), 'No')
+assert.equal(inputValue(1, 'bool'), 'Yes')
+assert.equal(inputValue(2, 'bool'), 'Needs a person')
+assert.equal(inputValue(NaN, 'bool'), 'Needs a person')
+assert.equal(inputValue(65, 'kA'), '65 kA')
+assert.equal(inputValue(4000, 'A'), '4,000 A')
+assert.equal(inputValue(0, 'V'), '0 V')
+assert.equal(inputValue(3, 'count'), '3 count')
+assert.match(interfaceFinding(1, 4), /1 of 4 interface screenings needs an engineer's review/)
+assert.match(interfaceFinding(0, 4), /0 of 4 interface screenings need/)
+assert.match(interfaceFinding(2, 4), /2 of 4 interface screenings need/)
+assert.match(interfaceFinding(1, 1), /1 of 1 interface screening needs/)
+assert.match(interfaceFinding(0, 0), /0 of 0 interface screenings need/)
+console.log('T24 formatting checks passed: boolean answers, units, zero and screening plurals.')
+const { runLabel } = await import('./derive.ts')
+assert.equal(runLabel({ project: 'Example', updated: '2026-11-18T14:02:00' }), 'Example · 18 Nov 2026, 14:02')
+assert.equal(runLabel({ project: 'Example' }), 'Example')

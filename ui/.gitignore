@@ -13,6 +13,7 @@ dist-ssr
 /.pytest*/
 /pytest-cache-files-*/
 /.test-temp/
+/.test-tmp/
 /.review-*/
 /.browser-check/
 /.taste-skill/

@@ -1,0 +1,27 @@
+import type { ReactNode } from 'react'
+import { Button } from './ui/button'
+import { Skeleton } from './ui/skeleton'
+import { cn } from '../lib/utils'
+
+/** Grey rows (or one block) at the size of the real content. */
+export function Loading({ rows = 4, height }: { rows?: number; height?: number }) {
+  return <div role="status" aria-label="Loading" className="grid">
+    {height ? <Skeleton style={{ height }} /> : Array.from({ length: rows }, (_, index) =>
+      <div key={index} className="flex h-11 items-center border-b border-rule last:border-0"><Skeleton className={cn('h-3.5', index % 2 ? 'w-4/5' : 'w-3/5')} /></div>)}
+  </div>
+}
+
+/** One sentence and a way forward. */
+export function ErrorState({ error, retry }: { error: string; retry: () => void }) {
+  return <div role="status" className="flex min-h-24 flex-wrap items-center justify-between gap-3 text-muted-foreground">
+    <p>{error}</p>
+    <Button onClick={retry}>Retry</Button>
+  </div>
+}
+
+/** The frame stays; one sentence says what is absent and, where possible, what to do. */
+export function EmptyState({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('flex min-h-24 items-center rounded-md border border-dashed border-input px-4 py-3 text-muted-foreground', className)}>
+    <p>{children}</p>
+  </div>
+}
