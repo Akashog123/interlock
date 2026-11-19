@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Iterable, Iterator
 from decimal import Decimal
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from interlock import docs
 from interlock.schema import Cite
@@ -34,8 +34,9 @@ def citations(value: object, location: str = "$", parent: dict | None = None
 
 def pages_for(doc: str, gold: Path | None = None) -> list[str]:
     """Use docs.load, with an optional set-local synthetic page fixture."""
-    local = gold / f"{doc}.json" if gold is not None else None
-    pages = docs.load(local if local is not None and local.is_file() else doc)
+    path = docs.doc_path(doc)
+    local = gold / f"{path}.json" if gold is not None else None
+    pages = docs.load(local if local is not None and local.is_file() else path)
     if not isinstance(pages, list) or not all(isinstance(page, str) for page in pages):
         raise ValueError("document must be a list of page strings")
     return pages
@@ -118,7 +119,7 @@ def reverify(pred: Path, gold: Path | None = None, *, files: Iterable[Path] | No
             reason = verify_citation(raw, parent, gold)
             if reason:
                 problems.append({"file": path.name, "location": location,
-                                 "doc": PureWindowsPath(str(raw.get("doc") or "")).name,
+                                 "doc": docs.doc_name(str(raw.get("doc") or "")),
                                  "page": raw.get("page"),
                                  "reason": reason})
             else:

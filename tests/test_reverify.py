@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from interlock import reverify
+from interlock import docs, reverify
 
 
 @pytest.fixture
@@ -27,6 +27,21 @@ def test_all_saved_quotes_valid(saved):
     pred, _ = saved
     assert reverify.reverify(pred) == {"total": 1, "found": 1, "failures": [],
                                       "summary": "1 of 1 quotes re-found"}
+
+
+def test_saved_backslash_document_on_non_windows(saved, monkeypatch):
+    pred, doc = saved
+    monkeypatch.chdir(doc.parent)
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
+    folder = doc.parent / "pages"
+    folder.mkdir()
+    doc.rename(folder / doc.name)
+    path = pred / "extract.json"
+    payload = reverify.read_json(path)
+    payload["requirements"][0]["doc"] = "pages\\" + doc.name
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert reverify.pages_for("pages\\" + doc.name) == docs.load(folder / doc.name)
+    assert reverify.reverify(pred)["summary"] == "1 of 1 quotes re-found"
 
 
 @pytest.mark.parametrize(("quote", "value", "unit", "reason"), [

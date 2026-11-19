@@ -115,10 +115,13 @@ def offline(tmp_path, monkeypatch):
     fake_export(monkeypatch)
 
 
-@pytest.mark.parametrize("bad", ["missing", "../x.pdf", "C:/ours_elsewhere/x.pdf"])
+@pytest.mark.parametrize("bad", ["missing", "../x.pdf", "C:/ours_elsewhere/x.pdf", r"\\server\share\x.pdf"])
 @pytest.mark.parametrize("tool", ["extract", "check_submittal", "build_package", "check_changes",
                                    "check_interfaces", "level_bids", "date_consequence"])
-def test_bad_documents_are_structured(tmp_path, bad, tool):
+def test_bad_documents_are_structured(tmp_path, monkeypatch, bad, tool):
+    if bad.startswith("\\\\"):
+        # Exercise Linux refusal without contacting a Windows network share.
+        monkeypatch.setattr(docs.foreign_absolute, "__defaults__", (False,))
     source = PackageRecord(package="source", type="transformer", doc=bad)
     cite = Cite(doc=bad, page=1, quote="Capacity Rating: 500 kVA")
     calls = {
@@ -136,6 +139,21 @@ def test_bad_documents_are_structured(tmp_path, bad, tool):
     assert error == ("document not found" if bad == "missing" else "document outside allowed folders")
     assert result.run.log_id and result.run.seconds >= 0
     assert len(Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.parametrize("bad", ["C:/x.pdf", r"C:\x.pdf", r"\\server\share\x.pdf"])
+def test_non_windows_refuses_foreign_paths(monkeypatch, bad):
+    monkeypatch.setattr(docs.foreign_absolute, "__defaults__", (False,))
+    with pytest.raises(service.InputError, match="^document outside allowed folders$"):
+        service.resolve_doc(bad)
+
+
+def test_non_windows_resolves_saved_relative_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
+    assert service.resolve_doc(r"sub\ours_pages.json") == str(tmp_path / "sub" / "ours_pages.json")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path / "sub"))
+    with pytest.raises(service.InputError, match="outside allowed folders"):
+        service.resolve_doc(r"sub\..\ours_pages.json")
 
 
 @pytest.mark.parametrize("first,last", [(0, 1), (2, 1), (1, 2), (-1, 1), (1.5, 1)])

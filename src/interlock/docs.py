@@ -9,10 +9,30 @@ import json
 import os
 import re
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 DATA = Path(os.environ.get("INTERLOCK_DATA", "data"))
 EMPTY_PAGE_CHARS = 50  # fewer characters than this = scanned or blank page
+
+
+def doc_path(path: str | Path, windows: bool = os.name == "nt") -> Path:
+    """Read saved Windows separators as directories on non-Windows servers."""
+    return Path(path if windows else str(path).replace("\\", "/"))
+
+
+def doc_name(path: str | Path) -> str:
+    """Name a document independently of the platform that saved its path."""
+    return PureWindowsPath(path).name
+
+
+def doc_stem(path: str | Path) -> str:
+    """Identify a document independently of the platform that saved its path."""
+    return PureWindowsPath(path).stem
+
+
+def foreign_absolute(path: str | Path, windows: bool = os.name == "nt") -> bool:
+    """Reject Windows drive and UNC paths that a non-Windows host cannot resolve."""
+    return not windows and bool(PureWindowsPath(path).drive)
 
 
 def dehyphen(s: str) -> str:
@@ -53,7 +73,7 @@ def sha256(path: str | Path) -> str:
 
 def load(doc: str | Path) -> list[str]:
     """Page texts for a doc id or a PDF/JSON path. Caches PDF text in data/text."""
-    p = Path(doc)
+    p = doc_path(doc)
     if p.suffix.lower() == ".json":
         return json.loads(p.read_text(encoding="utf-8"))
     if p.suffix.lower() != ".pdf":

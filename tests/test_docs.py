@@ -1,7 +1,7 @@
 """Content-addressed page caches and shared clause negation rules."""
 import json
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Barrier
 
 import pymupdf
@@ -11,6 +11,42 @@ from test_service import tmp_path as scratch_path
 from interlock import docs
 
 tmp_path = scratch_path
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_doc_path_separators(windows: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = r"examples\demo\x.pdf"
+    expected = saved if windows else "examples/demo/x.pdf"
+    assert docs.doc_path(saved, windows=windows) == Path(expected)
+    # Windows Path itself accepts backslashes, so also check with POSIX parsing.
+    monkeypatch.setattr(docs, "Path", PurePosixPath)
+    assert str(docs.doc_path(saved, windows=windows)) == expected
+
+
+@pytest.mark.parametrize("path", [r"examples\demo\ours_bid_c.pdf", "examples/demo/ours_bid_c.pdf", "ours_bid_c"])
+def test_document_identity(path: str) -> None:
+    assert docs.doc_stem(path) == "ours_bid_c"
+    assert docs.doc_name(path) == ("ours_bid_c" if path == "ours_bid_c" else "ours_bid_c.pdf")
+
+
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("path", ["C:/x.pdf", r"C:\x.pdf", r"\\server\share\x.pdf", "//server/share/x.pdf"])
+def test_foreign_absolute(path: str, windows: bool) -> None:
+    assert docs.foreign_absolute(path, windows=windows) is (not windows)
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_relative_path_is_not_foreign(windows: bool) -> None:
+    assert not docs.foreign_absolute("examples/x.pdf", windows=windows)
+
+
+def test_load_saved_backslashes_on_non_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
+    path = tmp_path / "examples" / "ours_pages.json"
+    path.parent.mkdir()
+    path.write_text('["OURS page text"]', encoding="utf-8")
+    assert docs.load(r"examples\ours_pages.json") == ["OURS page text"]
 
 
 def pdf(path: Path, text: str) -> None:

@@ -8,12 +8,12 @@ import os
 import re
 import sys
 from collections import Counter
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from interlock.docs import norm
+from interlock.docs import doc_name, norm
 from interlock.schema import (
     ChangeResult,
     DateItem,
@@ -27,13 +27,10 @@ from interlock.schema import (
 
 def narrate(name: str, result: dict, requirements: list[dict] = (), project: str = "") -> list[str]:
     """Describe saved tool results without model calls, side effects or local document paths."""
-    def filename(doc: str) -> str:
-        return PureWindowsPath(doc).name
-
     def cite(item: dict | None) -> str:
         if not item or not item.get("verified"):
             return "needs verified quote"
-        return f'{filename(item["doc"])} page {item["page"]}: "{item["quote"]}"'
+        return f'{doc_name(item["doc"])} page {item["page"]}: "{item["quote"]}"'
 
     def screen(item: dict) -> str:
         return (f'{item["rule"]}:{item["from_package"]}->{item["to_package"]} {item["state"]}; '
@@ -46,12 +43,12 @@ def narrate(name: str, result: dict, requirements: list[dict] = (), project: str
     elif name == "build_package":
         package = result.get("package") or {}
         values = [v for v in package.get("values", {}).values() if v]
-        lines = [f'{name}: {package.get("package", filename(result["doc"]))}: {len(values)} ratings']
+        lines = [f'{name}: {package.get("package", doc_name(result["doc"]))}: {len(values)} ratings']
     elif name == "check_submittal":
         findings = result.get("findings", [])
         counts = Counter(f["verdict"] for f in findings)
-        package = (result.get("package") or {}).get("package", filename(result["doc"]))
-        lines = [f'{name}: {package} ({filename(result["doc"])}): '
+        package = (result.get("package") or {}).get("package", doc_name(result["doc"]))
+        lines = [f'{name}: {package} ({doc_name(result["doc"])}): '
                  + ", ".join(f"{verdict}={counts[verdict]}" for verdict in ("complies", "deviates", "missing", "needs_human"))]
         by_id = {r["id"]: r for r in requirements}
         for finding in findings:
@@ -89,7 +86,7 @@ def narrate(name: str, result: dict, requirements: list[dict] = (), project: str
 
     def display(line: str) -> str:
         line = re.sub(r'(?:[A-Za-z]:[\\/]|\\\\|/)[^\r\n"<>]*?\.(?:pdf|json)\b',
-                      lambda match: filename(match[0]), line, flags=re.IGNORECASE)
+                      lambda match: doc_name(match[0]), line, flags=re.IGNORECASE)
         if re.search(r"\b(unsafe|fails|violation|non-compliant)\b", line, re.IGNORECASE):
             return "needs_human: wording withheld; review the original source"
         return line

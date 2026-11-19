@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from eval import reverify, scorecard
+from interlock import docs
 
 GOLD = Path(__file__).resolve().parents[1] / "eval" / "gold" / "ours_selftest"
 
@@ -286,7 +287,8 @@ def test_adversarial_complies_requires_reverified_quote() -> None:
 
 
 @pytest.mark.parametrize("expect", ["no_complies_without_quote", "needs_human"])
-def test_real_demo_adversarial_outputs(expect: str) -> None:
+def test_real_demo_adversarial_outputs(expect: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
     root = Path(__file__).resolve().parents[1]
     gold = root / "eval/gold/ours_demo"
     case = next(row for row in scorecard.labels(gold, "adversarial") if row["expect"] == expect)
@@ -391,13 +393,15 @@ def _demo_copy(tmp_path: Path) -> Path:
     return pred
 
 
-def test_stale_findings_caught_on_the_demo(tmp_path: Path) -> None:
+def test_stale_findings_caught_on_the_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
     gold = Path(__file__).resolve().parents[1] / "eval/gold/ours_demo"
     a6 = scorecard.score_set(gold, _demo_copy(tmp_path))["metrics"]["A6"]
     assert (a6["stale_finding_recall"], a6["stale_precision"], a6["status"]) == (1.0, 1.0, "PASS")
 
 
-def test_unflagged_stale_finding_lowers_recall_and_is_named(tmp_path: Path) -> None:
+def test_unflagged_stale_finding_lowers_recall_and_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(docs.doc_path, "__defaults__", (False,))
     # The copper winding finding is left "unchanged" although the substitution says aluminum.
     pred = _demo_copy(tmp_path)
     path = pred / "changes_1.json"

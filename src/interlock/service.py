@@ -125,7 +125,9 @@ def resolve_doc(doc: str | Path) -> str:
     """Allow bare ids or resolved paths inside the configured and manifest roots."""
     if not isinstance(doc, (str, Path)) or not str(doc).strip():
         raise InputError("document is missing")
-    path = Path(doc)
+    if docs.foreign_absolute(doc):
+        raise InputError("document outside allowed folders")
+    path = docs.doc_path(doc)
     roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
     roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
     folder = _folder.get()

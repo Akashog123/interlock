@@ -50,7 +50,7 @@ METRICS = {
 }
 def _id(doc: object) -> str:
     """Document id from a path or id: tools may record full paths, labels use ids."""
-    return Path(str(doc or "")).stem
+    return docs.doc_stem(str(doc or ""))
 
 
 OUTPUTS = {"extract.json": ExtractResult, "interfaces.json": InterfaceRun,

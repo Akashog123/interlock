@@ -108,7 +108,7 @@ async def runs(_: Request) -> JSONResponse:
         extract = summary.parent / "extract.json"
         if extract.exists():
             try:
-                project = Path(json.loads(extract.read_text(encoding="utf-8")).get("doc", "")).stem
+                project = docs.doc_stem(json.loads(extract.read_text(encoding="utf-8")).get("doc", ""))
             except (OSError, ValueError):
                 pass
         out.append({"id": summary.parent.name, "project": data.get("project") or project,
@@ -132,7 +132,7 @@ async def run_detail(request: Request) -> JSONResponse:
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     # A folder run more than once keeps earlier proof as reverify_2.json etc. and stale step files; show
     # only what this summary's run wrote, its proof under the plain name. Older summaries list no paths.
-    written = {re.split(r"[\\/]", str(p))[-1] for p in summary.get("paths") or []}
+    written = {docs.doc_name(str(p)) for p in summary.get("paths") or []}
     steps = {}
     for path in sorted(folder.glob("*.json")):
         proof = re.fullmatch(r"(reverify|scorecard)_\d+", path.stem)

@@ -137,6 +137,13 @@ def test_runs_and_run_detail(client):
     assert set(detail) == {"id", "summary", "steps", "reviews", "revisions"} and "extract" in detail["steps"]
 
 
+@pytest.mark.parametrize("doc", [r"examples\demo\ours_spec.pdf", "examples/demo/ours_spec.pdf", "ours_spec"])
+def test_saved_document_project_name(client, tmp_path, doc):
+    path = tmp_path / "runs" / "demo" / "extract.json"
+    path.write_text(json.dumps({"doc": doc}), encoding="utf-8")
+    assert client.get("/api/runs").json()[0]["project"] == "ours_spec"
+
+
 @pytest.mark.parametrize("name", ["..", "../demo", "a/b", "x" * 81, "demo%2F..%2F.."])
 def test_run_names_cannot_escape_the_runs_folder(client, name):
     assert client.get(f"/api/runs/{name}").status_code in (400, 404)
