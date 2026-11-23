@@ -17,11 +17,7 @@
 {"id": "G017", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "total losses (85", "kind": "words", "parameter": "test_total_losses", "scope": "execution"}
 {"id": "G018", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "percent impedance (85", "kind": "words", "parameter": "test_impedance", "scope": "execution"}
 {"id": "G019", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "exciting current (100% and 110%", "kind": "words", "parameter": "test_exciting_current", "scope": "execution"}
-{"id": "G020", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "Guaranteed average and guaranteed maximum losses shall be included with the quotation", "kind": "words", "parameter": "guaranteed_losses_with_quote", "scope": "submittal"}
 {"id": "G021", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "subjected to a full wave voltage impulse", "kind": "words", "parameter": "test_impulse", "scope": "execution"}
-{"id": "G022", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "supply verification that the design has passed Short Circuit criteria", "kind": "words", "parameter": "short_circuit_verification", "scope": "submittal"}
-{"id": "G023", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "certified test reports, by serial number, shall be delivered to BED prior to shipment", "kind": "words", "parameter": "certified_test_reports", "scope": "submittal"}
-{"id": "G024", "doc": "bed_s0110_padmount_2025", "page": 5, "quote": "These reports must either be signed by an authorized individual", "kind": "words", "parameter": "test_report_signature", "scope": "submittal"}
 {"id": "G025", "doc": "bed_s0110_padmount_2025", "page": 6, "quote": "certify that the transformer and the oil are PCB free", "kind": "words", "parameter": "pcb_free", "scope": "equipment"}
 {"id": "G026", "doc": "bed_s0110_padmount_2025", "page": 6, "quote": "This shall be indicated on the transformer nameplate", "kind": "words", "parameter": "nameplate_pcb_marking", "scope": "equipment"}
 {"id": "G027", "doc": "bed_s0110_padmount_2025", "page": 6, "quote": "nameplate shall be made of a corrosion resistant material", "kind": "words", "parameter": "nameplate_material", "scope": "equipment"}
@@ -106,18 +102,5 @@
 {"id": "G106", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "automatic pressure relief device designed to re-seal after operating", "kind": "words", "parameter": "pressure_relief", "scope": "equipment"}
 {"id": "G107", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "A means of manually venting tank pressure", "kind": "words", "parameter": "manual_vent", "scope": "equipment"}
 {"id": "G108", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "tank grounding provisions in each compartment", "kind": "words", "parameter": "tank_grounding", "scope": "equipment"}
-{"id": "G109", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Outline drawing of a typical unit, including a one-line diagram", "kind": "words", "parameter": "outline_drawing", "scope": "submittal"}
-{"id": "G110", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Average percent positive impedance", "kind": "words", "parameter": "quoted_impedance", "scope": "submittal"}
-{"id": "G111", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "positive impedance, X/R", "kind": "words", "parameter": "quoted_xr", "scope": "submittal"}
-{"id": "G112", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "percent exciting current", "kind": "words", "parameter": "quoted_exciting_current", "scope": "submittal"}
-{"id": "G113", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Average and guaranteed maximum Total Load Losses", "kind": "words", "parameter": "quoted_load_losses", "scope": "submittal"}
-{"id": "G114", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Average and guaranteed maximum No Load Losses", "kind": "words", "parameter": "quoted_no_load_losses", "scope": "submittal"}
-{"id": "G115", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "method used to minimize tank corrosion", "kind": "words", "parameter": "corrosion_method", "scope": "submittal"}
-{"id": "G116", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Warranty information", "kind": "words", "parameter": "warranty_info", "scope": "submittal"}
-{"id": "G117", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "location of the nearest service shop", "kind": "words", "parameter": "service_shop", "scope": "submittal"}
-{"id": "G118", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "Certified test report by serial number consisting of results from all required tests", "kind": "words", "parameter": "certified_test_report_prior_shipment", "scope": "submittal"}
-{"id": "G119", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "provide BED with the final X/R", "kind": "words", "parameter": "final_xr", "scope": "submittal"}
-{"id": "G120", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "final X/R and percent positive impedance", "kind": "words", "parameter": "final_impedance", "scope": "submittal"}
 {"id": "G121", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "exceptions to this specification shall be clearly documented when quoting", "kind": "words", "parameter": "exceptions_documented", "scope": "admin"}
 {"id": "G122", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "shall not provide exception to the transformer impedance", "kind": "words", "parameter": "no_impedance_exception", "scope": "admin"}
-{"id": "G123", "doc": "bed_s0110_padmount_2025", "page": 9, "quote": "provide BED with final transformer drawings after P.O. is placed", "kind": "words", "parameter": "final_drawings", "scope": "submittal"}

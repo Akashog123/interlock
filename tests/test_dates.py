@@ -1,4 +1,4 @@
-"""Hand calculations and date boundaries from BUILD_PLAN section 4."""
+"""Hand calculations and date boundaries for lead times, review rounds and order-by dates."""
 from datetime import date
 
 import pytest

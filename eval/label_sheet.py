@@ -114,6 +114,13 @@ def _pages(gold: Path, doc: str) -> list[str]:
     return docs.load(local if local.exists() else doc)
 
 
+def _merged(old: dict, checked: dict) -> dict:
+    """Checked sheet values win; fields the sheet does not show are kept from the old label."""
+    hidden = {k: v for k, v in old.items() if k not in REQ_COLS}
+    order = [k for k in old if k in hidden or k in checked] + [k for k in checked if k not in old]
+    return {k: checked.get(k, hidden.get(k)) for k in order}
+
+
 def import_(gold: Path, checker: str) -> list[str]:
     meta = json.loads((gold / "set.json").read_text(encoding="utf-8"))
     wb = load_workbook(gold / f"CHECK_{gold.name}.xlsx")
@@ -144,6 +151,10 @@ def import_(gold: Path, checker: str) -> list[str]:
     problems += [f"requirement {i} has no finding for {d}" for i in ids for d in meta["submittals"] if (i, d) not in have]
     if problems:
         return problems
+    # The sheet shows only REQ_COLS; fields it does not show (doc, note) come back from the labels
+    # it was exported from, in their original order. A row added in the sheet gets the spec's doc.
+    before = {r["id"]: r for r in read_jsonl(gold / "requirements.jsonl")}
+    reqs = [_merged(before.get(r["id"], {"doc": meta["spec"]["doc"]}), r) for r in reqs]
     write_jsonl(gold / "requirements.jsonl", reqs)
     write_jsonl(gold / "findings.jsonl", finds)
     meta["checked_by"] = checker

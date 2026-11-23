@@ -21,7 +21,7 @@ Every document Interlock is tested on, where it came from, and how it is used. N
 | bed_s0110_padmount_2025 | Burlington Electric Department | RFP 059-25, 750 kVA pad-mounted transformer; material specification S0110 (4/29/25) on pp. 5-9 | Blind set gold/bed_s0110: never run before its labels are checked; scored once after feature stop |
 | cws_750_3p_12470_480y | CWS Engineering | 750 kVA three-phase pad-mounted transformer data sheet, 12470 V delta to 480Y/277 V | Stand-in supplier submittal for the blind set |
 
-URLs and hashes: `data/sources.json`. Reuse terms of each source: not yet checked (to do before the repository goes public).
+URLs and hashes: `data/sources.json`. The documents themselves are not in this repository: `scripts/fetch_data.py` downloads each from its public URL and checks its hash, so every document keeps its owner's terms.
 
 ## Documents we wrote
 

@@ -204,8 +204,8 @@ assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_cha
 assert.match(scoreTable(proofHtml), /bg-pill-neutral[^>]*data-score-status="PASS">PASS/)
 assert.match(scoreTable(proofHtml), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/)
 assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
-assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
-assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*94\.91%/)
+assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*70%/)
+assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
 assert.match(overview, /Quotes re-found<\/p><div><p class="">461 of 461<\/p>/)
 
@@ -556,7 +556,7 @@ disclosed.steps.extract.requirements.forEach(requirement => { requirement.confid
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence not recorded/)
 console.log('T33 render checks passed: server drafts, revision selection, confidence and unknown prices.')
 
-// T39: use synthetic fields while the tracked recording awaits a planner refresh.
+// Synthetic fields cover cases the tracked recording does not contain.
 const Schedule = (await import('../src/Schedule.tsx')).default
 const scheduled = structuredClone(decoded.data)
 const deliveryRow = (item, state, rank) => ({

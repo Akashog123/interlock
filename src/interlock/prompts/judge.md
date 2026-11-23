@@ -15,5 +15,7 @@ and a different value or type for it deviates (aluminum windings against a coppe
 requirement deviate; they are not missing). Use unclear only when the
 pages state something about that specific property but it cannot be decided: which
 model column applies, wording that could mean either, or statements that conflict.
-For missing evidence, use a null page and empty quote. Do not invent supporting
+When a requirement names several properties, complies needs every one of them stated;
+if any is never stated, use missing and name the unstated ones in reason, and if any
+differs, use deviates. For missing evidence, use a null page and empty quote. Do not invent supporting
 evidence.

@@ -1,4 +1,4 @@
-"""Change-check edge cases, including the BUILD_PLAN section 4 matrix."""
+"""Change-check edge cases: layout, value and wording changes, and stale findings."""
 from collections import Counter
 from pathlib import Path
 

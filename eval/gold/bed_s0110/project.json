@@ -1,0 +1,9 @@
+{
+  "project": "BED S0110 pad-mounted transformer (public spec) against a 750 kVA supplier data sheet",
+  "spec": {"doc": "bed_s0110_padmount_2025", "first_page": 5, "last_page": 9},
+  "packages": [
+    {"name": "xfmr_cws", "type": "transformer", "spec_section": "transformer", "submittal": "cws_750_3p_12470_480y"}
+  ],
+  "links": [],
+  "gold": "."
+}

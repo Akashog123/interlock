@@ -1,4 +1,4 @@
-"""Award policy and the leveling edge-case matrix in BUILD_PLAN section 4."""
+"""Award policy and bid-leveling edge cases."""
 from copy import deepcopy
 from datetime import date
 
@@ -7,6 +7,7 @@ import pytest
 from interlock import dates
 from interlock.leveling import level_bids, to_table
 from interlock.schema import (
+    CONFIDENCE,
     Bid,
     Cite,
     Evidence,
@@ -45,7 +46,7 @@ def checked(bids: list[Bid]) -> dict[str, list[Finding]]:
 def human(award) -> None:
     assert award.state == "needs_human"
     assert award.bidder is None
-    assert award.confidence == HANDOFF_CONFIDENCE == 0.95
+    assert award.confidence == CONFIDENCE["award_needs_human"] == 0.95
 
 
 def test_three_bids_share_an_unchecked_item():

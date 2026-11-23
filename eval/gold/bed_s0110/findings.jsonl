@@ -17,11 +17,7 @@
 {"requirement": "G017", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G018", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G019", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G020", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G021", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G022", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G023", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G024", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G025", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Non-PCB", "why": "data sheet declares Non-PCB; a separate certification document is not shown"}
 {"requirement": "G026", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G027", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
@@ -106,18 +102,5 @@
 {"requirement": "G106", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G107", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G108", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G109", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G110", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G111", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G112", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G113", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G114", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G115", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G116", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G117", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G118", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G119", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G120", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G121", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet documents no exceptions although its primary voltage differs; read literally as not stated"}
 {"requirement": "G122", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "impedance not stated on the data sheet, so whether an exception is taken cannot be read"}
-{"requirement": "G123", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}

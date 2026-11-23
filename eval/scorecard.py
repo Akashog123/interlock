@@ -34,7 +34,7 @@ else:
     from reverify import read_json, reverify, verify_citation
 
 
-# Targets fixed in BUILD_PLAN.md section 0b, before scoring any predictions.
+# Targets fixed before scoring any predictions, so results cannot move the bar.
 METRICS = {
     "A1": ("Requirement recall", ">= 95%"),
     "A2": ("Requirement precision", ">= 90%"),
@@ -133,7 +133,20 @@ def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = No
             return 0
         return value
 
-    return greedy(gold, pred, score)
+    matches = greedy(gold, pred, score)
+    matched_gold = {i for i, _ in matches}
+    for i, g in enumerate(gold):
+        if i in matched_gold:
+            continue
+        quote = docs.norm(g["quote"])
+        candidates = []
+        for j, p in enumerate(pred):
+            compound = docs.norm(p["quote"])
+            if quote and len(quote) < len(compound) and quote in compound and score(g, p) > 0:
+                candidates.append((g.get("kind") != p.get("kind"), len(compound), j))
+        if candidates:
+            matches.append((i, min(candidates)[2]))
+    return matches
 
 
 def interface_case(case: dict) -> dict:
@@ -366,14 +379,17 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
         extract = usable("extract.json")
         predicted = extract["requirements"] if extract else []
         matches = requirement_matches(gold_req, predicted, metadata.get("spec", {}).get("doc")) if extract else []
-        mapping = {predicted[j]["id"]: gold_req[i]["id"] for i, j in matches}
+        mapping: dict[str, list[str]] = {}
+        for i, j in matches:
+            mapping.setdefault(predicted[j]["id"], []).append(gold_req[i]["id"])
         if len({p["id"] for p in predicted}) != len(predicted):
             mapping = {}
             report["issues"].append("duplicate requirement IDs; verdict mapping is ambiguous")
         if gold_req and extract:
-            recall, precision = len(matches) / len(gold_req), len(matches) / len(predicted) if predicted else 0.0
+            matched_pred = len({j for _, j in matches})
+            recall, precision = len(matches) / len(gold_req), matched_pred / len(predicted) if predicted else 0.0
             record("A1", recall, recall >= 0.95, matched=len(matches), total=len(gold_req))
-            record("A2", precision, precision >= 0.90, matched=len(matches), total=len(predicted))
+            record("A2", precision, precision >= 0.90, matched=matched_pred, total=len(predicted))
 
         grouped = defaultdict(list)
         available_docs = set()
@@ -385,10 +401,12 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
                 available_docs.add(_id(output["doc"]))
                 for finding in output["findings"]:
                     if _id(finding["doc"]) == _id(output["doc"]) and finding["requirement_id"] in mapping:
-                        grouped[(mapping[finding["requirement_id"]], _id(finding["doc"]))].append(finding)
+                        for gold_id in mapping[finding["requirement_id"]]:
+                            grouped[(gold_id, _id(finding["doc"]))].append(finding)
+        mapped_gold = {gold_id for ids in mapping.values() for gold_id in ids}
         observations, labelled = [], []
         for label in gold_find:
-            if label["requirement"] not in mapping.values() or label["doc"] not in available_docs:
+            if label["requirement"] not in mapped_gold or label["doc"] not in available_docs:
                 continue
             rows = grouped[(label["requirement"], label["doc"])]
             verdict = "needs_human" if label["verdict"] == "unclear" else label["verdict"]

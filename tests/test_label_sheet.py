@@ -65,3 +65,14 @@ def test_deleted_requirement_with_findings_left_is_refused(tmp_path):
             ws.cell(2, [c.value for c in ws[1]].index("CHECK") + 1, "delete")
     _mark(label_sheet.export(gold), "ok", delete_first)
     assert any("no such requirement" in p for p in label_sheet.import_(gold, "A. Person"))
+
+
+def test_fields_the_sheet_does_not_show_survive_import(tmp_path):
+    """doc and note are not sheet columns; an import must not drop them."""
+    gold = _set(tmp_path)
+    rows = label_sheet.read_jsonl(gold / "requirements.jsonl")
+    rows = [{"id": r["id"], "doc": "ours_spec", **{k: v for k, v in r.items() if k != "id"}, "note": "kept"} for r in rows]
+    label_sheet.write_jsonl(gold / "requirements.jsonl", rows)
+    _mark(label_sheet.export(gold), "ok")
+    assert label_sheet.import_(gold, "A. Person") == []
+    assert label_sheet.read_jsonl(gold / "requirements.jsonl") == rows

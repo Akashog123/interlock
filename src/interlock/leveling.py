@@ -21,8 +21,9 @@ from interlock.schema import (
     LevelRow,
     Requirement,
 )
+from interlock.submittal import HANDOFF_CONFIDENCE
 
-# BUILD_PLAN / T4 policy: recommendation is limited by the winner's findings.
+# Award policy: a recommendation is never more confident than the winner's own findings.
 # ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
 # ponytail: common currencies only, extend this set when another currency is required.
 _CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
@@ -57,7 +58,7 @@ def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCe
             return LevelCell(bidder=bid.bidder, finding=finding)
     return LevelCell(bidder=bid.bidder, finding=Finding(
         requirement_id=requirement.id, doc=bid.doc, verdict="needs_human",
-        confidence=CONFIDENCE["award_needs_human"], reason=reason, decided_by="code"))
+        confidence=HANDOFF_CONFIDENCE, reason=reason, decided_by="code"))
 
 
 def _price(bid: Bid) -> str:

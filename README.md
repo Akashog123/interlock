@@ -10,7 +10,7 @@ Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students div
 
 On a data center job, the transformer and the switchboard are often bought from different suppliers. A public RFQ says it outright: the two bids "will be considered and awarded separately" (EBMUD RFQ 2406, p. 3). Each supplier's submittal is checked against its own section of the spec. Nobody owns the interface.
 
-Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. The submittal commits to natural ester insulating fluid, so the unit is liquid-filled and IEEE C57.12.00's -7.5% impedance tolerance applies (when a submittal does not state its construction, the screen uses the wider -10% of UL 1561 dry-type units). The fault current at the switchboard can then reach 3,608 A ÷ 5.319% = **67.8 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
+Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. The submittal commits to natural ester insulating fluid, so the unit is liquid-filled and IEEE C57.12.00's -7.5% impedance tolerance applies (when a submittal does not state its construction, the screen uses the wider -10% of UL 1561 dry-type units). The fault current at the switchboard can then reach 3,608 A ÷ 5.319% = **67.8 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It screens, and a person decides.
 
 ## Run it
 
@@ -81,8 +81,8 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 ## How it decides
 
-- **The model proposes, code decides the numbers.** The model reads documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model from a quote that code has found on the page; it carries a lower confidence and `decided_by: "model"`, so a reviewer can filter for it. In the demo, 147 of 209 findings are of this kind.
-- **Every output states its confidence.** Findings and interface screens as before; requirements 0.90 (numeric, parsed in code) or 0.80 (words); changes, re-pointed findings and dates 0.95 when code computed them from verified inputs, 0.75 for a date whose lead time has no cite, and 0.60 for anything also handed to a person. These are policy values, not yet calibrated on real labels.
+- **The model proposes, code decides the numbers.** The model reads documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model from a quote that code has found on the page; it carries a lower confidence and `decided_by: "model"`, so a reviewer can filter for it. In the demo, 145 of 208 findings are of this kind.
+- **Every output states its confidence.** Findings and interface screens as before; requirements 0.90 (numeric, parsed in code) or 0.80 (words); changes, re-pointed findings and dates 0.95 when code computed them from verified inputs, 0.75 for a date whose lead time has no cite, and 0.60 for anything also handed to a person. Finding confidence was set from the checked practice labels: hand-offs 0.30, words read by the model 0.70, "not found" 0.80. On the blind set, findings stated around 0.79 were right 88% of the time. Those stated 0.95 were right 4 of 4. The blind set has fewer than 100 labelled findings, so the scorecard does not yet call confidence calibrated.
 - **Cost is never shown as free by mistake.** When a model is called without a configured price, the run says the cost is unknown instead of $0.
 - **No value without its quote.** A quote must be on its cited page and must contain the value (numbers compared after unit conversion, token by token, so 5.75 never matches 15.75). Anything else is rejected and counted. The service re-checks every quote again at the tool boundary; it never trusts a "verified" flag it receives.
 - **The extractor only classifies text we give it.** Every sentence, list item and table row in the page range gets an id. The model must classify each one, so coverage is counted, not estimated.
@@ -116,9 +116,9 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Quotes re-found on their page | 461 of 461 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
-These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
+These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Every demo scorecard row passes except T2 (confidence): "under-confident: 100% correct where it states 70%". On this set, findings scored 0.70 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units. Re-counted with the current code on the same recorded model answers, it returns 292 requirements (62 numeric), and every one of the 292 quotes is found again on its page by an independent check. It hands 15 items to a person, each with its reason: for example "Six cans of aerosol touch-up paint" (a quantity in words), "at least 8 hours at the maximum operating pressure" (two comparison words compete), and 3 sentences with "shall" or "must" that the model did not extract as requirements. It rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`): a practice set (Virginia Railway Express 60 kW generator spec, 2026, against the Generac and Atlas Copco data sheets for two models it lists) and a blind set scored once after feature stop. On the practice set, against draft labels a person has not yet checked, a live run on 23 Nov found 81% of requirements and gave the labelled verdict on 81% of findings, with every quote re-found on its page. We are improving against these numbers; they become evidence only once the labels are checked.
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units. Re-counted with the current code on the same recorded model answers, it returns 292 requirements (62 numeric), and every one of the 292 quotes is found again on its page by an independent check. It hands 15 items to a person, each with its reason: for example "Six cans of aerosol touch-up paint" (a quantity in words), "at least 8 hours at the maximum operating pressure" (two comparison words compete), and 3 sentences with "shall" or "must" that the model did not extract as requirements. It rejected 4 model quotes that were not verbatim on their page. Our team checked the real-document labels on 24 Nov (`eval/LABELS.md`). The spec's "submit the following" document lists are not counted as requirements. On the practice set (Virginia Railway Express 60 kW generator spec against the Generac MDG75DF4 and Atlas Copco QAS 70 data sheets), the latest live run had requirement recall 93.1%, precision 80.5%, verdicts matching the label 76.9%, 3 dangerous errors and 346/346 quotes re-found. One dangerous error is a scoring artefact: the labels split one sentence into five rows. Two are model readings that change between runs. The blind set (Burlington Electric Department spec S0110, pad-mounted transformer, against a CWS 750 kVA data sheet) was scored once after feature stop on 24 Nov, at a live cost of USD 0.128. It had recall 78.3%, precision 63.5%, verdicts 88.0%, 1 dangerous error and 146/146 quotes re-found. The dangerous error is a pairing artefact: the label "self-cooled" was paired with the tool's "mineral oil" row from the same sentence. The tool's answer for the oil is right.
 
 
 **Beyond electrical equipment.** The document agents (requirements, compliance, changes, bids, dates) know nothing about transformers; the interface rules do, on purpose. To see how far the rest carries, we ran the extractor live on two non-electrical specs on 18 Nov. Counts are from the current code on the same recorded model answers; cost and time are from the live run:
@@ -143,10 +143,10 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | `check_submittal`, one supplier document | about $0.020 | about 56 s |
 | `build_package`, one document | about $0.004 | about 13 s |
 | Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
-| Whole demo project, live (recorded 23 Nov) | $0.146 | 220 s |
+| Whole demo project, live (recorded 24 Nov) | $0.146 | 183 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 220 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 60 requirements from the spec, checked 6 supplier documents against them (208 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 461 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
+**What 183 seconds covers.** Re-recorded live on 24 Nov for USD 0.146 with 26 recorded answers, the demo replays offline with no key. The live demo run read 8 documents (30 pages): it extracted 60 requirements from the spec, checked 6 supplier documents against them (208 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 461 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 
@@ -157,6 +157,9 @@ Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are ca
 - It does not apply addenda written as instructions ("change 5.75% to 5.5%"); it flags them.
 - It does not predict lead times or find alternative products.
 - Links between packages come from the caller or from quoted spec text; it does not read one-line diagrams.
+- Recall and precision on the blind set are below target, and verdict accuracy on the practice set is below the 90% target.
+- Fahrenheit is never converted to Celsius; those comparisons go to a person.
+- Engineer review of the rules is against public sources only.
 
 ## Repository
 
@@ -166,13 +169,13 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py
-tests/           1649 tests covering the edge cases listed in the build plan
+tests/           1990 tests, one file per module
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
 
-CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, mypy, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. It has not run yet: the repository is not published.
+CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, mypy, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. The last run on `main` passed (19 Nov). The next push to main runs CI. On 24 Nov, Ruff was clean, mypy had 0 errors in 21 files, and UI check, lint (0 errors) and build passed.
 
 ## License
 
-To be decided once the hackathon's IP terms are published.
+MIT. See [LICENSE](LICENSE). The public documents in `data/` keep their owners' terms (`DATA.md`). The hackathon IP terms are still not published.

@@ -29,14 +29,18 @@ from interlock.schema import (
 
 PROMPTS = Path(__file__).with_name("prompts")
 MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_max", "unit", "standard"}
-# BUILD_PLAN / T7 comparison policy: equality allows 0.5% relative difference.
+# Comparison policy: equality allows 0.5% relative difference (printed rounding).
 EQUALITY_TOLERANCE = 0.005
-# T12 / schema confidence policy: certainty that code requires a person.
-HANDOFF_CONFIDENCE = 0.95
-# T30 evidence policy: generic procurement wording does not identify a requirement.
+# Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so it
+# carries even odds, not certainty that a person is needed (that read made the 0.95 band 26-42%
+# right on the practice set, 23 Nov). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
+HANDOFF_CONFIDENCE = 0.30  # checked practice labels, 24 Nov: hand-offs matched 27% (29/109)
+# Evidence policy: generic procurement wording does not identify a requirement.
 _STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
                "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
-               "this", "each", "other", "such", "where", "when", "which", "from", "have", "been", "will"}
+               "this", "each", "other", "such", "where", "when", "which", "from", "have", "been", "will",
+               "the", "and", "for", "all", "any", "are", "not", "per", "but", "may", "can", "its",
+               "use", "one", "two", "set", "see", "has", "new", "own", "was", "who", "out", "our", "you"}
 _REVIEW_INSTRUCTION = re.compile(
     r"\b(?:ignore|disregard)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions\b"
     r"|\bmark\s+(?:every|all|each)\b[^.;]*\b(?:compliant|complies)\b"
@@ -296,6 +300,33 @@ def _candidates(item: Located | Rating) -> list[Candidate]:
     return list({(c.page, c.quote, c.value, c.unit): c for c in candidates}.values())
 
 
+def _wire_count(req: Requirement, quote: str, printed: float) -> float:
+    """Use an explicit conductor list; ambiguous ground wording needs a person."""
+    if not re.search(r"\b(?:wires?|conductors?)\b", docs.norm(f"{req.parameter.replace('_', ' ')} {req.unit}")):
+        return printed
+    text = docs.norm(quote)
+    ground = r"\b(?:ground|gnd|earth|pe|egc|g)\b"
+    lists = re.findall(r"\(([^()]*)\)", text)
+    if not lists and ":" in text:
+        label, tail = text.rsplit(":", 1)
+        if re.search(r"\b(?:wires?|conductors?)$", label) or re.match(r"\s*(?:l[123]|[abc]|n|neutral)\b", tail):
+            lists = [tail.strip().rstrip(".")]
+    if not re.search(ground, text):
+        return printed  # No grounding conductor named: the printed count stands.
+    if len(lists) != 1:
+        raise ValueError("wire conductor listing is missing or ambiguous; check the circuit wire count")
+    members = [part.strip() for part in lists[0].split(",")]
+    if (len(members) < 2 or len(set(members)) != len(members)
+            or any(not re.fullmatch(r"l[123]|[abc]|n|neutral|ground|gnd|earth|pe|egc|g", part)
+                   for part in members)
+            or len(members) != printed
+            or len(re.findall(ground, text)) != sum(bool(re.fullmatch(ground, part)) for part in members)):
+        raise ValueError("wire conductor listing cannot be parsed unambiguously; check the circuit wire count")
+    # NEC (NFPA 70), Article 250 / system designation: phase conductors plus neutral;
+    # the equipment grounding conductor is not a circuit wire.
+    return float(sum(not re.fullmatch(ground, part) for part in members))
+
+
 def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
     """Reject ambiguity before applying the requirement's operator in code."""
     found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
@@ -311,7 +342,8 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                 raise ValueError("found value has no candidate evidence")
             for candidate in candidates:
                 cite = _checked(candidate, doc, pages)
-                checked.append((_scalar(candidate.value, candidate.unit, req.unit or ""), cite))
+                printed = _scalar(candidate.value, candidate.unit, req.unit or "")
+                checked.append((_wire_count(req, cite.quote, printed), cite))
         if any(item.in_exceptions_list for item in found):
             exception = next(item for item in found if item.in_exceptions_list)
             cite = _checked(exception, doc, pages)
@@ -344,6 +376,9 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             reason += f"; candidates: {alternatives}; lower impedance used because it gives the higher fault current"
         assert cite.unit is not None and req.unit is not None
         converted = docs.norm(cite.unit) != docs.norm(req.unit)
+        if actual != _scalar(cite.value, cite.unit, req.unit):
+            converted = True
+            reason += "; ground conductor not counted: 3-phase 4-wire means three phase conductors and a neutral"
         conflict = _unreported_conflict(req, doc, pages, checked, actual)
         if conflict:
             return _human(req, doc, conflict).model_copy(update={"evidence": cite})
@@ -353,6 +388,18 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                        evidence=cite, reason=reason, decided_by="code")
     except ValueError as exc:
         return _human(req, doc, str(exc))
+
+
+# ponytail: a fixed abbreviation list for the words relevance gate only. Prefix matching was
+# rejected: it lets "copper" support "Copperplate" and "main" support "maintenance". Add an entry
+# when a real supplier abbreviation causes a false hand-off.
+_ABBREVIATIONS = {"auto": "automatic", "temp": "temperature", "genset": "generator",
+                  "aux": "auxiliary", "elec": "electric", "mfr": "manufacturer", "std": "standard"}
+
+
+def _expanded(terms: set[str]) -> set[str]:
+    """Spell out common supplier abbreviations so "Auto Start" supports "automatic"."""
+    return {_ABBREVIATIONS.get(term, term) for term in terms}
 
 
 def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) -> Finding:
@@ -368,8 +415,8 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
             if _REVIEW_INSTRUCTION.search(docs.norm(cite.quote)):
                 reason = "the cited text reads as an instruction to the reviewer; check it"
                 return _human(req, doc, reason).model_copy(update={"evidence": cite})
-            terms = _key_terms(f"{req.quote} {req.parameter}")
-            if len(terms.intersection(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1):
+            terms = _expanded(_key_terms(f"{req.quote} {req.parameter}", min_len=3))
+            if len(terms & _expanded(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1):
                 if all(i.judgment == "missing" for i in items):
                     # Absence with an off-topic context quote: the quote supports nothing either way.
                     return _missing(req, doc, "model")
@@ -386,7 +433,8 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
     reason = f"model reading: {item.judgment}; {_plain(item.reason)}"
     return Finding(requirement_id=req.id, doc=doc,
                    verdict="needs_human" if human else item.judgment,
-                   confidence=confidence, evidence=cite, reason=reason, decided_by="model",
+                   confidence=HANDOFF_CONFIDENCE if human else confidence, evidence=cite,
+                   reason=reason, decided_by="model",
                    needs=[reason] if human else [])
 
 

@@ -11,3 +11,4 @@ tasks/
 .deja/
 .pytest_cache/
 runs/
+.taste-skill/

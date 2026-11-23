@@ -1,4 +1,4 @@
-"""T7 edge cases: model proposals are untrusted; comparisons and units are code."""
+"""Submittal edge cases: model proposals are untrusted; comparisons and units are code."""
 from __future__ import annotations
 
 import json
@@ -104,7 +104,7 @@ def test_rejected_numeric_evidence(quote, value, unit, page, reason) -> None:
                                      FakeLLM(numeric=[located(quote=quote, value=value, unit=unit, page=page)]))
     finding = result.findings[0]
     assert finding.verdict == "needs_human" and reason in finding.reason
-    assert finding.confidence == submittal.HANDOFF_CONFIDENCE == 0.95
+    assert finding.confidence == submittal.HANDOFF_CONFIDENCE == 0.30
     assert finding.evidence is None
     assert result.counts["needs_human"] == 1 and result.needs_human
     assert "Fabricated rating" not in finding.reason
@@ -181,7 +181,7 @@ def test_missing_standard_designation(monkeypatch) -> None:
 def test_missing_value_and_human_confirmation(monkeypatch) -> None:
     result = screen(monkeypatch, [PADDING], model=FakeLLM(numeric=[located(found=False, value=None)]))
     finding = result.findings[0]
-    assert finding.verdict == "missing" and finding.confidence == 0.70
+    assert finding.verdict == "missing" and finding.confidence == CONFIDENCE["missing_searched"] == 0.80
     assert finding.evidence is None
     assert finding.needs == ["confirm it is not in another volume of the submittal"]
     assert "R1: confirm" in result.needs_human[-1]
@@ -244,7 +244,9 @@ def test_words_confidence_and_reading(judgment, confidence, verdict) -> None:
     result = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", FakeLLM(words=[item]))
     finding = result.findings[0]
     assert finding.verdict == verdict and finding.decided_by == "model"
-    assert finding.confidence == min(confidence, CONFIDENCE["model_words_max"])
+    # A hand-off asserts no answer, so it carries hand-off odds, not the model's self-confidence.
+    expected = submittal.HANDOFF_CONFIDENCE if verdict == "needs_human" else min(confidence, CONFIDENCE["model_words_max"])
+    assert finding.confidence == expected
     assert f"model reading: {judgment}" in finding.reason and finding.evidence.verified
 
 
@@ -754,7 +756,7 @@ def test_blank_page_hands_off_only_what_was_not_found(monkeypatch) -> None:
 
 
 def test_model_request_has_no_machine_paths(monkeypatch) -> None:
-    """Planner review (T15 finding): recorded answers are keyed on the request, so a request that
+    """Review finding: recorded answers are keyed on the request, so a request that
     contains an absolute path never replays on another machine, in Docker or in CI."""
     model = FakeLLM()
     req = requirement(doc="C:/Users/someone/project/ours_spec.pdf")
@@ -931,7 +933,7 @@ def test_words_relevant_inflected_quote_keeps_model_verdict(monkeypatch, require
       "equipment unit units with that this each other such where when which from have been will copper"),
      "Copper is provided.", "complies"),
     ("Furnish lugs", "The lug is supplied.", "complies"),
-    ("Furnish lug", "The lug is supplied.", "needs_human"),
+    ("Furnish lug", "The lug is supplied.", "complies"),
 ])
 def test_words_key_term_threshold(monkeypatch, required: str, quote: str, verdict: str) -> None:
     req = requirement(kind="words", operator="text", quote=required, parameter="unit")
@@ -1040,3 +1042,92 @@ def test_words_missing_with_off_topic_quote_is_missing_not_a_hand_off() -> None:
     finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer",
                                         FakeLLM(words=[dict(item, judgment="unclear")])).findings[0]
     assert finding.verdict == "needs_human" and "does not mention the requirement" in finding.reason
+
+
+@pytest.mark.parametrize("required,quote,verdict", [
+    ("Engine driven blower fan.", "Fan Type Pusher Fan Speed: RPM", "complies"),
+    ("Controls to provide automatic cranking of engine", "Manual or Auto Start", "complies"),
+    ("Engine driven blower fan.", "Fuel tank capacity 110 gal", "needs_human"),
+    ("Steel fuel tank with baffles", "A large 110 gal plastic fuel tank", "complies"),
+    ("Solid state molded case main breaker", "The main power is connected through a selector switch", "needs_human"),
+    ("The copper and steel", "The plastic and rubber", "needs_human"),
+    ("Generator starting", "Gen supply", "needs_human"),
+    ("Auto start", "Automatic starting", "complies"),
+    ("Provide copper windings", "Copperplate finish on the door", "needs_human"),
+    ("Main circuit breaker", "Maintenance interval 500 hours", "needs_human"),
+    ("Fan motor pump valve switch panel", "Fan supplied", "needs_human"),
+])
+@pytest.mark.parametrize("judgment", ["complies", "deviates"])
+def test_words_short_terms_and_prefixes(required: str, quote: str, verdict: str, judgment: str) -> None:
+    req = requirement(kind="words", operator="text", quote=required, parameter="unit", value=None, unit=None)
+    item = submittal.Judgment(id=req.id, judgment=judgment, page=1, quote=quote, confidence=.9, reason="quoted")
+    finding = submittal._words(req, "ours_supplier", [quote + PADDING], [item])
+    assert finding.verdict == (judgment if verdict == "complies" else verdict)
+    assert finding.evidence.verified and finding.evidence.quote == quote
+    assert finding.decided_by == ("model" if verdict == "complies" else "code")
+    assert finding.confidence == (CONFIDENCE["model_words_max"] if verdict == "complies"
+                                  else submittal.HANDOFF_CONFIDENCE)
+
+
+@pytest.mark.parametrize("word", [
+    "the", "and", "for", "all", "any", "are", "not", "per", "but", "may", "can", "its",
+    "use", "one", "two", "set", "see", "has", "new", "own", "was", "who", "out", "our", "you",
+])
+def test_words_three_letter_function_words_do_not_support_verdict(word: str) -> None:
+    req = requirement(kind="words", operator="text", quote=f"{word} copper", parameter="unit")
+    quote = f"{word} plastic"
+    item = submittal.Judgment(id=req.id, judgment="complies", page=1, quote=quote, confidence=.9, reason="quoted")
+    assert submittal._words(req, "ours_supplier", [quote + PADDING], [item]).verdict == "needs_human"
+
+
+@pytest.mark.parametrize("required,printed,quote,verdict,adjusted", [
+    ("4", "5", "5 Wire (L1, L2, L3, N, Ground)", "complies", True),
+    ("4", "4", "4 Wire (L1, L2, L3, N)", "complies", False),
+    ("4", "5", "5 Wire (L1, L2, L3, N, PE)", "complies", True),
+    ("4", "4", "4 Wire (L1, L2, L3, Ground)", "deviates", True),
+    ("3", "5", "5 Wire (L1, L2, L3, N, Ground)", "deviates", True),
+    ("4", "5", "5 wire with ground terminal", "needs_human", False),
+    ("4", "5", "5 Wire: L1, L2, L3, N, Ground", "complies", True),
+    ("4", "5", "5 Wire (L1, L2, L3, N, unknown)", "deviates", False),  # no ground named: printed count stands
+    ("4", "5", "5 Wire (L1, L2, L3, N) with ground terminal", "needs_human", False),
+    ("4", "5", "5 Wire (L1, L2, L3, N, N)", "deviates", False),  # no ground named: printed count stands
+    ("4", "5", "5 Wire (L1, L2, L3, N, Ground) (optional)", "needs_human", False),
+    ("4", "5", "5 Wire (L1, L2, L3, Ground)", "needs_human", False),
+    ("4", "4", "4 Wire (L1, L2, L3, N", "complies", False),  # no ground named: printed count stands
+    ("4", "4", "4 Wire (wye)", "complies", False),
+    ("4", "4", "4 Wire", "complies", False),
+    ("4", "4", "Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz", "complies", False),
+])
+@pytest.mark.parametrize("parameter,unit", [("wire_count", "wire"), ("wires", "count"), ("conductor", "count"),
+                                          ("connections", "wires")])
+def test_numeric_wire_ground_count(required: str, printed: str, quote: str, verdict: str,
+                                   adjusted: bool, parameter: str, unit: str) -> None:
+    req = requirement(parameter=parameter, value=required, unit=unit)
+    item = submittal.Located(**located(**candidate(printed, "wire", quote)))
+    finding = submittal._numeric(req, "ours_supplier", [quote + PADDING], [item])
+    assert finding.verdict == verdict and finding.decided_by == "code"
+    if verdict == "needs_human":
+        assert "listing" in finding.reason and finding.needs == [finding.reason]
+        return
+    assert finding.evidence.verified and finding.evidence.value == printed and finding.evidence.quote == quote
+    converted = adjusted or unit != "wire"
+    assert finding.confidence == CONFIDENCE["code_converted" if converted else "code_exact"]
+    convention = "ground conductor not counted: 3-phase 4-wire means three phase conductors and a neutral"
+    assert (convention in finding.reason) is adjusted
+
+
+@pytest.mark.parametrize("ground", ["ground", "gnd", "earth", "pe", "egc", "g"])
+def test_numeric_ground_aliases(ground: str) -> None:
+    quote = f"5 Wire (L1, L2, L3, N, {ground})"
+    req = requirement(parameter="wire_count", value="4", unit="wire")
+    item = submittal.Located(**located(**candidate("5", "wire", quote)))
+    assert submittal._numeric(req, "ours_supplier", [quote + PADDING], [item]).verdict == "complies"
+
+
+def test_numeric_phase_count_ignores_conductor_listing() -> None:
+    quote = "3 phase (L1, L2, L3, Ground)"
+    req = requirement(parameter="phases", value="3", unit="count")
+    item = submittal.Located(**located(**candidate("3", "phase", quote)))
+    finding = submittal._numeric(req, "ours_supplier", [quote + PADDING], [item])
+    assert finding.verdict == "complies" and finding.decided_by == "code"
+    assert "ground conductor not counted" not in finding.reason

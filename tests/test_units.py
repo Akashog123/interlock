@@ -1,4 +1,4 @@
-"""Every units row in BUILD_PLAN section 4, plus conservative boundary cases."""
+"""Unit parsing and conversion edge cases, plus conservative boundary cases."""
 import pytest
 
 from interlock import units
@@ -209,9 +209,10 @@ def test_compound_units_are_not_read_as_their_first_word(text):
     assert q.value is None and q.dim is None and "compound" in q.reason
 
 
-def test_fahrenheit_is_left_for_a_person():
-    # Needs an offset, not a factor; never converted with the wrong rule.
-    assert units.parse("350 degrees Fahrenheit")[0].dim is None
+def test_temperature_scales_are_not_converted():
+    assert convert(100, "degF", "degC") is None
+    assert convert(100, "degC", "degF") is None
+    assert convert(100, "degF", "degF") == 100
 
 
 def test_reinforcing_bar_is_not_a_pressure():
@@ -223,3 +224,101 @@ def test_per_followed_by_a_qualifier_keeps_the_unit(text, value):
     # EBMUD p.102: "125 kA per mode/250 kA per phase" is a current rating; only "per <unit>" is compound.
     q = units.parse(text)[0]
     assert q.value == pytest.approx(value) and q.reason is None
+
+
+@pytest.mark.parametrize("text,value", [
+    ("Minimum: 0 degrees F.", 0), ("Maximum: 100 degrees F.", 100),
+    ("100\u00b0F", 100), ("104 deg F", 104), ("40 \u00b0F", 40),
+    ("-20 degrees F", -20), ("minus 30 degrees F", -30),
+    ("350 degrees Fahrenheit", 350), ("32 degree F", 32), ("40 \u00b0 F", 40),
+])
+def test_fahrenheit_spellings(text, value):
+    q = parse(text)[0]
+    assert (q.value, q.unit, q.dim, q.reason) == (value, "degF", "temperature", None)
+
+
+@pytest.mark.parametrize("text", ["40 F", "Class H", "two sets of keys", "Three NO auxiliary contacts",
+                                  "two load tests", "one pole", "4-pole", "2-way", "level 2"])
+def test_non_units_stay_unresolved(text):
+    q = parse(text)[0]
+    assert q.value is None and q.dim is None and q.reason
+
+
+@pytest.mark.parametrize("text,value", [("1/2%", .5), ("plus 1/2%", .5),
+    ("steady state modulation not exceeding plus 1/2%", .5), ("1/3%", 1/3),
+    ("3/4 %", .75), ("7/8%", .875)])
+def test_proper_percent_fractions(text, value):
+    q = parse(text)[0]
+    assert (q.value, q.unit, q.reason) == (value, "%", None)
+
+
+@pytest.mark.parametrize("text", ["plus or minus 1/2%", "10/15%", "0/2%", "2/2%", "1/16%"])
+def test_other_percent_slashes_stay_ambiguous(text):
+    q = parse(text)[0]
+    assert q.value is None and q.reason == "slash values are ambiguous for this unit"
+
+
+def test_other_slashes_and_ratios_keep_their_meaning():
+    assert parse("277/480 V")[0].extra == {"line_neutral_v": 277, "wye": True}
+    assert parse("2/3 pitch")[0].value is None
+    assert parse("1/20th of ampere hour capacity")[0].value is None
+    assert [q.value for q in parse("50-50 water and ethylene glycol")] == [None]
+
+
+@pytest.mark.parametrize("text,value,unit", [
+    ("24 VDC", 24, "VDC"), ("24 Vdc", 24, "VDC"), ("24 V DC", 24, "VDC"),
+    ("24 volts DC", 24, "VDC"), ("0.024 kVDC", 24, "VDC"), ("0.024 kV DC", 24, "VDC"),
+    # Power ratings printed as plain "V" are AC, so an AC marking reads as V.
+    ("120 VAC", 120, "V"), ("120 Vac", 120, "V"), ("120 V AC", 120, "V"), ("120 volts AC", 120, "V"),
+    ("0.12 kVAC", 120, "V"), ("0.12 kilovolts AC", 120, "V"),
+])
+def test_voltage_current_types(text, value, unit):
+    q = parse(text)[0]
+    assert (q.value, q.unit, q.reason) == (value, unit, None)
+
+
+@pytest.mark.parametrize("source,target,expected", [
+    ("VDC", "VAC", None), ("VAC", "VDC", None), ("VDC", "V", None), ("V", "VDC", None),
+    ("VAC", "V", 24), ("V", "VAC", 24),
+    ("VDC", "VDC", 24), ("VAC", "VAC", 24), ("kVDC", "VDC", 24000),
+])
+def test_voltage_types_only_convert_within_their_type(source, target, expected):
+    assert convert(24, source, target) == expected
+    assert convert(.024, "kVDC", "VDC") == 24
+
+
+@pytest.mark.parametrize("text,value,unit", [
+    ("sub-base, 100-gallon fuel tank", 100, "gal"), ("a 2-hour test", 2/24, "day"),
+    ("5-year warranty", 5*365.2425, "day"), ("60-kW", 60, "kW"), ("480-volt", 480, "V"),
+])
+def test_hyphenated_recognised_units(text, value, unit):
+    q = parse(text)[0]
+    assert (q.value, q.unit, q.reason) == (value, unit, None)
+
+
+@pytest.mark.parametrize("value,word", list(enumerate(
+    ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"])))
+def test_number_words_before_units(value, word):
+    q = parse(f"{word} hours")[0]
+    assert q.value == pytest.approx(value/24) and q.unit == "day"
+
+
+@pytest.mark.parametrize("text,value,unit", [("not less than two hours", 2/24, "day"),
+    ("three minutes", 3/1440, "day"), ("one year", 365.2425, "day"), ("minus 5 V", -5, "V"),
+    ("minus approximately 5 V", 5, "V"), ("plus or minus 5 V", 5, "V")])
+def test_number_words_and_sign_scope(text, value, unit):
+    q = parse(text)[0]
+    assert (q.value, q.unit) == (value, unit)
+
+
+@pytest.mark.parametrize("text,key,value", [("3-phase", "phases", 3), ("4-wire", "wires", 4)])
+def test_hyphenated_phase_and_wire_paths(text, key, value):
+    q = parse(text)[0]
+    assert (q.value, q.unit, q.extra[key]) == (value, "count", value)
+
+
+def test_values_of_different_kinds_joined_by_to_are_two_values():
+    """A relay's "24 VDC to 120 VAC" is an input and an output, not a range."""
+    assert [(q.value, q.unit, q.reason) for q in parse("relays (24 VDC to 120 VAC) as required")] == [
+        (24, "VDC", None), (120, "V", None)]
+    assert [(q.low, q.high, q.unit) for q in parse("24 V to 120 V")] == [(24, 120, "V")]

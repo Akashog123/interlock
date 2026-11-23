@@ -119,6 +119,80 @@ def test_best_overlap_first_and_one_to_one() -> None:
     assert len(scorecard.requirement_matches(gold[:1], pred * 2)) == 1
 
 
+def test_compound_contains_three_atoms() -> None:
+    gold = [{"page": 1, "quote": q, "kind": "words"}
+            for q in ("Brushless", "permanent magnet", "Class H insulation")]
+    pred = [{"page": 1, "quote": "BRUSHLESS, permanent\nmagnet, Class H insulation.", "kind": "words"}]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0), (1, 0), (2, 0)]
+
+
+@pytest.mark.parametrize(("quote", "page", "doc", "kind", "value"), [
+    ("Unrelated enclosure", 1, "ours_spec", "words", None),
+    ("Class H insulation", 3, "ours_spec", "words", None),
+    ("Class H insulation", 1, "ours_other", "words", None),
+    ("Class H insulation", 1, "ours_spec", "numeric", "500"),
+    ("", 1, "ours_spec", "words", None),
+    ("Brushless, Class H insulation", 1, "ours_spec", "words", None),
+])
+def test_containment_guards(quote: str, page: int, doc: str, kind: str, value: str | None) -> None:
+    pred = [{"page": 1, "quote": "Brushless, Class H insulation", "doc": "ours_spec", "kind": "words"}]
+    gold = [{**pred[0]}, {"page": page, "quote": quote, "kind": kind, "value": value, "unit": "kVA"}]
+    assert scorecard.requirement_matches(gold, pred, doc) == ([] if doc == "ours_other" else [(0, 0)])
+
+
+@pytest.mark.parametrize(("kinds", "quotes", "chosen"), [
+    (["numeric", "words"], ["atom x", "atom longer"], 1),
+    (["words", "words"], ["atom longer", "atom x"], 1),
+    (["words", "words"], ["atom x", "atom y"], 0),
+])
+def test_containment_candidate_order(kinds: list[str], quotes: list[str], chosen: int) -> None:
+    pred = [{"page": 1, "quote": quote, "kind": kind} for quote, kind in zip(quotes, kinds)]
+    # Exact rows consume both predictions in the first pass, leaving only the atom.
+    gold = [{"page": 1, "quote": quote, "kind": "words"} for quote in quotes]
+    gold.append({"page": 2, "quote": "ATOM", "kind": "words"})
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0), (1, 1), (2, chosen)]
+
+
+@pytest.mark.parametrize("pred_kind", ["words", "numeric"])
+def test_numeric_atom_requires_matching_numbers(pred_kind: str) -> None:
+    pred = [{"page": 1, "quote": "Capacity 500 kVA, brushless", "kind": pred_kind,
+             "value": "750", "unit": "kVA"}]
+    gold = [{"page": 1, "quote": pred[0]["quote"], "kind": "words"},
+            {"page": 1, "quote": "Capacity 500 kVA", "kind": "numeric", "value": "500", "unit": "kVA"}]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
+    pred[0].update(kind="numeric", value="500")
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0), (1, 0)]
+
+
+@pytest.mark.parametrize("atoms", [2, 3])
+def test_compound_scoring_counts_atoms_and_distinct_predictions(case: tuple[Path, Path], atoms: int) -> None:
+    gold, pred = case
+    extract = edit(pred, "extract.json")
+    compound = extract["requirements"][1]
+    extract["requirements"] = [compound]
+    save(pred / "extract.json", extract)
+    quotes = ["Windings shall be copper", "suitable for continuous operation.", "shall be copper and suitable"]
+    requirements = [{"id": f"G{i}", "page": compound["page"], "quote": quote, "kind": "words"}
+                    for i, quote in enumerate(quotes[:atoms])]
+    findings = [{"requirement": row["id"], "doc": "ours_supplier",
+                 "verdict": "complies" if i == 1 else "missing"} for i, row in enumerate(requirements)]
+    for name, rows in (("requirements", requirements), ("findings", findings)):
+        (gold / f"{name}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    output = edit(pred, "submittal_ours_supplier.json")
+    finding = output["findings"][1]
+    finding.update(verdict="missing", evidence=None)
+    output["findings"] = [finding]
+    save(pred / "submittal_ours_supplier.json", output)
+    report = scorecard.score_set(gold, pred)
+    metrics = report["metrics"]
+    assert (metrics["A1"]["value"], metrics["A1"]["matched"]) == (1, atoms)
+    assert (metrics["A2"]["value"], metrics["A2"]["matched"], metrics["A2"]["total"]) == (1, 1, 1)
+    assert metrics["A3"]["count"] == atoms
+    assert metrics["A3"]["value"] == pytest.approx((atoms - 1) / atoms)
+    assert metrics["A4"]["value"] == 0
+    assert report["dangerous_errors"] == []
+
+
 @pytest.mark.parametrize(("value", "unit", "expected"), [
     ("0.5", "MVA", True), ("500000", "VA", True), ("500,000", "VA", True), ("0.6", "MVA", False),
     ("500", "kV", False), ("500", "unknown", False), (None, "kVA", False),

@@ -1,4 +1,4 @@
-"""T13 acceptance cases: request content, workbook rows, and inert PDF text."""
+"""Export acceptance cases: request content, workbook rows, and inert PDF text."""
 from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path

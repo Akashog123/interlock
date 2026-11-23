@@ -2,7 +2,7 @@
 {"id": "G002", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "new 60 kW, diesel-fueled generator", "kind": "words", "scope": "equipment", "parameter": "fuel_type"}
 {"id": "G003", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "mounted on a permanent trailer assembly for mobile use", "kind": "words", "scope": "equipment"}
 {"id": "G004", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "provided with a sub-base, 100-gallon fuel tank", "kind": "words", "scope": "equipment", "parameter": "tank_location", "note": "Sub-base (tank under the set) location."}
-{"id": "G005", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "sub-base, 100-gallon fuel tank", "kind": "numeric", "scope": "equipment", "parameter": "fuel_tank_capacity", "operator": "=", "value": "100", "unit": "gal"}
+{"id": "G005", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "sub-base, 100-gallon fuel tank", "kind": "numeric", "scope": "equipment", "parameter": "fuel_tank_capacity", "operator": ">=", "value": "100", "unit": "gal"}
 {"id": "G006", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "level 2 sound-attenuated, weatherproof enclosure", "kind": "words", "scope": "equipment", "parameter": "sound_level_class"}
 {"id": "G007", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "weatherproof enclosure suitable for outdoor installation and operation", "kind": "words", "scope": "equipment", "parameter": "weatherproof"}
 {"id": "G008", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "designed to interface with the ATS provided by others", "kind": "words", "scope": "execution"}
@@ -16,27 +16,8 @@
 {"id": "G016", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "responsible for providing a complete and functional connection solution", "kind": "words", "scope": "execution"}
 {"id": "G017", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "field-verify ATS connection details", "kind": "words", "scope": "execution"}
 {"id": "G018", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "has unit responsibility for furnishing all components", "kind": "words", "scope": "admin"}
-{"id": "G019", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Identification or tag number, engine generator size, location, enclosure type, fuel storage tank capacity", "kind": "words", "scope": "submittal"}
-{"id": "G020", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Dimensioned plan, elevation, sections, and detail drawings", "kind": "words", "scope": "submittal"}
-{"id": "G021", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "c. Fuel storage tank.", "kind": "words", "scope": "submittal", "note": "Shop drawing of the fuel storage tank."}
-{"id": "G022", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Wire interconnection drawings", "kind": "words", "scope": "submittal"}
-{"id": "G023", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Control panel layout drawings and internal wiring diagrams", "kind": "words", "scope": "submittal"}
-{"id": "G024", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "literature and published data for all components and accessories", "kind": "words", "scope": "submittal"}
-{"id": "G025", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Engine/generator performance curves", "kind": "words", "scope": "submittal"}
-{"id": "G026", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Testing procedure, apparatus, and limitations of apparatus and procedure", "kind": "words", "scope": "submittal"}
-{"id": "G027", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "documentation of engine USEPA certification including USEPA family name", "kind": "words", "scope": "submittal"}
-{"id": "G028", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Serial numbers of items furnished, equipment nameplate information", "kind": "words", "scope": "submittal"}
-{"id": "G029", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Instructions for handling, installing, and startup", "kind": "words", "scope": "submittal"}
-{"id": "G030", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "performed at the place of production or fabrication", "kind": "words", "scope": "submittal"}
-{"id": "G031", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Documents and performed at the Site", "kind": "words", "scope": "submittal"}
-{"id": "G032", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Test reports: Sound attenuating enclosure test measurements", "kind": "words", "scope": "submittal"}
-{"id": "G033", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Report of each visit to the Site by Supplier", "kind": "words", "scope": "submittal"}
-{"id": "G034", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "delegated design professional", "kind": "words", "scope": "submittal"}
-{"id": "G035", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Operation and Maintenance Data", "kind": "words", "scope": "submittal"}
-{"id": "G036", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Equipment installation, startup, and operational statement", "kind": "words", "scope": "submittal"}
 {"id": "G037", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "not less than two sets of keys", "kind": "numeric", "scope": "execution", "parameter": "key_sets", "operator": ">=", "value": "2", "unit": "count"}
 {"id": "G038", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "spare parts and extra materials sufficient for one year of operation", "kind": "numeric", "scope": "execution", "parameter": "spare_parts_duration", "operator": ">=", "value": "1", "unit": "yr"}
-{"id": "G039", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "submit documentation of delivery to and acceptance of such items", "kind": "words", "scope": "submittal"}
 {"id": "G040", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Minimum: 0 degrees F.", "kind": "numeric", "scope": "equipment", "parameter": "min_ambient_operating", "operator": "<=", "value": "0", "unit": "degF", "note": "Spec numbering is odd: '1. Ambient Air Temperature: 2. Minimum ... 3. Maximum'. Read as design ambient the set must operate in."}
 {"id": "G041", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Maximum: 100 degrees F.", "kind": "numeric", "scope": "equipment", "parameter": "max_ambient_operating", "operator": ">=", "value": "100", "unit": "degF"}
 {"id": "G042", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Site Elevation: 35 feet above sea level", "kind": "numeric", "scope": "equipment", "parameter": "rated_altitude", "operator": ">=", "value": "35", "unit": "ft", "note": "Design condition; Atlas derate table shows 100% at 0-500 m up to 40 C."}

@@ -127,9 +127,12 @@ def _quantities(proposal: ProposedRequirement) -> list[units.Quantity]:
         bare_in = docs.norm(proposal.unit).rstrip(".") == "in"
         text = f"{text} {'inch' if bare_in else proposal.unit}"
         parsed = units.parse(text)
-    elif not proposal.unit and len(parsed) == 1 and parsed[0].dim is None and "number" in parsed[0].extra:
+    elif not proposal.unit and len(parsed) == 1 and parsed[0].dim is None:
         # No unit from the model: use the quote's own printing of that exact number, if unique.
-        number = parsed[0].extra["number"]
+        number = parsed[0].extra.get("number")
+        if number is None:
+            # A word like "two" becomes numeric only if the quote also prints a recognised unit.
+            number = units.parse(f"{text} count")[0].value
 
         def printed_number(q: units.Quantity) -> float | None:
             m = re.match(r"[+-]?\d[\d.,]*|\.\d+", q.text)
@@ -184,16 +187,37 @@ def _checked_value(cite: Cite, pages: list[str], value: float, unit: str, shown:
     return False
 
 
+def _within_bound(quote: str, quantity: units.Quantity) -> bool:
+    """Tie 'within' to the next nearby quantity, rather than a place phrase."""
+    text = docs.norm(quote, lower=False)
+    for match in re.finditer(r"\bwithin\s+(?:[a-z]+\s+){0,3}(?=[+-]?(?:\d|\.\d))", text, re.IGNORECASE):
+        bound = units.parse(text[match.end():])[0]
+        if (bound.dim == quantity.dim and bound.unit == quantity.unit
+                and bound.value is not None and bound.value == quantity.value):
+            return True
+    return False
+
+
+# Words that make a temperature a condition the equipment must withstand, not a rating it carries.
+_SITE_CONDITION = re.compile(r"\b(?:ambient|site|outdoor|environment\w*|weather|freez\w*|down to|design temperature)\b")
+
+
 def _operator(quote: str, quantity: units.Quantity) -> Operator | None:
     """Source cues, rather than a model's comparison, set numeric operators."""
     if quantity.low is not None:
         return "range" if any(q.unit == quantity.unit and q.low == quantity.low and
                               q.high == quantity.high for q in _quote_quantities(quote)) else None
     text = docs.norm(quote)
-    lower = re.search(r"\b(minimum|not less than|at least|or greater)\b|>=|≥", text)
-    upper = re.search(r"\b(maximum|not to exceed|not more than|or less)\b|<=|≤", text)
+    lower = re.search(
+        r"\b(minimum(?: of)?|not less than|no less than|at least|or more|or higher|or greater|or better)\b|>=|≥", text)
+    upper = bool(re.search(
+        r"\b(maximum(?: of)?|not to exceed|not exceeding|not more than|no more than|up to|or less|or lower)\b|<=|≤",
+        text)) or _within_bound(quote, quantity)
     if lower and upper:
         return None
+    # A warranty or guarantee period is a minimum: longer coverage meets the requirement.
+    if not upper and quantity.dim == "time" and re.search(r"\b(?:warrant|guarantee)\w*\b", text):
+        return ">="
     # A short-circuit, interrupting or withstand rating is a minimum: equipment rated higher
     # meets it (UL 891 / UL 489 ratings are "at least" values). Capacity stays "=".
     if not upper and quantity.dim == "current" and re.search(
@@ -333,6 +357,12 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         operator = _operator(proposal.quote, q)
         if operator is None:
             result.needs_human.append(f"{item.id}: comparison cues are ambiguous; check the comparison")
+            return [Requirement(**base)]
+        if q.dim == "temperature" and _SITE_CONDITION.search(docs.norm(f"{proposal.quote} {proposal.parameter.replace('_', ' ')}")):
+            # "Minimum: 0 degrees F" ambient means the equipment must work that cold: its own limit
+            # must be at or below 0, the reverse of what "minimum" says for a rating. Kept in words.
+            result.needs_human.append(f"{item.id}: a site or ambient temperature is a range the equipment "
+                                      "must cover; check the direction")
             return [Requirement(**base)]
         low = q.low if operator == "range" else q.value
         high = q.high if operator == "range" else None

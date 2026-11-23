@@ -1,4 +1,4 @@
-"""Service trust boundaries, orchestration and the BUILD_PLAN server edge matrix."""
+"""Service trust boundaries, orchestration and server edge cases."""
 from __future__ import annotations
 
 import hashlib
@@ -66,7 +66,7 @@ def demo(folder: Path) -> tuple[list[PackageRecord], list[Link]]:
 
 
 def fake_export(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub only the parallel T13 boundary, keeping its exact planned signatures."""
+    """Stub only the export boundary, keeping its exact signatures."""
     def to_xlsx(path: Path, *, extract=None, submittals=(), interfaces=None, changes=None, level=None) -> Path:
         from openpyxl import Workbook
         assert changes is None or isinstance(changes, service.ChangeResult)

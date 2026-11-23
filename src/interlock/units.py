@@ -32,17 +32,23 @@ class Quantity:
     reason: str | None = None
 
 
-# SI decimal prefixes (BIPM SI Brochure); temperature stays in degrees Celsius.
+# SI decimal prefixes (BIPM SI Brochure); temperature scales remain separate.
 _UNITS = {
     "va": (0.001, "kVA", "apparent_power"),
     "kva": (1, "kVA", "apparent_power"),
     "mva": (1000, "kVA", "apparent_power"),
     "v": (1, "V", "voltage"), "kv": (1000, "V", "voltage"),
+    # IEC 60050 distinguishes direct and alternating voltage. Power ratings printed as plain "V"
+    # are AC, so VAC is V; a DC voltage is its own unit and never equals an AC one.
+    "vdc": (1, "VDC", "voltage_dc"), "kvdc": (1000, "VDC", "voltage_dc"),
     "a": (0.001, "kA", "current"), "ka": (1, "kA", "current"),
     "%": (1, "%", "percent"), "hz": (1, "Hz", "frequency"),
     "w": (0.001, "kW", "real_power"),
     "kw": (1, "kW", "real_power"), "mw": (1000, "kW", "real_power"),
     "degc": (1, "degC", "temperature"),
+    "degf": (1, "degF", "temperature"),
+    # NIST SP 811: gallon is a volume unit. Keep gallons without assuming US or imperial litres.
+    "gal": (1, "gal", "volume"),
     "count": (1, "count", "count"),
     # Time in days. Gregorian mean year 365.2425 d, month = year/12; exact enough for warranty
     # and lead-time comparisons, and "5 years" vs "60 months" compare equal.
@@ -72,6 +78,14 @@ _ALIASES = {
     "aic": "a", "percent": "%", "°c": "degc", "° c": "degc",
     "c": "degc", "degrees c": "degc", "degree c": "degc",
     "degrees celsius": "degc", "degree celsius": "degc", "deg c": "degc",
+    "°f": "degf", "° f": "degf", "deg f": "degf",
+    "degrees f": "degf", "degree f": "degf",
+    "degrees fahrenheit": "degf", "degree fahrenheit": "degf",
+    "v dc": "vdc", "volt dc": "vdc", "volts dc": "vdc", "kv dc": "kvdc",
+    "v ac": "v", "volt ac": "v", "volts ac": "v", "kv ac": "kv",
+    "kilovolt dc": "kvdc", "kilovolts dc": "kvdc",
+    "kilovolt ac": "kv", "kilovolts ac": "kv",
+    "gallon": "gal", "gallons": "gal",
     "ph": "count", "phase": "count", "phases": "count",
     "ø": "count", "φ": "count", "wire": "count", "wires": "count",
     "hertz": "hz", "vac": "v", "kvac": "kv", "dba": "db",
@@ -89,12 +103,15 @@ _CANONICAL = {norm(c): (1.0, c, d) for _, c, d in _UNITS.values()}
 _DENOMINATORS = {"ton", "square", "sq", "cubic", "linear", "lb", "lbs", "pound", "pounds", "kg",
                  "gallon", "gallons", "foot", "feet", "meter", "metre", "liter", "litre"}
 _NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
+_NUMBER_WORDS = {word: str(n) for n, word in enumerate(
+    ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"))}
 _UNIT = "(?:" + "|".join(
     re.escape(u).replace(r"\ ", r"\s+")
     for u in sorted(_UNITS.keys() | _ALIASES.keys(), key=len, reverse=True)
 ) + r")(?![a-z])"
 _TOKEN = re.compile(
     rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{_NUMBER})"
+    # A hyphen joins number and unit only when the following token is a recognised unit.
     rf"(?:\s*-?\s*(?P<u1>{_UNIT}))?"
     rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{_NUMBER}))?"
     rf"(?:\s*(?P<u2>{_UNIT}))?", re.IGNORECASE,
@@ -127,6 +144,9 @@ def convert(value: float, unit_from: str, unit_to: str) -> float | None:
     """Convert compatible dimensions; never treat power as voltage or current."""
     source, target = _unit(unit_from), _unit(unit_to)
     if source is None or target is None or source[2] != target[2]:
+        return None
+    # ponytail: no F<->C conversion (absolute vs rise is ambiguous); add when a caller can say which
+    if source[2] == "temperature" and source[1] != target[1]:
         return None
     result = value * source[0] / target[0]
     return result if math.isfinite(result) else None
@@ -223,6 +243,15 @@ def parse(text: str) -> list[Quantity]:
     source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
                     lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
                     norm(text, lower=False))
+    # Only a proper fraction directly before % has this meaning (tolerances stay unresolved).
+    source = re.sub(r"\b(plus\s+or\s+minus\s+)?(\d+)/(2|3|4|8)(?=\s*%)",
+                    lambda m: str(int(m[2]) / int(m[3])) if not m[1] and 0 < int(m[2]) < int(m[3]) else m[0],
+                    source, flags=re.IGNORECASE)
+    source = re.sub(rf"\b(plus\s+or\s+)?minus\s+(?={_NUMBER})",
+                    lambda m: m[0] if m[1] else "-", source, flags=re.IGNORECASE)
+    # Word counts of objects stay words; only recognised units admit number words.
+    source = re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\s+(?={_UNIT})",
+                    lambda m: _NUMBER_WORDS[m[1].lower()] + " ", source, flags=re.IGNORECASE)
     # Shop fractions before a unit ("1/2-inch", "3/8-in"); binary denominators only, so "277/480 V"
     # keeps its wye meaning. A hyphen-attached "in" is inches ("1-in high"); a bare "in" is not.
     source = re.sub(r"(?<![\d/.])(\d+)/(2|4|8|16|32|64)\b(?=\s*-?\s*[a-z\"])",
@@ -244,6 +273,12 @@ def parse(text: str) -> list[Quantity]:
             and (match["u2"] or match["u1"] or "").lower() == "w"
         )
         q = _quantity(match, source, wires)
+        if q.reason == "range units have different dimensions" and match["sep"] and {
+                (_unit(match["u1"]) or (0, "", ""))[2], (_unit(match["u2"]) or (0, "", ""))[2]} == {"voltage", "voltage_dc"}:
+            # "24 VDC to 120 VAC" names two values (a relay's input and output), not a range.
+            quantities += parse(source[match.start():match.start("sep")]) + parse(source[match.start("b"):match.end()])
+            previous, previous_end = quantities[-1], match.end()
+            continue
         if q.dim == "current" and re.match(r"\s*(?:rms\s+)?asym(?:metrical|\.)?\b",
                                            source[match.end():], re.IGNORECASE):
             q.value, q.low, q.high = None, None, None

@@ -1,7 +1,7 @@
 """The shared data contract. Every tool reads and writes these models, so one
 tool's output feeds the next tool's input without glue code.
 
-Change this file only through the planner. Tools must not add fields locally.
+Change this file deliberately: every tool and the UI read it. Tools must not add fields locally.
 
 Conventions
 - Pages are 1-based. A doc id is the PDF file stem (data/raw/<doc>.pdf).
@@ -27,7 +27,10 @@ Operator = Literal["=", ">=", "<=", "range", "standard", "text"]
 DecidedBy = Literal["code", "model", "none"]
 
 # Confidence policy. Starting points, replaced by the reliability table from
-# hand labels once eval/scorecard.py has enough labels (target 100+).
+# hand labels once eval/scorecard.py has enough labels (target 100+). Set 24 Nov from
+# checked practice-set labels, four live runs, rounded to 0.05: words read by the model were
+# right 71% of the time (52/73), "not found" 82-86% (1233/1496), hand-offs 27% (29/109).
+# The blind set is the check that these were not fitted to one document.
 CONFIDENCE = {
     "screen_pass": 0.90,
     "screen_investigate": 0.80,
@@ -37,8 +40,8 @@ CONFIDENCE = {
     "award_not_checked": 0.0,
     "code_exact": 0.95,      # numeric, quote verified, same unit, compared in code
     "code_converted": 0.90,  # numeric, quote verified, unit converted in code
-    "model_words_max": 0.80,  # words requirement judged by the model: model score capped here
-    "missing_searched": 0.70,  # value not found anywhere in the document
+    "model_words_max": 0.70,  # words requirement judged by the model: model score capped here
+    "missing_searched": 0.80,  # value not found anywhere in the document
     "requirement_numeric": 0.90,  # extracted requirement: quote verified, value and unit parsed in code
     "requirement_words": 0.80,  # extracted requirement in words: quote verified, classified by the model
     "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)

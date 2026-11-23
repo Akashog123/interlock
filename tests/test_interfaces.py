@@ -586,7 +586,7 @@ def test_invalid_source_wiring_and_frequency(name: str, value: float) -> None:
 
 
 def test_two_fed_boards_raise_no_cross_pair_questions() -> None:
-    """Planner review: T1->SB1 and T2->SB2 linked must not ask about T1->SB2 or T2->SB1."""
+    """Review finding: T1->SB1 and T2->SB2 linked must not ask about T1->SB2 or T2->SB1."""
     t1, t2 = transformer().model_copy(update={"package": "t1"}), transformer().model_copy(update={"package": "t2"})
     b1, b2 = board().model_copy(update={"package": "sb1"}), board().model_copy(update={"package": "sb2"})
     results = rules.check_interfaces([t1, t2, b1, b2], [caller(t1, b1), caller(t2, b2)])

@@ -42,6 +42,8 @@ def pages_for(doc: str, gold: Path | None = None) -> list[str]:
     return pages
 
 
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                 "eleven", "twelve")
 _NUMBER = re.compile(r"(?<![\w.,])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\d|[.,]\d)")
 
 
@@ -85,7 +87,13 @@ def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | 
             return f"quote not found on page {cite.page}"
         context = raw if "value" in raw else parent
         if context.get("kind") != "words" and context.get("unit") != "bool":
-            numbers = {Decimal(token.replace(",", "")) for token in _NUMBER.findall(quote)}
+            # Read a directly printed sign word independently; tolerance words retain their meaning.
+            numeric_quote = re.sub(r"\b(plus\s+or\s+)?minus\s+(?=\d|\.\d)",
+                                   lambda m: m[0] if m[1] else "-", quote)
+            # Number words ("one year", "two hours") are read here too, independently of units.
+            numeric_quote = re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\b",
+                                   lambda m: str(_NUMBER_WORDS.index(m[1].lower())), numeric_quote, flags=re.IGNORECASE)
+            numbers = {Decimal(token.replace(",", "")) for token in _NUMBER.findall(numeric_quote)}
             numbers |= _fractions(quote)
             for key in ("value", "value_max"):
                 value = context.get(key)

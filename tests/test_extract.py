@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from openai import APITimeoutError, RateLimitError
 
-from interlock import docs, extract, llm
+from interlock import docs, extract, llm, units
 from interlock.schema import CONFIDENCE, NEEDS_HUMAN_BELOW, ExtractResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -307,11 +307,65 @@ def test_value_elsewhere_on_page_does_not_prove_quote() -> None:
 @pytest.mark.parametrize("cue, expected", [
     ("minimum", ">="), ("not less than", ">="), ("at least", ">="), ("or greater", ">="),
     ("maximum", "<="), ("not to exceed", "<="), ("not more than", "<="), ("or less", "<="),
+    ("no less than", ">="), ("or more", ">="), ("or higher", ">="), ("or better", ">="),
+    ("minimum of", ">="), ("not exceeding", "<="), ("no more than", "<="), ("up to", "<="),
+    ("or lower", "<="), ("maximum of", "<="),
     ("", "="),
 ])
 def test_operator_cues_override_model(cue: str, expected: str) -> None:
     result = run(proposed(f"Capacity shall be {cue} 500 kVA.", operator="<=" if expected == ">=" else ">="))
     assert result.requirements[0].operator == expected
+
+
+@pytest.mark.parametrize("quote, quantity, expected", [
+    ("Provide 1-year standard warranty", "1 year", ">="),
+    ("Warranty: 5 years or 5000 hours, whichever occurs first", "5 year", ">="),
+    ("Guarantee period of 24 months", "24 month", ">="),
+    ("Speed control within 1% of rated speed", "1 %", "<="),
+    ("Steady state modulation not exceeding plus 1/2%", "0.5 %", "<="),
+    ("Sound level no more than 75 dBA at 7 m", "75 dBA", "<="),
+    ("Capacity of 100 kVA or more", "100 kVA", ">="),
+    ("Mounted within the enclosure, 60 Hz", "60 Hz", "="),
+    ("Minimum 50 kW, maximum 80 kW stated in one quote", "50 kW", None),
+    ("Delivery within 30 days", "30 day", "<="),
+    ("480 V, 3 phase", "480 V", "="),
+    ("Warranted for 2 years", "2 year", ">="),
+    ("Guaranteed for 12 months", "12 month", ">="),
+    ("Warranty maximum of 2 years", "2 year", "<="),
+    ("Warranty minimum 1 year and not exceeding 2 years", "1 year", None),
+    ("Guaranteed output of 100 kVA", "100 kVA", "="),
+    ("Minimum delivery period within 30 days", "30 day", None),
+    ("Mounted within 10 feet of the generator, 60 Hz", "60 Hz", "="),
+    ("Control within 1%, supply 60 Hz", "60 Hz", "="),
+    ("Delivery WITHIN a period of 30 days", "30 day", "<="),
+    ("Delivery within\n30\u00a0days", "30 day", "<="),
+    ("Capacity within 0.5 MVA", "500 kVA", "<="),
+    ("Speed control within 2% of rated speed", "1 %", "="),
+    ("Minimums and maximums for 100 kVA", "100 kVA", "="),
+    ("Capacity of 100 kVA or moreover specified", "100 kVA", "="),
+    ("Delivery within the enclosure; period 30 days", "30 day", "="),
+    ("Short-circuit withstand rating 65 kA", "65 kA", ">="),
+    ("Short-circuit rating maximum 65 kA", "65 kA", "<="),
+])
+def test_bound_wording_operator(quote: str, quantity: str, expected: str | None) -> None:
+    parsed = units.parse(quantity)[0]
+    assert parsed.value is not None and parsed.dim is not None
+    assert extract._operator(quote, parsed) == expected
+
+
+@pytest.mark.parametrize("quote, value, unit, expected", [
+    ("Provide 1-year standard warranty", "1", "year", ">="),
+    ("Guarantee period of 24 months", "24", "month", ">="),
+    ("Speed control within 1% of rated speed", "1", "%", "<="),
+    ("Delivery within 30 days", "30", "day", "<="),
+    ("Mounted within 10 feet of the generator, 60 Hz", "60", "Hz", "="),
+])
+def test_bound_wording_verified_extraction(quote: str, value: str, unit: str, expected: str) -> None:
+    result = run(proposed(quote, value=value, unit=unit))
+    matching = [r for r in result.requirements if r.unit == unit]
+    assert len(matching) == 1
+    assert matching[0].verified and matching[0].operator == expected
+    assert not result.needs_human
 
 
 @pytest.mark.parametrize("quote, value, value_max, unit, low, high", [
@@ -338,7 +392,7 @@ def test_ranges_override_model(quote: str, value: str, value_max: str | None,
     ("Capacity Rating: 500 kVA", "500", None, "500", "kVA"),
 ])
 def test_value_kept_in_printed_unit(quote: str, value: str, unit: str | None, expected: str, shown: str) -> None:
-    """Verified in canonical units, stored as printed (planner review: 200 A showed as 0.2 kA,
+    """Verified in canonical units, stored as printed (review finding: 200 A showed as 0.2 kA,
     5 years as 1826 days; "A rms symmetrical" made the short-circuit rating unreadable)."""
     result = run(proposed(quote, value=value, unit=unit))
     assert (result.requirements[0].kind, result.requirements[0].value, result.requirements[0].unit) == ("numeric", expected, shown)
@@ -767,3 +821,76 @@ def test_long_sentence_repeated_on_a_page_is_not_a_row_question() -> None:
     result = run(proposed(sentence, parameter="working_pressure", value="1207", unit="kPa"),
                  text=f"Flanged valve. {sentence}\nGrooved valve. {sentence}")
     assert not any("times on the page" in note for note in result.needs_human), result.needs_human
+
+
+@pytest.mark.parametrize("quote,value,unit,expected_value,expected_unit,operator", [
+    ("Minimum: 0 degrees F.", "0", None, "0", "degF", ">="),
+    ("Maximum: 100 degrees F.", "100", None, "100", "degF", "<="),
+    ("Temperature: 100\u00b0F", "100", None, "100", "degF", "="),
+    ("Temperature: 104 deg F", "104", "deg F", "104", "deg F", "="),
+    ("Temperature: 40 \u00b0F", "40", None, "40", "degF", "="),
+    ("Temperature: -20 degrees F", "-20", None, "-20", "degF", "="),
+    ("Temperature: minus 30 degrees F", "-30", None, "-30", "degF", "="),
+    ("steady state modulation not exceeding plus 1/2%", "1/2", "%", "0.5", "%", "<="),
+    ("Control voltage: 24 VDC", "24", None, "24", "VDC", "="),
+    ("Control voltage: 120 VAC", "120", None, "120", "V", "="),  # AC reads as V
+    ("Control voltage: 24 Vdc", "24", "Vdc", "24", "Vdc", "="),
+    ("Control voltage: 24 V DC", "24", None, "24", "VDC", "="),
+    ("Control voltage: 120 volts AC", "120", "volts AC", "120", "volts AC", "="),
+    ("sub-base, 100-gallon fuel tank", "100", None, "100", "gal", "="),
+    ("a 2-hour test", "2", "hour", "2", "hour", "="),
+    ("5-year warranty", "5", "year", "5", "year", ">="),
+    ("not less than two hours", "two", "hours", "2", "hours", ">="),
+    ("not less than two hours", "2", None, "0.083333333", "day", ">="),
+    ("not less than two hours", "two", None, "0.083333333", "day", ">="),
+    ("Rated power: 60-kW", "60", None, "60", "kW", "="),
+    ("Rated voltage: 480-volt", "480", None, "480", "V", "="),
+])
+def test_real_numeric_spellings_through_extraction(quote, value, unit, expected_value, expected_unit, operator):
+    result = run(proposed(quote, parameter="test_quantity", value=value, unit=unit))
+    assert [(r.kind, r.operator, r.value, r.unit, r.verified) for r in result.requirements] == [
+        ("numeric", operator, expected_value, expected_unit, True)], result.needs_human
+    assert not any("cannot be parsed" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize("quote,value", [("two sets of keys", "two"),
+    ("Three NO auxiliary contacts", "Three"), ("two load tests", "two"),
+    ("Winding shall use 2/3 pitch", "2/3"), ("Modulation: plus or minus 1/2%", "1/2")])
+def test_object_counts_and_ambiguous_ratios_stay_words(quote, value):
+    result = run(proposed(quote, parameter="test_quantity", value=value, unit=None))
+    assert [r.kind for r in result.requirements] == ["words"], result.needs_human
+    assert any("cannot be parsed" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize("quote,unit", [("Control voltage: 24 VDC", "VAC"),
+    ("Control voltage: 24 VAC", "VDC"), ("Control voltage: 24 VDC", "V"),
+    ("Control voltage: 24 V", "VDC"), ("Temperature: 100 degrees F", "degC")])
+def test_extraction_does_not_verify_incompatible_units(quote, unit):
+    result = run(proposed(quote, parameter="test_quantity", value="100" if "Temperature" in quote else "24", unit=unit))
+    assert not result.requirements and result.coverage.rejected_quotes == 1
+
+
+@pytest.mark.parametrize("quote,parameter", [
+    ("Minimum: 0 degrees F.", "minimum_ambient_air_temperature"),
+    ("Maximum: 100 degrees F.", "site_maximum_temperature"),
+    ("Prevent freezing at temperatures down to minus 30 degrees F.", "coolant_freeze_protection_temperature"),
+])
+def test_site_temperatures_stay_words_for_a_person(quote, parameter):
+    """An ambient limit runs the other way from a rating ("minimum 0 F" means work at 0 F or colder)."""
+    value = quote.split(" degrees")[0].split()[-1]
+    result = run(proposed(quote, parameter=parameter, value="-30" if "minus" in quote else value, unit="degF"))
+    assert [r.kind for r in result.requirements] == ["words"], result.needs_human
+    assert any("site or ambient temperature" in note for note in result.needs_human)
+
+
+def test_equipment_temperature_rating_stays_numeric():
+    result = run(proposed("Maximum temperature rise: 80 degC", parameter="temperature_rise_c", value="80", unit="degC"))
+    assert [(r.kind, r.operator, r.value) for r in result.requirements] == [("numeric", "<=", "80")]
+
+
+def test_two_values_of_different_kinds_are_not_a_range():
+    quote = "Provide interposing relays (24 VDC to 120 VAC) as required."
+    result = run(proposed(quote, parameter="relay_output_voltage", value="120", unit=None))
+    # The proposed output keeps its parameter; the DC input is split out like any compound rating.
+    assert [(r.kind, r.value, r.unit) for r in result.requirements] == [
+        ("numeric", "120", "V"), ("numeric", "24", "VDC")], result.needs_human

@@ -196,3 +196,35 @@ def test_scorecard_damaged_prediction_messages_do_not_include_paths(saved):
     assert report["issues"]
     assert report["gold"] == "ours_missing_gold" and report["pred"] == pred.name
     assert json.dumps(str(doc.parent))[1:-1] not in json.dumps(report)
+
+
+@pytest.mark.parametrize("quote,value,unit", [
+    ("Minimum: 0 degrees F.", "0", "degF"), ("Maximum: 100 degrees F.", "100", "degF"),
+    ("Temperature: -20 degrees F", "-20", "degF"),
+    ("Temperature: minus 30 degrees F", "-30", "degF"),
+    ("Control voltage: 24 VDC", "24", "VDC"), ("Control voltage: 120 volts AC", "120", "VAC"),
+    ("Control voltage: 0.024 kVDC", "24", "VDC"),
+    ("steady state modulation not exceeding plus 1/2%", "0.5", "%"),
+])
+def test_reverify_new_quantity_spellings(saved, quote, value, unit):
+    _, doc = saved
+    doc.write_text(json.dumps(["OURS synthetic page for independent verification. " + quote]), encoding="utf-8")
+    cite = {"doc": str(doc), "page": 1, "quote": quote}
+    assert reverify.verify_citation(cite, {"value": value, "unit": unit}) is None
+
+
+def test_reverify_sign_word_does_not_prove_positive_value(saved):
+    _, doc = saved
+    quote = "Temperature: minus 30 degrees F"
+    doc.write_text(json.dumps(["OURS synthetic page for independent verification. " + quote]), encoding="utf-8")
+    cite = {"doc": str(doc), "page": 1, "quote": quote}
+    assert reverify.verify_citation(cite, {"value": "30", "unit": "degF"}) == "quote does not contain the value"
+
+
+def test_reverify_reads_number_words(saved):
+    _, doc = saved
+    quote = "Furnish spare parts sufficient for one year of operation."
+    doc.write_text(json.dumps(["OURS synthetic page for independent verification. " + quote]), encoding="utf-8")
+    cite = {"doc": str(doc), "page": 1, "quote": quote}
+    assert reverify.verify_citation(cite, {"value": "1", "unit": "year"}) is None
+    assert reverify.verify_citation(cite, {"value": "2", "unit": "year"}) == "quote does not contain the value"
