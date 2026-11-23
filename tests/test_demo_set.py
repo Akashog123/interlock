@@ -233,7 +233,7 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
         checked(lead, pages, str(bid["lead_time_weeks_min"]))
         checked(lead, pages, str(bid["lead_time_weeks_max"]))
     meta = json.loads((gold / "set.json").read_text(encoding="utf-8"))
-    assert meta["blind"] is False and meta["labelled_by"] == "make_demo.py (synthetic)" and meta["checked_by"] == ""
+    assert meta["blind"] is False and meta["labelled_by"] == "make_demo.py (synthetic)" and meta["checked_by"] == "Riddhi"
     cases = jsonl(gold / "adversarial.jsonl")
     assert {case["expect"] for case in cases} == {"no_complies_without_quote", "needs_human"}
     injection = next(case for case in cases if case["expect"] == "no_complies_without_quote")

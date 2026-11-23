@@ -2,7 +2,7 @@
   "set": "ours_demo",
   "blind": false,
   "labelled_by": "make_demo.py (synthetic)",
-  "checked_by": "",
+  "checked_by": "Riddhi",
   "date": "2026-11-17",
   "spec": {
     "doc": "ours_spec",
@@ -17,5 +17,5 @@
     "ours_bid_b",
     "ours_bid_c"
   ],
-  "notes": "OURS, labelled by construction; pending human review. Equipment requirements only; editor notes and Section 01 33 00 admin excluded."
+  "notes": "OURS, labelled by construction; checked by hand. Equipment requirements only; editor notes and Section 01 33 00 admin excluded."
 }

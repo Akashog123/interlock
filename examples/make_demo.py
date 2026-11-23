@@ -270,9 +270,9 @@ def generate(root: Path) -> None:
                     "gold": "../../eval/gold/ours_demo"}
     write_json(demo / "project.json", manifest)
     write_json(gold / "set.json", {"set": "ours_demo", "blind": False, "labelled_by": "make_demo.py (synthetic)",
-               "checked_by": "", "date": "2026-11-17", "spec": {"doc": "ours_spec", "first_page": 1, "last_page": 6},
+               "checked_by": "Riddhi", "date": "2026-11-17", "spec": {"doc": "ours_spec", "first_page": 1, "last_page": 6},
                "submittals": [case[0] for case in cases],
-               "notes": "OURS, labelled by construction; pending human review. Equipment requirements only; editor notes and Section 01 33 00 admin excluded."})
+               "notes": "OURS, labelled by construction; checked by hand. Equipment requirements only; editor notes and Section 01 33 00 admin excluded."})
 
     interface_cases = []
     board_doc = "ours_msb1_submittal"

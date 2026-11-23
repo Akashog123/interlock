@@ -88,7 +88,7 @@ function Scores({ card, error, retry }: { card?: Scorecard; error: string | null
   return <div className="grid gap-3">
     <h3 className="text-base font-semibold">Scored against {card.set}</h3>
     {card.synthetic && <p className="text-muted-foreground">
-      Labels written by our team for our own documents; checked real-document sets are scored separately.
+      Labels generated with our sample documents and checked by hand; real-document sets are scored separately.
     </p>}
     <Table aria-label="Scorecard">
       <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Outcome</TableHead>

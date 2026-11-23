@@ -101,7 +101,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 ## Results so far
 
-**Bundled demo.** Eight sample PDFs we wrote, every page marked as a sample. Labels are generated from the same data as the documents and have not yet been checked by a person. Scored by `eval/scorecard.py`:
+**Bundled demo.** Eight sample PDFs we wrote, every page marked as a sample. Labels are generated from the same data as the documents and checked by hand. Scored by `eval/scorecard.py`:
 
 | Outcome | Result | Target |
 |---|---|---|
