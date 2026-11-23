@@ -7,7 +7,7 @@ import { FileRef, Quote, ShowPage } from './components/evidence'
 import { TabBar } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, statuses } from './components/status'
+import { Confidence, StatusBadge, StatusLegend, statuses, verdictStates } from './components/status'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
@@ -65,7 +65,7 @@ function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; r
             {award.open_items.map((text, index) => <li key={index}>{text}</li>)}
           </ul> : <p className="text-xs text-muted-foreground">Review the reasons above before making an award.</p>}
         </div>}
-        <p className="text-xs text-muted-foreground">Confidence {number(award.confidence)}</p>
+        <Confidence value={award.confidence} />
       </> : <EmptyState>No award decision recorded.</EmptyState>}
     </>}
   </Card>
@@ -171,6 +171,7 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
             : <span className="sr-only">No shared gap</span>}</TableCell>
         </TableRow>)}</TableBody>
       </Table>}
+      <StatusLegend values={[...verdictStates, 'on_track', 'at_risk', 'past_order_by']} />
     </>}
   </Card>
 }

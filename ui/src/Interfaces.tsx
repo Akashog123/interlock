@@ -11,7 +11,7 @@ import { Quote } from './components/evidence'
 import { Fact, ListDetail } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge } from './components/status'
+import { Confidence, StatusBadge } from './components/status'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
 
@@ -46,7 +46,7 @@ function TextList({ title, items }: { title: string; items: string[] }) {
 function Calculation({ row }: { row?: MapResult }) {
   if (!row) return <Card><EmptyState>Select an interface to inspect its inputs.</EmptyState></Card>
   return <Card aria-label="Selected interface calculation" className="grid gap-3 self-start min-[1300px]:sticky min-[1300px]:top-6">
-    <CardHeader title={label(row.rule)} meta={<StatusBadge value={row.state} />} className="mb-0" />
+    <CardHeader title={label(row.rule)} meta={<><Confidence value={row.confidence} /><StatusBadge value={row.state} /></>} className="mb-0" />
     <p>{descriptions[row.rule]}</p>
     {row.revision && <p className="text-xs text-muted-foreground">{row.revision}</p>}
     <div className="grid gap-3 sm:grid-cols-3">

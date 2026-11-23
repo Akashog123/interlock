@@ -4,7 +4,7 @@ import { href } from './router'
 import type { Change, DateRun, Repoint, RunData } from './types'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge } from './components/status'
+import { Confidence, StatusBadge, StatusLegend } from './components/status'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
@@ -39,7 +39,7 @@ function Repoints({ rows }: { rows: Repoint[] }) {
     {visible.length ? <Table aria-label="Re-pointed findings and requirements">
       <TableHeader><TableRow>
         <TableHead>Id</TableHead><TableHead className="text-right">Old page</TableHead>
-        <TableHead className="text-right">New page</TableHead><TableHead>Status</TableHead>
+        <TableHead className="text-right">New page</TableHead><TableHead>Status</TableHead><TableHead>Confidence</TableHead>
       </TableRow></TableHeader>
       <TableBody>{visible.map(row => <TableRow key={row.id}>
         <TableCell className="font-mono">{row.id}</TableCell>
@@ -48,6 +48,7 @@ function Repoints({ rows }: { rows: Repoint[] }) {
           <span className={row.new_page == null ? 'text-muted-foreground' : ''}>{number(row.new_page)}</span>
         </TableCell>
         <TableCell data-label="Status"><RepointStatus status={row.status} /></TableCell>
+        <TableCell data-label="Confidence"><Confidence value={row.confidence} /></TableCell>
       </TableRow>)}</TableBody>
     </Table> : <EmptyState>No moved, stale or removed findings.</EmptyState>}
   </div>
@@ -130,7 +131,9 @@ function Dates({ dates, retry }: { dates?: DateRun; retry: () => void }) {
             {' and '}<time dateTime={row.order_by_latest}>{row.order_by_latest}</time></p>
           <p>{signed(row.spare_days_min)} to {signed(row.spare_days_max)} spare days</p>
           <p className="text-xs text-muted-foreground">{row.calc}</p>
+          <Confidence value={row.confidence} />
         </article>)}
+      <StatusLegend values={['on_track', 'at_risk', 'past_order_by']} />
     </>}
   </Card>
 }

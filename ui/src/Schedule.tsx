@@ -4,7 +4,7 @@ import type { RunData } from './types'
 import { Fact } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge } from './components/status'
+import { Confidence, StatusBadge, StatusLegend } from './components/status'
 import { Card } from './components/ui/card'
 
 export default function Schedule({ run, retry }: { run: RunData; retry: () => void }) {
@@ -13,11 +13,12 @@ export default function Schedule({ run, retry }: { run: RunData; retry: () => vo
   return <>
     <PageHeader title="Schedule" finding="Which item holds the project up, and what do we do now?" run={run} />
     <div className="grid gap-3">
+      <StatusLegend values={['on_track', 'at_risk', 'past_order_by']} />
       {error ? <Card><ErrorState error={error} retry={retry} /></Card>
         : !rows.length ? <Card><EmptyState>No delivery dates in this run.</EmptyState></Card>
           : rows.map((row, index) => <Card key={`${row.item}:${index}`} className="grid gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <StatusBadge value={row.state} /><span>{row.item}</span>
+              <StatusBadge value={row.state} /><span>{row.item}</span><Confidence value={row.confidence} />
             </div>
             <h2>{row.action || 'not computed'}</h2>
             <dl className="grid grid-cols-2 gap-4 min-[1000px]:grid-cols-5">
