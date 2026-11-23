@@ -62,8 +62,9 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
         <span className="font-mono text-xs text-muted-foreground">{finding.requirement_id}</span>
         {requirement && label(requirement.parameter)}
       </span>} meta={<><Confidence value={finding.confidence} /><span>· decided by {finding.decided_by === 'none'
-        ? 'a person is needed' : finding.decided_by}</span></>} className="mb-0" />
-      <p>{finding.reason}</p>
+        ? 'none (needs a person)' : finding.decided_by}</span></>} className="mb-0" />
+      {/* decided_by already says the model judged it; drop the repeated machine prefix. */}
+      <p>{finding.reason.replace(/^model reading: \w+;\s*/, '')}</p>
       {finding.needs.length > 0 && <div className="grid gap-2">
         <h3>What to check</h3>
         <ul className="list-disc space-y-1 pl-4">{finding.needs.map(text => <li key={text}>{text}</li>)}</ul>
@@ -146,6 +147,8 @@ export default function Compliance({ run, query, retry, reviewed }: {
   return <>
     <PageHeader title="Compliance" finding={finding} run={run} />
     <div className="grid gap-3" ref={workspace}>
+      {extract?.coverage && <p className="text-xs text-muted-foreground">Specification: {extract.coverage.accounted} of
+        {' '}{extract.coverage.units} text units accounted for · {extract.coverage.requirements} requirements</p>}
       <div className="grid min-w-0 gap-2">
         <Label htmlFor="supplier-document">Supplier document</Label>
         <NativeSelect id="supplier-document" value={current.step} title={`${current.name} · ${fileName(current.doc)}`}

@@ -1,7 +1,8 @@
 ﻿import { useState } from 'react'
+import type { DiffWord } from './derive'
 import { changeClassLabel, interfaceKey, interfaceValue, label, number, revisions, signed, stepError, wordDiff } from './derive'
 import { href } from './router'
-import type { Change, DateRun, Repoint, RunData } from './types'
+import type { Change, DateRun, ExtractResult, Repoint, RunData } from './types'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
 import { Confidence, StatusBadge, StatusLegend } from './components/status'
@@ -11,7 +12,14 @@ import { Card, CardHeader } from './components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 
 function ChangeWords({ change }: { change: Change }) {
-  return <p>{wordDiff(change).map((part, index) => {
+  // Consecutive words of one kind read as one continuous mark, not a word-by-word stutter.
+  const runs: { kind: DiffWord['kind']; text: string }[] = []
+  for (const part of wordDiff(change)) {
+    const last = runs.at(-1)
+    if (last?.kind === part.kind) last.text += ` ${part.text}`
+    else runs.push({ ...part })
+  }
+  return <p>{runs.map((part, index) => {
     let content = <span>{part.text}</span>
     if (part.kind === 'removed') content = <del>{part.text}</del>
     if (part.kind === 'added') content = <ins>{part.text}</ins>
@@ -22,10 +30,11 @@ function ChangeWords({ change }: { change: Change }) {
 function RepointStatus({ status }: { status: Repoint['status'] }) {
   if (status === 'stale') return <Badge tone="warning">stale</Badge>
   if (status === 'removed') return <Badge tone="negative">removed</Badge>
+  if (status === 'moved') return <Badge>moved</Badge>
   return <span className={status === 'unchanged' ? 'text-muted-foreground' : ''}>{status}</span>
 }
 
-function Repoints({ rows }: { rows: Repoint[] }) {
+function Repoints({ rows, names }: { rows: Repoint[]; names: Map<string, string> }) {
   const [unchanged, setUnchanged] = useState(false)
   const hidden = rows.filter(row => row.status === 'unchanged').length
   const visible = rows.filter(row => unchanged || row.status !== 'unchanged')
@@ -42,7 +51,7 @@ function Repoints({ rows }: { rows: Repoint[] }) {
         <TableHead className="text-right">New page</TableHead><TableHead>Status</TableHead><TableHead>Confidence</TableHead>
       </TableRow></TableHeader>
       <TableBody>{visible.map(row => <TableRow key={row.id}>
-        <TableCell className="font-mono">{row.id}</TableCell>
+        <TableCell><span className="font-mono">{row.id}</span>{names.has(row.id) && ` ${names.get(row.id)}`}</TableCell>
         <TableCell className="text-right" data-label="Old page">{row.old_page}</TableCell>
         <TableCell className="text-right" data-label="New page">
           <span className={row.new_page == null ? 'text-muted-foreground' : ''}>{number(row.new_page)}</span>
@@ -60,6 +69,7 @@ function Revision({ run, revision, retry }: {
   const [expanded, setExpanded] = useState(false)
   const data = revision.data
   const handoff = data.addendum_like || !data.same_document
+  const names = new Map(((run.steps.extract as ExtractResult | undefined)?.requirements ?? []).map(row => [row.id, label(row.parameter)]))
   let content = <>
     {(!revision.old || !revision.new) && <p className="text-xs text-muted-foreground">
       Needs a person: revision source file names were not saved with this run.
@@ -71,7 +81,8 @@ function Revision({ run, revision, retry }: {
           className="grid gap-2 border-b border-rule py-3 first:pt-0 last:border-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Badge>{changeClassLabel(change)}</Badge>
-            <span className="text-xs text-muted-foreground">page {change.old?.page ?? '—'} → {change.new?.page ?? '—'}</span>
+            <span className="text-xs text-muted-foreground">{!change.old ? `Added · page ${change.new?.page ?? '—'}`
+              : !change.new ? `Removed · page ${change.old.page}` : `page ${change.old.page} → ${change.new.page}`}</span>
           </div>
           <ChangeWords change={change} />
           <Confidence value={change.confidence} />
@@ -80,7 +91,7 @@ function Revision({ run, revision, retry }: {
       {data.changes.length > 6 && <Button variant="link" size="sm" className="justify-self-start"
         onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer' : `View all ${data.changes.length} changes`}</Button>}
     </div>
-    <Repoints rows={data.repointed ?? []} />
+    <Repoints rows={data.repointed ?? []} names={names} />
     <div className="grid gap-3">
       <h3>Screens re-run</h3>
       {!data.rerun.length ? <p className="text-xs text-muted-foreground">No screens re-run for this revision.</p> : <ul>
@@ -99,7 +110,7 @@ function Revision({ run, revision, retry }: {
         })}
       </ul>}
       {data.untouched.length > 0 && <p className="text-xs text-muted-foreground">
-        Unchanged: {data.untouched.map(key => `${label(key.split(':')[0])} ${key.split(':')[1]?.replace('->', '→') ?? ''}`).join(', ')}
+        Unchanged: {data.untouched.map(key => `${label(key.split(':')[0])} ${key.split(':')[1]?.replace('->', ' → ') ?? ''}`).join(', ')}
       </p>}
     </div>
   </>

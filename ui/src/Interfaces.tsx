@@ -56,7 +56,10 @@ function Calculation({ row }: { row?: MapResult }) {
     </div>
     <div className="grid gap-2 rounded-md bg-muted p-3">
       <h3>How it was calculated</h3>
-      <p>{row.calc || 'No calculation is available; a person must confirm the inputs.'}</p>
+      {/* One equation per line so FLA, Zmin, Isc and the PASS line read in order. */}
+      {row.calc ? <div className="grid gap-1 font-mono text-xs [overflow-wrap:anywhere]">
+        {row.calc.split(/;\s*/).filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}
+      </div> : <p>No calculation is available; a person must confirm the inputs.</p>}
     </div>
     <div>
       <h3>Inputs and evidence</h3>
@@ -75,6 +78,11 @@ function Calculation({ row }: { row?: MapResult }) {
 
 function StudyRequest({ request }: { request: string }) {
   const [copy, setCopy] = useState({ request: '', message: '' })
+  useEffect(() => {
+    if (copy.message !== 'Copied') return
+    const timer = setTimeout(() => setCopy({ request: '', message: '' }), 2000)
+    return () => clearTimeout(timer)
+  }, [copy])
   const download = () => {
     const url = URL.createObjectURL(new Blob([request], { type: 'text/plain;charset=utf-8' }))
     const anchor = document.createElement('a')
@@ -97,7 +105,7 @@ function StudyRequest({ request }: { request: string }) {
       <Button variant="primary" onClick={() => { void copyRequest() }}>Copy request</Button>
       <Button onClick={download}>Download .txt</Button>
     </div>} />
-    {request ? <pre className="whitespace-pre-wrap font-sans text-sm [overflow-wrap:anywhere]">{request}</pre>
+    {request ? <pre className="whitespace-pre-wrap rounded-md border border-rule bg-muted p-3 font-sans text-sm [overflow-wrap:anywhere]">{request}</pre>
       : <EmptyState>No interface currently calls for a study-update request.</EmptyState>}
   </Card>
 }

@@ -18,11 +18,13 @@ function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recomm
   useEffect(() => {
     if (!ref.current) return
     window.Charts.barList(ref.current, bids.map(bid => ({ label: `Bidder ${bid.bidder}`, value: bid.price!.value })), {
-      thin: true, colour: 'var(--chart-2)', format: value => `${unit} ${number(value)}`,
+      thin: false, format: value => `${unit} ${number(value)}`,
     })
+    // Full-row bars from zero; the recommended bidder is the one accent, the rest stay muted.
     ref.current.querySelectorAll('li').forEach((row, index) => {
-      const bar = row.lastElementChild as HTMLElement | null
-      if (bar) bar.style.background = bids[index].bidder === recommended ? 'var(--chart-1)' : 'var(--chart-2)'
+      const bar = row.firstElementChild?.firstElementChild as HTMLElement | null
+      if (bar) bar.style.background = bids[index].bidder === recommended
+        ? 'color-mix(in srgb, var(--chart-1) 30%, transparent)' : 'color-mix(in srgb, var(--chart-2) 18%, transparent)'
     })
   }, [bids, unit, recommended])
   const description = bids.map(bid => `Bidder ${bid.bidder}: ${unit} ${number(bid.price!.value)}`).join('; ')
@@ -39,6 +41,14 @@ function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recomm
   </div>
 }
 
+/** Display-only tidy of recorded award reasons: money as printed on bids, one verdict per excluded item. */
+function awardText(text: string): string {
+  return text
+    .replace(/\b(\d{4,}(?:\.\d+)?) ([A-Z]{3})\b/g, (_, value: string, unit: string) => `${unit} ${number(Number(value))}`)
+    .replace(/(R\d+): (\w+): model reading: \2;\s*/g, '$1 $2 · ')
+    .replace(/(R\d+): (complies|deviates|missing|needs_human): /g, '$1 $2 · ')
+}
+
 function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; retry: () => void }) {
   const award = level?.award
   const options = deliveryOptions(run)
@@ -47,6 +57,9 @@ function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; r
     <CardHeader title="Award recommendation" className="mb-0" />
     {error ? <ErrorState error={error} retry={retry} /> : <>
       {award ? <>
+        {award.state === 'recommend' && award.bidder && <p className="w-fit rounded-md bg-pill-positive px-3 py-2 font-semibold text-pill-positive-ink">
+          Recommended: Bidder {award.bidder}
+        </p>}
         {!!options.length && <div className="grid gap-3 sm:grid-cols-2" aria-label="Price and delivery options">
           {options.map(({ bid, delivery }) => <div key={bid.bidder} className="grid content-start gap-2 rounded-md bg-muted p-3">
             <h3>Bidder {bid.bidder}</h3>
@@ -57,7 +70,7 @@ function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; r
         </div>}
         <ul className="list-disc space-y-3 pl-4">{award.reasons.map((text, index) => <li key={index}>
           <div className="grid gap-2">{reasonParts(run, text).map((part, partIndex) => part.cite
-            ? <Quote key={partIndex} cite={part.cite} /> : <p key={partIndex}>{part.text}</p>)}</div>
+            ? <Quote key={partIndex} cite={part.cite} /> : <p key={partIndex}>{awardText(part.text)}</p>)}</div>
         </li>)}</ul>
         {award.state === 'needs_human' && <div className="grid gap-2">
           <h3>Open items</h3>

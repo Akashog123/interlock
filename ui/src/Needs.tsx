@@ -74,6 +74,8 @@ function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed:
       {item.key.startsWith('interface:') && <Button asChild>
         <a href={href(run.id, 'interfaces', { interface: item.key.slice(10) })}>Open in Interfaces</a>
       </Button>}
+      {item.key.startsWith('dates:') && <Button asChild><a href={href(run.id, 'schedule')}>Open in Schedule</a></Button>}
+      {item.tool === 'Changes' && <Button asChild><a href={href(run.id, 'changes')}>Open in Changes</a></Button>}
     </div>
   </Card>
 }
