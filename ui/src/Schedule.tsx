@@ -1,4 +1,4 @@
-import { requiredOnSite, scheduleFindings, scheduleRows, signed, stepError } from './derive'
+import { fileName, requiredOnSite, scheduleFindings, scheduleRows, signed, stepError } from './derive'
 import { href } from './router'
 import type { RunData } from './types'
 import { Fact } from './components/layout'
@@ -30,12 +30,12 @@ export default function Schedule({ run, retry }: { run: RunData; retry: () => vo
               <Fact label="Review cycles">{row.cycles ?? 'not computed'}</Fact>
             </div>
             <div><h3>Drivers</h3>
-              {row.drivers?.length ? <ul className="list-disc space-y-1 pl-4">{row.drivers.map((driver, i) => <li key={i}>{driver}</li>)}</ul>
+              {row.drivers?.length ? <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{row.drivers.map((driver, i) => <li key={i}>{driver}</li>)}</ul>
                 : <p className="text-muted-foreground">not computed</p>}
             </div>
             {!!scheduleFindings(run, row).length && <div><h3>Open findings</h3>
               <ul className="list-disc space-y-1 pl-4">{scheduleFindings(run, row).map(({ finding, target }, i) => <li key={i}>
-                <a className="underline underline-offset-4" href={href(run.id, 'compliance', target)}>{finding.requirement_id} · {finding.doc.split(/[\\/]/).pop()}</a>
+                <a className="underline underline-offset-4" href={href(run.id, 'compliance', target)}>{finding.requirement_id} · {fileName(finding.doc)}</a>
               </li>)}</ul>
             </div>}
             <details className="text-xs text-muted-foreground"><summary>Calculation</summary><p className="pt-2 [overflow-wrap:anywhere]">{row.calc || 'not computed'}</p></details>

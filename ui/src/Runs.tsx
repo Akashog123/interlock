@@ -70,7 +70,7 @@ function QuoteAudit({ audit, error, retry }: { audit?: Reverify; error: string |
           <TableCell className={row.page == null ? 'text-right text-muted-foreground' : 'text-right'} data-label="Page">
             {number(row.page)}
           </TableCell>
-          <TableCell data-label="Reason">{row.reason}</TableCell>
+          <TableCell data-label="Reason" className="[overflow-wrap:anywhere]">{row.reason}</TableCell>
         </TableRow>)}</TableBody>
       </Table>
     </>}
@@ -160,13 +160,13 @@ function Notes({ run }: { run: RunData }) {
       <CardHeader title="Run notes" className="mb-0" />
       {notes.length ? notes.map(group => <details className="border-b border-rule pb-3 last:border-0" key={group.step}>
         <summary className="[overflow-wrap:anywhere]">{group.step} ({group.notes.length})</summary>
-        <ul className="mt-3 list-disc space-y-1 pl-4">{group.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+        <ul className="mt-3 list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{group.notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
       </details>) : <EmptyState>No run notes recorded.</EmptyState>}
     </Card>
     <Card className="grid gap-3">
       <CardHeader title="Errors and skipped steps" className="mb-0" />
       {run.summary.error && <p className="text-muted-foreground">{run.summary.error}</p>}
-      {issues.length ? <ul className="list-disc space-y-3 pl-4">{issues.map(row => <li key={row.step}>
+      {issues.length ? <ul className="list-disc space-y-3 pl-4 [overflow-wrap:anywhere]">{issues.map(row => <li key={row.step}>
         <span>{row.step}</span><p className="text-xs text-muted-foreground">{row.reason}</p>
       </li>)}</ul> : <EmptyState>No errors or skipped steps recorded.</EmptyState>}
     </Card>

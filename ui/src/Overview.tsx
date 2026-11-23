@@ -64,14 +64,15 @@ function PackageRow({ run, row, interfaces, retry }: {
     <TableCell><a className="font-medium hover:underline" href={target}>{row.name}</a></TableCell>
     <TableCell data-label="Type">{row.type === 'ats' ? label(row.type) : row.type}</TableCell>
     <TableCell data-label="Supplier document" className="max-w-64 [overflow-wrap:anywhere]">
-      <span className="font-mono text-xs">{fileName(row.doc)}</span>
+      {/* Break long file names only after underscores, never mid-word. */}
+      <span className="font-mono text-xs">{fileName(row.doc).split('_').map((part, index) => <span key={index}>{index > 0 && <>_<wbr /></>}{part}</span>)}</span>
       {row.replaces && <p className="text-xs text-muted-foreground">replaces {row.replaces}</p>}
     </TableCell>
     <TableCell className="text-right" data-label="Requirements">{row.requirements}</TableCell>
     {verdicts.map(verdict => <TableCell
       key={verdict}
       data-label={statuses[verdict].label}
-      className={cn('text-right', verdict === 'deviates' && row.counts[verdict] > 0 && 'text-negative')}
+      className={cn('text-right', !row.counts[verdict] && 'text-muted-foreground', verdict === 'deviates' && row.counts[verdict] > 0 && 'text-negative')}
     >{row.counts[verdict]}</TableCell>)}
     <TableCell data-label="Interfaces"><PackageState run={run} rows={related} /></TableCell>
   </TableRow>

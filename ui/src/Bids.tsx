@@ -106,7 +106,7 @@ function MatrixCell({ run, finding, bidder, id }: { run: RunData; finding?: Find
 }
 
 function DeliveryState({ delivery }: { delivery: DateResult }) {
-  return <div className="grid gap-2"><StatusBadge value={delivery.state} />
+  return <div className="grid justify-items-start gap-2"><StatusBadge value={delivery.state} />
     <p>{signed(delivery.spare_days_min)} to {signed(delivery.spare_days_max)} spare days</p>
   </div>
 }
@@ -115,12 +115,12 @@ function DeliveryCell({ run, bidder }: { run: RunData; bidder: string }) {
   const bid = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(row => row.bidder === bidder)
   const delivery = (run.steps.level as LevelResult | undefined)?.delivery?.find(row => row.item === bidder)
   const lead = bid?.lead_time
-  return <div className="grid gap-2">
+  return <div className="grid justify-items-start gap-2">
     {lead && (!lead.cite || lead.cite.verified) ? <>
       <p>{number(lead.weeks_min)} to {number(lead.weeks_max)} weeks · {lead.basis} basis</p>
       {lead.cite && <><FileRef doc={lead.cite.doc} page={lead.cite.page} /><ShowPage cite={lead.cite} /></>}
     </> : <p className="text-muted-foreground">{lead?.cite ? 'Lead time quote is unverified.' : 'lead time not stated'}</p>}
-    {delivery ? <DeliveryState delivery={delivery} /> : <p className="text-muted-foreground">lead time not stated</p>}
+    {delivery ? <DeliveryState delivery={delivery} /> : lead && <p className="text-muted-foreground">Delivery not computed.</p>}
   </div>
 }
 
@@ -151,8 +151,10 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
         </TableRow></TableHeader>
         <TableBody><TableRow>
           <TableCell>Delivery</TableCell>
-          {matrix.bidders.map(bidder => <TableCell key={bidder} data-label={`Bidder ${bidder}`}><DeliveryCell run={run} bidder={bidder} /></TableCell>)}
-          <TableCell><span className="sr-only">Delivery is shown per bidder</span></TableCell>
+          {matrix.bidders.map(bidder => <TableCell key={bidder} className="max-[640px]:basis-full" data-label={`Bidder ${bidder}`}>
+            <DeliveryCell run={run} bidder={bidder} />
+          </TableCell>)}
+          <TableCell className="max-[640px]:hidden"><span className="sr-only">Delivery is shown per bidder</span></TableCell>
         </TableRow>{rows.map(row => <TableRow key={row.requirement_id}>
           <TableCell><details>
             <summary className="[overflow-wrap:anywhere]">
@@ -167,8 +169,8 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
             <MatrixCell run={run} finding={row.cells.find(cell => cell.bidder === bidder)?.finding}
               bidder={bidder} id={row.requirement_id} />
           </TableCell>)}
-          <TableCell data-label="Shared gap">{row.shared_gap ? <Badge tone="warning">No bidder meets this</Badge>
-            : <span className="sr-only">No shared gap</span>}</TableCell>
+          {row.shared_gap ? <TableCell data-label="Shared gap"><Badge tone="warning">No bidder meets this</Badge></TableCell>
+            : <TableCell className="max-[640px]:hidden"><span className="sr-only">No shared gap</span></TableCell>}
         </TableRow>)}</TableBody>
       </Table>}
       <StatusLegend values={[...verdictStates, 'on_track', 'at_risk', 'past_order_by']} />

@@ -3,7 +3,7 @@ import { saveReview } from './api'
 import { complianceRows, fileName, findingKey, label, latestReview, updatedWords, verdicts } from './derive'
 import { href } from './router'
 import type { Cite, ExtractResult, Finding, Requirement, Review, RunData, Verdict } from './types'
-import { FileRef, PageImage, Quote } from './components/evidence'
+import { FileRef, PageImage, Quote, ShowPage } from './components/evidence'
 import { ListDetail, listRow, StatFilter } from './components/layout'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
@@ -14,10 +14,13 @@ import { Dialog } from './components/ui/dialog'
 import { Label, NativeSelect, Textarea } from './components/ui/form'
 
 function DocumentEvidence({ title, cite, missing, confidence }: { title: string; cite?: Cite | null; missing: string; confidence?: number | null }) {
-  return <Card className="grid content-start gap-3">
+  // Subgrid rows keep both page images on one line when the cards sit side by side.
+  return <Card className="grid content-start gap-3 @min-[700px]:row-span-3 @min-[700px]:grid-rows-subgrid">
     <CardHeader title={title} meta={cite && <><FileRef doc={cite.doc} page={cite.page} />
       {confidence !== undefined && <Confidence value={confidence} />}</>} className="mb-0" />
-    {cite ? <><PageImage cite={cite} /><Quote cite={cite} page={false} /></> : <EmptyState>{missing}</EmptyState>}
+    {cite ? <><PageImage cite={cite} /><div className="grid content-start gap-3">
+      <Quote cite={cite} page={false} />{cite.verified && <div><ShowPage cite={cite} /></div>}
+    </div></> : <EmptyState>{missing}</EmptyState>}
   </Card>
 }
 
@@ -93,7 +96,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
           </li>)}</ul>
       </div>}
     </Card>
-    <div className="grid min-w-0 gap-3 @min-[700px]:grid-cols-2">
+    <div className="grid min-w-0 gap-3 @min-[700px]:grid-cols-2 @min-[700px]:grid-rows-[auto_auto_1fr]">
       <DocumentEvidence title="Specification" cite={requirement} confidence={requirement?.confidence ?? null}
         missing="Needs a person: the source requirement is missing from this run." />
       <DocumentEvidence title="Supplier document" cite={supplier} missing={missing} />
@@ -188,7 +191,7 @@ export default function Compliance({ run, query, retry, reviewed }: {
                 }}>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono text-xs text-muted-foreground">{finding.requirement_id}</span>
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-[8rem] flex-1 truncate">
                     {requirement ? label(requirement.parameter) : 'Requirement unavailable'}
                   </span>
                   <StatusBadge value={finding.verdict} />
