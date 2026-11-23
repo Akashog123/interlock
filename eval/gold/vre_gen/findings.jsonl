@@ -1,0 +1,530 @@
+{"requirement": "G001", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 5, "quote": "3-phase, 208/120 VAC @ 0.8 pf-low wye 68/85 (236) 60/75 (208)"}
+{"requirement": "G001", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Rated Standby Power 3Ø kW / kVA 60 / 75", "why": "Headline is 56 kW prime / 60 kW standby (3-phase, multi-voltage) at 0.8 pf, but the 240-208V position lists 168 A at 208 V: sqrt(3)*208*168 = 60.5 kVA = 48.4 kW at 0.8 pf. The document does not state kW at 208 V directly, so whether 60 kW is available at 208/120 V cannot be confirmed; the amp figure suggests not."}
+{"requirement": "G002", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 1, "quote": "MOBILE DIESEL GENERATOR SET"}
+{"requirement": "G002", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "four cylinder diesel engine"}
+{"requirement": "G003", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Single 6,000 lb (2,722 kg) Axle"}
+{"requirement": "G003", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Both the skid frame and the trailer mount the same way and can be interchanged", "why": "Trailer is one of two undercarriage formats and the document says skid and trailer 'can be interchanged'; whether a permanent trailer assembly is supplied is not stated."}
+{"requirement": "G004", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G004", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G005", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Total: 165 (625)", "why": "Spec 1.1.A says 'a sub-base, 100-gallon fuel tank' with no 'minimum'/'at least'; read literally as an exact size. Submitted tank is 165 gal total / 146 gal usable standard (optional double wall 128 gal total); larger, so likely acceptable to the owner, but a literal deviation that needs the engineer's acceptance."}
+{"requirement": "G005", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 2, "quote": "Capacity of fuel tank US Gal 110", "why": "Spec 1.1.A says 'a sub-base, 100-gallon fuel tank' with no 'minimum'/'at least'; read literally as an exact size. Submitted tank is 110 gal; larger, so likely acceptable to the owner, but a literal deviation that needs the engineer's acceptance."}
+{"requirement": "G006", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2."}
+{"requirement": "G006", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2."}
+{"requirement": "G007", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G007", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 7, "quote": "Superior level of rain ingress protection"}
+{"requirement": "G008", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G008", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G009", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G009", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G010", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G010", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G011", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G011", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G012", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G012", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G013", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G013", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G014", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G014", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G015", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Six Sets, Female (US or Canada Color", "why": "Camlocks are only offered as a configurable option, not in the standard scope shown, and are panel connections on the set, not inline connectors in the portable cable."}
+{"requirement": "G015", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Cam-Lok quick connections (5 x 400A)", "why": "Cam-Lok connections are only offered as a configurable option, not in the standard scope shown, and are on the set, not inline connectors in the portable cable."}
+{"requirement": "G016", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G016", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G017", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G017", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G018", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G018", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G019", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fuel tank capacity", "why": "Data sheet gives size, enclosure type and tank capacity but no tag number or location; it is not a shop drawing."}
+{"requirement": "G019", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Capacity of fuel tank US Gal 110", "why": "Data sheet gives size, enclosure type and tank capacity but no tag number or location; it is not a shop drawing."}
+{"requirement": "G020", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "Only overall L x W x H; sheet says to consult the dealer for detailed installation drawings."}
+{"requirement": "G020", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "why": "Only overall L x W x H."}
+{"requirement": "G021", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G021", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G022", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G022", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G023", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "Says wiring diagrams ship in the owner's manual with the unit; none are in this submittal."}
+{"requirement": "G023", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G024", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 1, "quote": "MOBILE DIESEL GENERATOR SET", "why": "This is manufacturer's published data for the generator set, but not for all components and accessories the spec requires (annunciator, charger, cabling)."}
+{"requirement": "G024", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "QAS 70 ID T4F Mobile Generator", "why": "This is manufacturer's published data for the generator set, but not for all components and accessories the spec requires (annunciator, charger, cabling)."}
+{"requirement": "G025", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G025", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G026", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G026", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G027", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "States EPA Tier 4 Final certification but gives no USEPA engine family name."}
+{"requirement": "G027", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "US EPA Family HSZXL03.0RXB"}
+{"requirement": "G028", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G028", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G029", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G029", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G030", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G030", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G031", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G031", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G032", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G032", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G033", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G033", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G034", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G034", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G035", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Document Holder with Owner's Manual", "why": "Owner's manual ships in a document holder on the unit; the submittal does not contain O&M data."}
+{"requirement": "G035", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 9, "quote": "Hard copies of the Atlas Copco Operators Safety and Instruction Manual", "why": "Operator and parts manuals ship with the unit; the submittal does not contain O&M data."}
+{"requirement": "G036", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G036", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G037", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G037", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G038", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G038", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G039", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G039", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G040", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "Only the controller display range (-40 to 158 F) is given; no minimum ambient/starting temperature for the set. Cold weather items are options."}
+{"requirement": "G040", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 7, "quote": "start the generator at 14°F (-10°C) with standard glow-plug aid", "why": "Minimum starting temperature is 14 F without cold weather options (with kit: TBA); spec minimum ambient is 0 F."}
+{"requirement": "G041", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Capable of Operating at 107"}
+{"requirement": "G041", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 7, "quote": "ambient conditions up to 122"}
+{"requirement": "G042", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G042", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "When using at altitude and high ambient conditions the engine and alternator will de-rate as per chart below"}
+{"requirement": "G043", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 1, "quote": "MDG75DF4"}
+{"requirement": "G043", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "Atlas Copco QAS 70 ID T4F generators"}
+{"requirement": "G044", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 3, "quote": "Standby: Applicable to varying emergency load for the duration of a utility power outage"}
+{"requirement": "G044", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "Rated Standby Power 3Ø"}
+{"requirement": "G045", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 1, "quote": "EPA Emissions Certification: Tier 4 Final", "why": "States EPA Tier 4 Final certification but does not cite 40 CFR 60 Subpart IIII (stationary NSPS); a trailer unit is likely certified as nonroad, so applicability needs the engineer."}
+{"requirement": "G045", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Meets all US EPA, CARB and Environment Canada exhaust legislations", "why": "States EPA Tier 4 Final and 'Meets all US EPA' exhaust legislation but does not cite 40 CFR 60 Subpart IIII (stationary NSPS)."}
+{"requirement": "G046", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G046", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G047", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Coupling Direct Flexible Disc"}
+{"requirement": "G047", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G048", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G048", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G049", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Skid Mount (Non-trailer)", "why": "Standard unit is trailer mounted; skid is a 'Skid Mount (Non-trailer)' option; the sheet does not say the skid installs on the trailer."}
+{"requirement": "G049", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 8, "quote": "Both the skid frame and the trailer mount the same way and can be interchanged"}
+{"requirement": "G050", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G050", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G051", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "Lists CSA, NATM, Tier 4 Final, UL142/ULC-S601 (tank) only; UL 2200 not stated."}
+{"requirement": "G051", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G052", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 5, "quote": "3-phase, 208/120 VAC @ 0.8 pf-low wye 68/85 (236) 60/75 (208)"}
+{"requirement": "G052", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Rated Standby Power 3Ø kW / kVA 60 / 75", "why": "Headline is 56 kW prime / 60 kW standby (3-phase, multi-voltage) at 0.8 pf, but the 240-208V position lists 168 A at 208 V: sqrt(3)*208*168 = 60.5 kVA = 48.4 kW at 0.8 pf. The document does not state kW at 208 V directly, so whether 60 kW is available at 208/120 V cannot be confirmed; the amp figure suggests not."}
+{"requirement": "G053", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 5, "quote": "3-phase, 208/120 VAC @ 0.8 pf-low wye"}
+{"requirement": "G053", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "240YY/139-208YY"}
+{"requirement": "G054", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 5, "quote": "3-phase, 208/120 VAC @ 0.8 pf-low wye"}
+{"requirement": "G054", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "3Ø Voltage In 240-208V Switch Position"}
+{"requirement": "G055", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 5, "quote": "3-phase, 208/120 VAC @ 0.8 pf-low wye"}
+{"requirement": "G055", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "5 Wire (L1, L2, L3, N, Ground)"}
+{"requirement": "G056", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 1, "quote": "60 kW, 75 kVA, 60 Hz"}
+{"requirement": "G056", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "Frequency Hz 60"}
+{"requirement": "G057", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G057", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G058", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 4, "quote": "Intake Air Method Turbocharged & Aftercooled", "why": "Turbocharged, not naturally aspirated."}
+{"requirement": "G058", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 2, "quote": "Aspiration Turbo w/ Intercooler", "why": "Turbocharged, not naturally aspirated."}
+{"requirement": "G059", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Fuel Type Ultra Low Sulfur Diesel", "why": "Fuel is Ultra Low Sulfur Diesel per EN 590 / ASTM D975; the D975 grade (No. 1 or No. 2) is not stated."}
+{"requirement": "G059", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "ASTM-D975 Grade No.1-D S15 & No.2-D S15"}
+{"requirement": "G060", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G060", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G061", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G061", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G062", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G062", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G063", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 4, "quote": "Direct Injection High Pressure Common Rail", "why": "Common-rail system with a single high-pressure pump (Denso HP3), not an individual pump per cylinder."}
+{"requirement": "G063", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G064", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Denso (HP3)", "why": "Common-rail Denso HP3 pump; 'Fuel Pump Type: Engine Gear Driven' but constant-stroke cam actuation per spec is not stated."}
+{"requirement": "G064", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G065", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G065", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G066", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G066", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G067", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Oil Pump Gear Driven", "why": "Sheet says oil pump is 'Gear Driven' (drive method); whether it is a gear-type pump is not stated."}
+{"requirement": "G067", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G068", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G068", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G069", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Spin-On Cartridge, Full Flow"}
+{"requirement": "G069", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G070", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G070", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "Single side servicing with long run filters"}
+{"requirement": "G071", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Spin-On Cartridge, Full Flow", "why": "Full-flow spin-on cartridge, but filter media (resin-impregnated cellulose) not stated."}
+{"requirement": "G071", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G072", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G072", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G073", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G073", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G074", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Fuel Pump Type Engine Gear Driven", "why": "'Fuel Pump Type: Engine Gear Driven' confirms engine drive; whether it is a gear-type transfer pump is not stated."}
+{"requirement": "G074", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G075", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G075", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G076", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G076", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G077", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G077", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G078", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Electronic Isochronous Governing"}
+{"requirement": "G078", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Engine Control ECU", "why": "Engine control is by ECU, which implies electronic speed governing, but no governor is described."}
+{"requirement": "G079", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 4, "quote": "Frequency Regulation (Steady State) 2%", "why": "Steady-state frequency regulation stated as 2%, above the 1% limit (governing is also called isochronous on p2)."}
+{"requirement": "G079", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G080", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G080", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G081", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Paper Element Air Filter"}
+{"requirement": "G081", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G082", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G082", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G083", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Remote 2-wire Start/Stop Contacts"}
+{"requirement": "G083", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Automatic start stop via 2 wire dry contact"}
+{"requirement": "G084", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G084", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G085", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Remote 2-wire Start/Stop Contacts"}
+{"requirement": "G085", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Automatic start stop via 2 wire dry contact"}
+{"requirement": "G086", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G086", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G087", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Capable of Operating at 107"}
+{"requirement": "G087", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 7, "quote": "ambient conditions up to 122"}
+{"requirement": "G088", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Water Pump Type Engine Belt Driven", "why": "Water pump is 'Engine Belt Driven'; centrifugal type and thermostatic valve not stated."}
+{"requirement": "G088", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G089", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Cooling System Type Radiator and CAC"}
+{"requirement": "G089", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 7, "quote": "fully sealed from the radiator to the back of the unit"}
+{"requirement": "G090", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G090", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G091", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Fan Type Pusher"}
+{"requirement": "G091", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G092", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G092", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G093", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G093", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G094", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Engine Block Heater", "why": "Engine block heater is only offered as a configurable option, not in the standard scope shown; thermostatic control not stated."}
+{"requirement": "G094", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Cold start kit (120V block heater, 0W40 synthetic engine oil)", "why": "120V block heater is part of an optional cold start kit; thermostatic control not stated."}
+{"requirement": "G095", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G095", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G096", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G096", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G097", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G097", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 6, "quote": "Oil pressure", "why": "Shown on the DeepSea controller display, not as an engine-mounted gauge/meter as the spec words it."}
+{"requirement": "G098", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G098", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 6, "quote": "Coolant temperature", "why": "Shown on the DeepSea controller display, not as an engine-mounted gauge/meter as the spec words it."}
+{"requirement": "G099", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G099", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 6, "quote": "Run Time", "why": "Shown on the DeepSea controller display, not as an engine-mounted gauge/meter as the spec words it."}
+{"requirement": "G100", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G100", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 6, "quote": "Engine Battery volts", "why": "Shown on the DeepSea controller display, not as an engine-mounted gauge/meter as the spec words it."}
+{"requirement": "G101", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G101", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G102", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G102", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G103", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G103", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G104", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Overspeed Protection: Shutdown"}
+{"requirement": "G104", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G105", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G105", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G106", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G106", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G107", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G107", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G108", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G108", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G109", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Single Wall Fuel Tank", "why": "Standard tank is single wall; double wall is only offered as a configurable option, not in the standard scope shown. Tank location (sub-base) not stated."}
+{"requirement": "G109", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Larger 110 gallon, polyethylene fuel tank", "why": "Single 110 gal polyethylene tank inside a 110% containment frame; double wall and sub-base location are not stated."}
+{"requirement": "G110", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G110", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 7, "quote": "plastic fuel tank", "why": "Tank is plastic (polyethylene), not steel."}
+{"requirement": "G111", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Containment Pan - for use with standard single", "why": "Standard tank is single wall without containment; containment pan and double wall tank are options."}
+{"requirement": "G111", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "110% fluid containment"}
+{"requirement": "G112", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G112", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Fuel level sensor", "why": "Lists a fuel level sensor and lockable fill cap only; gauge, vent, drain and pressure relief connections not stated."}
+{"requirement": "G113", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G113", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G114", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fuel Level: Warning", "why": "Controller has a low fuel level warning; contacts for remote alarm are not stated."}
+{"requirement": "G114", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G115", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Fuel Level: Warning", "why": "Low fuel warning is set at 15% (shutdown 5%), not 50%. The controller lists configurable alarms, so it may be adjustable."}
+{"requirement": "G115", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G116", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "15%; Shutdown", "why": "Low fuel shutdown at 5% exists; contacts for remote alarm are not stated."}
+{"requirement": "G116", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Low fuel shut down feature (programmable level)", "why": "Low fuel shutdown exists (programmable level); contacts for remote alarm are not stated."}
+{"requirement": "G117", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Engine Fluid & Fuel Leak Detection Sensor", "why": "Leak detection sensor is only offered as a configurable option, not in the standard scope shown (requires double wall tank option); remote contacts not stated."}
+{"requirement": "G117", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G118", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "One 12 V, 720 CCA, Wet Cell Battery"}
+{"requirement": "G118", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G119", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G119", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G120", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "10 A Battery Charger", "why": "10 A battery charger is only offered as a configurable option, not in the standard scope shown; battery Ah capacity not stated, so 1/20 Ah cannot be checked."}
+{"requirement": "G120", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Battery charger (12V, 6A)", "why": "12V 6A battery charger is only offered as a configurable option, not in the standard scope shown; battery Ah capacity not stated, so 1/20 Ah cannot be checked."}
+{"requirement": "G121", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G121", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G122", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G122", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G123", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G123", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G124", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Battery Voltage: Over", "why": "Controller alarms on battery over/under voltage, but these are not charger malfunction contacts; weak battery and charger failure not stated."}
+{"requirement": "G124", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G125", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Brushless"}
+{"requirement": "G125", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "4 pole brushless design with single bearing"}
+{"requirement": "G126", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Poles 4"}
+{"requirement": "G126", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "4 pole brushless design with single bearing"}
+{"requirement": "G127", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G127", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 4, "quote": "Class H insulation and IP23 rating", "why": "Alternator is IP23; the spec asks for 'drip-proof' without defining it. IP23 is usually taken as at least drip-proof but that is an inference."}
+{"requirement": "G128", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Field Type Rotating"}
+{"requirement": "G128", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G129", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Shunt Excitation System", "why": "Standard excitation is shunt; PMG excitation is only offered as a configurable option, not in the standard scope shown."}
+{"requirement": "G129", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 2, "quote": "Excitation AREP", "why": "Excitation is AREP, not permanent magnet."}
+{"requirement": "G130", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "2/3 pitch"}
+{"requirement": "G130", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G131", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Coupling Direct Flexible Disc"}
+{"requirement": "G131", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G132", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Class H insulation"}
+{"requirement": "G132", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "Class H insulation and IP23 rating"}
+{"requirement": "G133", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G133", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G134", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "why": "Ratings stated per ISO3046/ISO8528/BS5514 etc.; NEMA MG 1 not cited."}
+{"requirement": "G134", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G135", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G135", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G136", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G136", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G137", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G137", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G138", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G138", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G139", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Paralleling Capability", "why": "Paralleling capability is only offered as a configurable option, not in the standard scope shown."}
+{"requirement": "G139", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G140", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G140", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G141", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G141", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G142", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G142", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G143", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Coupling Direct Flexible Disc", "why": "Coupling is 'Direct Flexible Disc'; whether that is the spec's semiflexible driving flange is a judgement."}
+{"requirement": "G143", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G144", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G144", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G145", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Lockable lug box with safety switch"}
+{"requirement": "G145", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 5, "quote": "Terminal board for hard wiring"}
+{"requirement": "G146", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G146", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G147", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "300 A Main Circuit Breaker (MCB), Manual, with"}
+{"requirement": "G147", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "Main Breaker - Shunt Trip A 400"}
+{"requirement": "G148", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G148", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G149", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "300 A Main Circuit Breaker (MCB), Manual, with"}
+{"requirement": "G149", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Main Breaker - Shunt Trip A 400", "why": "400 A breaker against 168 A capacity at 208 V: not smaller than full output, but far above full-load current, so 'sized in accordance with' full-load current is doubtful."}
+{"requirement": "G150", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G150", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G151", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G151", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G152", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Regulation Accuracy (Steady State) ±0.5%"}
+{"requirement": "G152", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "Voltage regulation +/- 0.5%"}
+{"requirement": "G153", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G153", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G154", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G154", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G155", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G155", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G156", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G156", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G157", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Voltage adjustment ±10%", "why": "Voltage adjustment (+/-10%) is stated; gain control is not."}
+{"requirement": "G157", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 5, "quote": "potentiometer located on the control panel", "why": "Fine voltage adjustment potentiometer is stated; gain control is not."}
+{"requirement": "G158", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Voltage adjustment ±10%"}
+{"requirement": "G158", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G159", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G159", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G160", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G160", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G161", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Line Output and Frequency Display"}
+{"requirement": "G161", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Generator voltage (ph-N)"}
+{"requirement": "G162", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G162", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Generator current (A)"}
+{"requirement": "G163", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Line Output and Frequency Display"}
+{"requirement": "G163", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Generator frequency"}
+{"requirement": "G164", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Manual or Auto Start"}
+{"requirement": "G164", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Automatic mode (external remote start)"}
+{"requirement": "G165", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Emergency Stop Switch"}
+{"requirement": "G165", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 5, "quote": "External emergency stop switch (recessed)"}
+{"requirement": "G166", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G166", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 6, "quote": "Run Time"}
+{"requirement": "G167", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G167", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G168", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Voltage adjustment ±10%"}
+{"requirement": "G168", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 5, "quote": "potentiometer located on the control panel"}
+{"requirement": "G169", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Configurable Start/Stop Timers", "why": "Start/stop timers are configurable, but no cool-down range is stated."}
+{"requirement": "G169", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G170", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G170", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G171", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G171", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G172", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Overspeed Protection: Shutdown", "why": "Controller shows this on an LCD alarm list; the spec asks for an indicating light."}
+{"requirement": "G172", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G173", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G173", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G174", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G174", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G175", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G175", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G176", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G176", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G177", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fuel Level: Warning", "why": "Controller shows this on an LCD alarm list; the spec asks for an indicating light."}
+{"requirement": "G177", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G178", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G178", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G179", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G179", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G180", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Battery Voltage: Over", "why": "Controller shows this on an LCD alarm list; the spec asks for an indicating light."}
+{"requirement": "G180", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G181", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G181", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G182", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G182", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G183", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G183", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G184", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G184", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G185", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G185", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G186", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Telemetry", "why": "Telemetry is only offered as a configurable option, not in the standard scope shown; web-based interface not stated."}
+{"requirement": "G186", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Telematics system (DSE Webnet System)", "why": "Telematics (DSE Webnet) is only offered as a configurable option, not in the standard scope shown."}
+{"requirement": "G187", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G187", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G188", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "System Voltage: VDC 12", "why": "No remote annunciator offered; starting battery system is 12 VDC, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage."}
+{"requirement": "G188", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Electrical System (Negative Ground) V 12", "why": "No remote annunciator offered; electrical system is 12 V, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage."}
+{"requirement": "G189", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G189", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G190", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G190", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G191", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G191", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G192", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G192", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G193", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G193", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G194", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G194", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G195", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G195", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G196", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G196", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G197", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G197", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G198", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G198", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G199", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G199", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G200", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G200", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G201", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G201", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G202", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G202", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G203", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G203", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G204", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G204", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G205", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure", "why": "Enclosure is aluminum, not sheet steel."}
+{"requirement": "G205", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "powder coated galvanealed steel", "why": "Page 1 says the enclosure is 'powder coated galvanealed steel' but page 7 says 'galvaneal coated polyethylene'; the document contradicts itself."}
+{"requirement": "G206", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fully Lockable Enclosure", "why": "'Fully Lockable Enclosure' stated; key locks and two locking points per side panel not stated."}
+{"requirement": "G206", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Pad-lockable doors and fuelcap", "why": "Doors are pad-lockable; key locks and two locking points not stated."}
+{"requirement": "G207", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G207", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G208", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G208", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G209", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated; the spec list under this item is empty."}
+{"requirement": "G209", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated; the spec list under this item is empty."}
+{"requirement": "G210", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G210", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G211", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G211", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G212", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G212", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G213", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G213", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G214", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G214", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G215", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G215", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G216", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G216", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G217", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G217", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G218", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G218", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G219", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G219", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G220", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G220", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G221", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "50/50 Coolant (50% Ethylene Glycol)"}
+{"requirement": "G221", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G222", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G222", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G223", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G223", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G224", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G224", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G225", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G225", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G226", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "2 year limited or 2,000 hours"}
+{"requirement": "G226", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 9, "quote": "eighteen (18) months from date of shipment from the factory", "why": "Generator warranty is 18 months from shipment or 12 months from startup, whichever occurs first; if startup is more than 6 months after shipment, coverage from startup is under 1 year."}
+{"requirement": "G227", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G227", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 9, "quote": "Extended Warranty Programs: Programs are available"}
+{"requirement": "G228", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G228", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G229", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G229", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G230", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G230", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G231", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G231", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G232", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G232", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G233", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G233", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G234", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G234", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G235", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G235", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G236", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G236", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G237", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G237", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G238", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G238", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G239", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G239", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G240", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G240", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G241", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G241", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G242", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G242", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G243", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G243", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G244", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G244", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G245", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G245", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G246", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G246", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G247", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G247", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G248", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G248", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G249", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G249", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G250", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G250", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G251", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G251", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G252", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G252", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G253", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G253", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G254", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G254", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G255", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G255", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G256", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G256", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G257", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G257", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G258", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G258", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G259", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G259", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G260", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G260", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G261", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G261", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G262", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G262", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G263", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G263", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G264", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G264", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
+{"requirement": "G265", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
+{"requirement": "G265", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}

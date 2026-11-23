@@ -25,7 +25,7 @@ for (const row of rows) assert.deepEqual(row.counts, steps[row.step].counts, row
 const interfaces = latestInterfaces(run)
 assert.equal(interfaces.length, 4)
 assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'INDETERMINATE', 'protection not stated on a 4000 A 480Y/277 V main')
-assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, 69.7)
+assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, 67.8)
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.state, 'INVESTIGATE')
 assert.match(interfaces.find(r => r.rule === 'fault_duty')?.revision ?? '', /rev1_substitution.pdf/)
 assert.equal(interfaces.find(r => r.rule === 'voltage_match')?.revision, 'unchanged after revision')
@@ -173,7 +173,7 @@ assert.equal(longDiff.filter(part => part.kind === 'added').length, 1001)
 // A substitution on another document gets no text diff, but its package re-run still applies.
 const refused = structuredClone(run)
 ;(refused.steps.changes_1 as ChangeResult).same_document = false
-assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 69.7)
+assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 67.8)
 const failed = structuredClone(run)
 ;(failed.steps.changes_1 as ChangeResult).error = 'ours tool unavailable'
 assert.equal(latestInterfaces(failed).find(row => row.rule === 'fault_duty')?.result, 57.7)
@@ -181,7 +181,7 @@ const later = structuredClone(run)
 later.steps.changes_2 = structuredClone(later.steps.changes_1)
 ;(later.steps.changes_2 as ChangeResult).rerun[0].result = 50
 assert.equal(latestInterfaces(later).find(row => row.rule === 'fault_duty')?.result, 50)
-assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, 69.7, 'A revision link selects the result at that revision')
+assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, 67.8, 'A revision link selects the result at that revision')
 const chronological = { ...run, steps: { changes_10: steps.changes_1, changes_2: steps.changes_0 } }
 assert.deepEqual(revisions(chronological).map(row => row.key), ['changes_2', 'changes_10'])
 const levelOnly = { ...run, steps: { extract: steps.extract, level: steps.level } }
@@ -232,7 +232,7 @@ const withoutNew = structuredClone(run)
 delete withoutNew.steps.submittal_ours_t1_submittal_rev1_substitution
 assert.equal(fileName(packages(withoutNew).find(row => row.name === 't1')!.doc), 'ours_t1_submittal_rev0.pdf')
 assert.equal(complianceRows(run).length, 6, 'Old revisions and bids stay inspectable')
-assert.equal(items[0].title, 'Fault duty t1 → msb1: 69.7 kA against a 65 kA rating')
+assert.equal(items[0].title, 'Fault duty t1 → msb1: 67.8 kA against a 65 kA rating')
 assert.ok(items.some(item => item.title === 'Bid C: sound level 66 dB, required ≤ 64 dB'))
 assert.ok(items.every(item => !/^(R|U)\d{3}/.test(item.title)))
 assert.equal(items.filter(item => item.tool === 'Changes').length, 2, 'Both stale repoints are decisions')

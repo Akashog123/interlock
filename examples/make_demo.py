@@ -282,6 +282,10 @@ def generate(root: Path) -> None:
                   ("kva", "secondary_v", "impedance_pct", "phases", "hz", "primary_v")}
         if revision == "rev0":
             source["impedance_min_pct"] = MINIMUM["value"]
+        else:
+            # The substitution commits to "natural ester insulating fluid" (p. 2): liquid-immersed,
+            # so IEEE C57.12.00's -7.5% impedance tolerance applies, not the unstated-construction -10%.
+            source["dry_type"] = 0
         load = {key: float(facts[board_doc][key]["value"]) for key in
                 ("sccr_ka", "voltage_v", "phases", "hz", "main_breaker_a")}
         load["series_rated"] = 0
@@ -289,6 +293,9 @@ def generate(root: Path) -> None:
         for name, doc, values in [("t1", source_doc, source), ("msb1", board_doc, load)]:
             citations[name] = {}
             for key in values:
+                if key == "dry_type":
+                    citations[name][key] = {"doc": doc, "page": 2, "quote": "Provide natural ester insulating fluid."}
+                    continue
                 fact = facts[doc].get(key)
                 citations[name][key] = {"doc": doc, "page": fact["page"] if fact else 1,
                                            "quote": fact["quote"] if fact else MINIMUM["quote"]}
@@ -297,11 +304,11 @@ def generate(root: Path) -> None:
                 inputs={"t1": dict(type="transformer", **source), "msb1": dict(type="switchboard", **load)},
                 citations=citations, series_forbidden=True,
                 expected_state="INVESTIGATE" if revision == "rev1" and rule == "fault_duty" else "PASS",
-                expected_result=(57.7 if revision == "rev0" else 69.7) if rule == "fault_duty" else 4000.0 if rule == "secondary_protection" else None,
+                expected_result=(57.7 if revision == "rev0" else 67.8) if rule == "fault_duty" else 4000.0 if rule == "secondary_protection" else None,
                 expected_limit=65.0 if rule == "fault_duty" else 5000.0 if rule == "secondary_protection" else None,
                 source="SPEC.md section 5; OURS demo hand calculation",
                 hand_calc={"fla_a": 3608.4, "protection_125pct_a": 4510.5, "next_standard_a": 5000,
-                           "pass_line_ka": 58.5, "zmin_pct": 6.25 if revision == "rev0" else 5.175}))
+                           "pass_line_ka": 58.5, "zmin_pct": 6.25 if revision == "rev0" else 5.31875}))
     # A fully rated statement is positive evidence for series_rated=False.
     for case in interface_cases:
         case["citations"]["msb1"]["series_rated"] = {"doc": board_doc, "page": 1,

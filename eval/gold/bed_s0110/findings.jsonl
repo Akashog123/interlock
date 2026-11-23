@@ -1,0 +1,123 @@
+{"requirement": "G001", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Three-Phase Units"}
+{"requirement": "G002", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Frequency Hz 60 Hz"}
+{"requirement": "G003", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Mineral Oil Cooled"}
+{"requirement": "G004", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "'Mineral Oil Cooled' does not state self-cooled (no fans/ONAN); treated as not stated"}
+{"requirement": "G005", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "65°C"}
+{"requirement": "G006", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Pad Mount Transformer"}
+{"requirement": "G007", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G008", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "750 KVA", "why": "PO not available; RFQ form p1 of the same PDF lists 750 kVA, which the data sheet matches"}
+{"requirement": "G009", "doc": "cws_750_3p_12470_480y", "verdict": "deviates", "page": 1, "quote": "12470 V Delta", "why": "12470 V offered against 13800 Grd Y/7970 required"}
+{"requirement": "G010", "doc": "cws_750_3p_12470_480y", "verdict": "deviates", "page": 1, "quote": "Primary Connection Delta", "why": "delta primary offered against grounded-wye primary required"}
+{"requirement": "G011", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Primary BIL kV 95 kV"}
+{"requirement": "G012", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "480Y/277 V Wye-N", "why": "480Y/277 is one of the two permitted choices (RFQ p1 also asks 480/277)"}
+{"requirement": "G013", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Secondary BIL kV 30 kV"}
+{"requirement": "G014", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G015", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G016", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G017", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G018", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G019", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G020", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G021", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G022", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G023", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G024", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G025", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Non-PCB", "why": "data sheet declares Non-PCB; a separate certification document is not shown"}
+{"requirement": "G026", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G027", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G028", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G029", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "clause applies to wye-wye units; data sheet offers a delta primary, so it is not triggered as written and core type is not stated; the real gap is the primary connection"}
+{"requirement": "G030", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "clause applies to wye-wye units; data sheet offers a delta primary (no primary neutral), so it is not triggered as written; the real gap is the primary connection"}
+{"requirement": "G031", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G032", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G033", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet gives 'Insulation 220 °C' (a temperature class) but does not say thermally upgraded paper/oil/enamel"}
+{"requirement": "G034", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G035", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G036", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G037", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G038", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G039", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Munsell 7.0 GY 3.29/1.5 Bell Green", "why": "Munsell number matches; colour name differs (Bell Green vs olive green) but the Munsell notation governs"}
+{"requirement": "G040", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G041", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G042", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G043", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G044", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G045", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G046", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet gives 72.00\"H x 74.00\"W x 48.00\"D, but the BED 1622 pad drawing (pp3-4) has no dimension values in its text, so fit cannot be decided"}
+{"requirement": "G047", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G048", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G049", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G050", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G051", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G052", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G053", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G054", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G055", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G056", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G057", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G058", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Dead Front, Loop Feed"}
+{"requirement": "G059", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet says 'Loop Feed' but not the C57.12.34 Figure 16 arrangement or rating"}
+{"requirement": "G060", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G061", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet lists 'Primary Termination (Std) Spade Terminals' (live-front style) yet also 'Safe Break Bushings' and 'Dead Front'; self-contradictory, so bushing-well/loadbreak-insert design cannot be decided"}
+{"requirement": "G062", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G063", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G064", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G065", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G066", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G067", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G068", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G069", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G070", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet says 'Secondary Termination (Std) Spade Terminals' but not NEMA ten-hole, Figure 19 dimensions or externally removable"}
+{"requirement": "G071", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G072", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G073", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet says only 'Fused'; fuse type not stated"}
+{"requirement": "G074", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet says only 'Fused'; no back-up current limiting fuse stated"}
+{"requirement": "G075", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G076", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G077", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G078", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G079", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G080", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G081", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G082", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G083", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G084", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G085", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "'5 Taps Center @ 100%' is consistent with C57.12.34 Section 4.3 count, but tap step and full-capacity rating are not stated"}
+{"requirement": "G086", "doc": "cws_750_3p_12470_480y", "verdict": "deviates", "page": 1, "quote": "5 Taps Center @ 100%", "why": "centre tap at 100% of a 12470 V primary, not the 13800 V system voltage (RFQ p1 and 2b)"}
+{"requirement": "G087", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G088", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G089", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G090", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G091", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G092", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G093", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G094", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "conditional on BED specifying switches; no switches stated on the data sheet"}
+{"requirement": "G095", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G096", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G097", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G098", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G099", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G100", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G101", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G102", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "a drain valve is listed ('Drian Valve') but its size is not stated"}
+{"requirement": "G103", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G104", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Oil Level Gauge"}
+{"requirement": "G105", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G106", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G107", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G108", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G109", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G110", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G111", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G112", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G113", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G114", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G115", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G116", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G117", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G118", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G119", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G120", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
+{"requirement": "G121", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet documents no exceptions although its primary voltage differs; read literally as not stated"}
+{"requirement": "G122", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "impedance not stated on the data sheet, so whether an exception is taken cannot be read"}
+{"requirement": "G123", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}

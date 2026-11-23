@@ -1027,3 +1027,16 @@ def test_unreported_numeric_conflict_tolerance(monkeypatch, actual: str, value: 
     model = FakeLLM(numeric=[located(**candidate(actual, "kA", quote))])
     pages = [quote + PADDING, f"Short-circuit rating: {value} kA" + PADDING]
     assert screen(monkeypatch, pages, req, model).findings[0].verdict == verdict
+
+
+def test_words_missing_with_off_topic_quote_is_missing_not_a_hand_off() -> None:
+    req = requirement(kind="words", operator="text", value=None, unit=None,
+                      quote="Enclosure paint shall be olive green.", parameter="paint_color")
+    item = {"id": "R1", "judgment": "missing", "page": 1, "quote": "Windings are copper.",
+            "confidence": .9, "reason": "Only the windings are described."}
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer",
+                                        FakeLLM(words=[item])).findings[0]
+    assert finding.verdict == "missing" and finding.decided_by == "model" and finding.evidence is None
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer",
+                                        FakeLLM(words=[dict(item, judgment="unclear")])).findings[0]
+    assert finding.verdict == "needs_human" and "does not mention the requirement" in finding.reason

@@ -1,0 +1,16 @@
+{
+  "set": "bed_s0110",
+  "blind": true,
+  "labelled_by": "AI draft (Claude), pending person check",
+  "checked_by": "",
+  "date": "2026-11-23",
+  "spec": {
+    "doc": "bed_s0110_padmount_2025",
+    "first_page": 5,
+    "last_page": 9
+  },
+  "submittals": [
+    "cws_750_3p_12470_480y"
+  ],
+  "notes": "Scope: Material Specification S0110 only, PDF pages 5-9 ('Page 1 of 5' to 'Page 5 of 5'); RFQ form (pp1-2), pad drawings (pp3-4) and Terms and Conditions (p10) are not labelled, though the RFQ form was read as context for findings. Every requirement carries scope equipment/submittal/execution/admin; admin is limited to the two supplier-facing exception clauses in section 16. Decisions: kVA is 'as specified on the purchase order', so it is a words requirement (RFQ p1 gives 750). The low-voltage rating 'shall be one of the following' (208 Grd Y/120 or 480 Grd Y/277) is one words requirement; the common 30 kV BIL is one numeric line. HV 13800 Grd Y/7970 is split into voltage (numeric) and grounded-wye connection (words). Impedance 5.75% has no tolerance in the spec (RFQ p1 gives 5.32-6.18%). Paired ratings '8.3 kV/14.4 kV' kept as words. Section 11 switches are conditional ('If specified by BED') but labelled. Skipped as imposing nothing on the supplier: the reference-standard list, 7h (inserts supplied by BED), 'Guaranteed average losses shall be used for the loss evaluation', 'Exceptions must be specifically granted in writing by BED', 18 (loss formula) and 19 (penalties). Oddities: impedance, BIL and voltages sit in table-like layouts with no labels; page text uses real degree and right-double-quote characters (quotes avoid them on the spec side; one data-sheet quote contains a degree sign); the RFQ checklist cites 'item 14e' and 'item 5j' which match spec items 13e and 5i; 4b and 14a/13c-d overlap and are labelled separately where they sit; the data sheet spells 'Drian Valve'."
+}

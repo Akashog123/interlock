@@ -370,6 +370,9 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
                 return _human(req, doc, reason).model_copy(update={"evidence": cite})
             terms = _key_terms(f"{req.quote} {req.parameter}")
             if len(terms.intersection(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1):
+                if all(i.judgment == "missing" for i in items):
+                    # Absence with an off-topic context quote: the quote supports nothing either way.
+                    return _missing(req, doc, "model")
                 reason = "the cited text does not mention the requirement; check it"
                 return _human(req, doc, reason).model_copy(update={"evidence": cite})
             checked.append((item, cite))

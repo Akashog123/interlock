@@ -636,12 +636,17 @@ def test_project_tool_errors_are_local(tmp_path, monkeypatch, fake_models, tool,
 def test_project_missing_requirements_skips_dependent_steps(tmp_path, fake_models):
     manifest = tiny_project(tmp_path)
     config = json.loads(manifest.read_text(encoding="utf-8"))
+    # Two sections that name no heading: nothing routes (one section alone would take the whole range).
     config["packages"][0]["spec_section"] = "no matching section"
+    config["packages"].append({"name": "other", "type": "switchboard", "spec_section": "no other section"})
     manifest.write_text(json.dumps(config), encoding="utf-8")
     summary = service.run_project(manifest, tmp_path / "out")
     assert summary["error"] is None
-    assert {s["tool"] for s in summary["steps"][:-2] if s.get("skipped")} == {"check_submittal", "check_interfaces", "check_changes", "level_bids"}
-    assert all("no requirements" in s["skipped"] or "record is missing" in s["skipped"] for s in summary["steps"][:-2])
+    routing = next(s for s in summary["steps"] if s["step"] == "routing")
+    assert routing["tool"] == "run_project" and "were not checked" in routing["skipped"]
+    skipped = [s for s in summary["steps"][:-2] if s.get("skipped") and s["step"] != "routing"]
+    assert {s["tool"] for s in skipped} == {"check_submittal", "check_interfaces", "check_changes", "level_bids"}
+    assert all("no requirements" in s["skipped"] or "record is missing" in s["skipped"] for s in skipped)
     assert (tmp_path / "out" / "dates.json").is_file()
 
 
@@ -1041,3 +1046,42 @@ def test_level_bids_tool_reverifies_lead_time_cites(tmp_path):
     result = service.level_bids([], [bid], {"ours": []}, date(2027, 6, 1), 14, date(2026, 12, 1))
     assert result.error is None and result.delivery == []
     assert "lead time cite is not verified for this bid" in " ".join(result.award.open_items)
+
+
+# Requirement routing (route_requirements): subheadings follow their section; nothing vanishes.
+def _routed_req(rid: str, package: str):
+    from interlock.schema import Requirement
+    return Requirement(id=rid, doc="ours_spec", page=1, package=package, quote=f"quote {rid}",
+                       parameter="p", kind="words", operator="text")
+
+
+def test_routing_single_section_takes_every_requirement():
+    from interlock.service import route_requirements
+    reqs = [_routed_req("R1", ""), _routed_req("R2", "engine"), _routed_req("R3", "generator set")]
+    routed, unrouted = route_requirements(reqs, {"g1": "generator", "g2": "Generator"})
+    assert [r.id for r in routed["g1"]] == ["R1", "R2", "R3"] == [r.id for r in routed["g2"]]
+    assert unrouted == []
+
+
+def test_routing_subheadings_inherit_the_last_matched_section():
+    from interlock.service import route_requirements
+    reqs = [_routed_req("R1", "general"), _routed_req("R2", "pad-mounted transformers"),
+            _routed_req("R3", "accessories"), _routed_req("R4", "switchboards"), _routed_req("R5", "")]
+    routed, unrouted = route_requirements(reqs, {"t1": "transformer", "msb1": "switchboard"})
+    assert [r.id for r in routed["t1"]] == ["R2", "R3"]
+    assert [r.id for r in routed["msb1"]] == ["R4", "R5"]
+    assert [r.id for r in unrouted] == ["R1"]
+
+
+def test_routing_heading_naming_two_sections_goes_to_both():
+    from interlock.service import route_requirements
+    reqs = [_routed_req("R1", "transformer and switchboard interface"), _routed_req("R2", "ratings")]
+    routed, _ = route_requirements(reqs, {"t1": "transformer", "msb1": "switchboard"})
+    assert [r.id for r in routed["t1"]] == ["R1", "R2"] == [r.id for r in routed["msb1"]]
+
+
+def test_routing_empty_section_name_gets_nothing():
+    from interlock.service import route_requirements
+    reqs = [_routed_req("R1", "transformer")]
+    routed, unrouted = route_requirements(reqs, {"t1": "transformer", "x": ""})
+    assert routed["x"] == [] and [r.id for r in routed["t1"]] == ["R1"] and unrouted == []

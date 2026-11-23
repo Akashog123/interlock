@@ -1,0 +1,265 @@
+{"id": "G001", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "new 60 kW, diesel-fueled generator", "kind": "numeric", "scope": "equipment", "parameter": "kw_rating", "operator": ">=", "value": "60", "unit": "kW", "note": "Operator >= because 3.4.P.2 calls for 'Minimum continuous standby ratings'; spec 3.2 rates the set for optional standby."}
+{"id": "G002", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "new 60 kW, diesel-fueled generator", "kind": "words", "scope": "equipment", "parameter": "fuel_type"}
+{"id": "G003", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "mounted on a permanent trailer assembly for mobile use", "kind": "words", "scope": "equipment"}
+{"id": "G004", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "provided with a sub-base, 100-gallon fuel tank", "kind": "words", "scope": "equipment", "parameter": "tank_location", "note": "Sub-base (tank under the set) location."}
+{"id": "G005", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "sub-base, 100-gallon fuel tank", "kind": "numeric", "scope": "equipment", "parameter": "fuel_tank_capacity", "operator": "=", "value": "100", "unit": "gal"}
+{"id": "G006", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "level 2 sound-attenuated, weatherproof enclosure", "kind": "words", "scope": "equipment", "parameter": "sound_level_class"}
+{"id": "G007", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "weatherproof enclosure suitable for outdoor installation and operation", "kind": "words", "scope": "equipment", "parameter": "weatherproof"}
+{"id": "G008", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "designed to interface with the ATS provided by others", "kind": "words", "scope": "execution"}
+{"id": "G009", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "portable, flexible output cabling", "kind": "words", "scope": "execution"}
+{"id": "G010", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "Type DLO (Diesel Locomotive Cable) conductors", "kind": "words", "scope": "execution"}
+{"id": "G011", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "Cables shall include all required phase conductors, neutral, and equipment grounding conductor", "kind": "words", "scope": "execution"}
+{"id": "G012", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "4-hour load bank test at full load", "kind": "numeric", "scope": "execution", "parameter": "load_bank_test_duration", "operator": "=", "value": "4", "unit": "hr"}
+{"id": "G013", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "comply with all air permitting requirements", "kind": "words", "scope": "admin"}
+{"id": "G014", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "provide a means of disconnect within the portable cabling assembly", "kind": "words", "scope": "execution"}
+{"id": "G015", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "Inline cam-lock (single-pole) connectors rated for the system voltage and current", "kind": "words", "scope": "execution"}
+{"id": "G016", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "responsible for providing a complete and functional connection solution", "kind": "words", "scope": "execution"}
+{"id": "G017", "doc": "vre_26321313_generator_2026", "page": 1, "quote": "field-verify ATS connection details", "kind": "words", "scope": "execution"}
+{"id": "G018", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "has unit responsibility for furnishing all components", "kind": "words", "scope": "admin"}
+{"id": "G019", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Identification or tag number, engine generator size, location, enclosure type, fuel storage tank capacity", "kind": "words", "scope": "submittal"}
+{"id": "G020", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Dimensioned plan, elevation, sections, and detail drawings", "kind": "words", "scope": "submittal"}
+{"id": "G021", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "c. Fuel storage tank.", "kind": "words", "scope": "submittal", "note": "Shop drawing of the fuel storage tank."}
+{"id": "G022", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Wire interconnection drawings", "kind": "words", "scope": "submittal"}
+{"id": "G023", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Control panel layout drawings and internal wiring diagrams", "kind": "words", "scope": "submittal"}
+{"id": "G024", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "literature and published data for all components and accessories", "kind": "words", "scope": "submittal"}
+{"id": "G025", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Engine/generator performance curves", "kind": "words", "scope": "submittal"}
+{"id": "G026", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Testing procedure, apparatus, and limitations of apparatus and procedure", "kind": "words", "scope": "submittal"}
+{"id": "G027", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "documentation of engine USEPA certification including USEPA family name", "kind": "words", "scope": "submittal"}
+{"id": "G028", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Serial numbers of items furnished, equipment nameplate information", "kind": "words", "scope": "submittal"}
+{"id": "G029", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Instructions for handling, installing, and startup", "kind": "words", "scope": "submittal"}
+{"id": "G030", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "performed at the place of production or fabrication", "kind": "words", "scope": "submittal"}
+{"id": "G031", "doc": "vre_26321313_generator_2026", "page": 2, "quote": "Documents and performed at the Site", "kind": "words", "scope": "submittal"}
+{"id": "G032", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Test reports: Sound attenuating enclosure test measurements", "kind": "words", "scope": "submittal"}
+{"id": "G033", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Report of each visit to the Site by Supplier", "kind": "words", "scope": "submittal"}
+{"id": "G034", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "delegated design professional", "kind": "words", "scope": "submittal"}
+{"id": "G035", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Operation and Maintenance Data", "kind": "words", "scope": "submittal"}
+{"id": "G036", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Equipment installation, startup, and operational statement", "kind": "words", "scope": "submittal"}
+{"id": "G037", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "not less than two sets of keys", "kind": "numeric", "scope": "execution", "parameter": "key_sets", "operator": ">=", "value": "2", "unit": "count"}
+{"id": "G038", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "spare parts and extra materials sufficient for one year of operation", "kind": "numeric", "scope": "execution", "parameter": "spare_parts_duration", "operator": ">=", "value": "1", "unit": "yr"}
+{"id": "G039", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "submit documentation of delivery to and acceptance of such items", "kind": "words", "scope": "submittal"}
+{"id": "G040", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Minimum: 0 degrees F.", "kind": "numeric", "scope": "equipment", "parameter": "min_ambient_operating", "operator": "<=", "value": "0", "unit": "degF", "note": "Spec numbering is odd: '1. Ambient Air Temperature: 2. Minimum ... 3. Maximum'. Read as design ambient the set must operate in."}
+{"id": "G041", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Maximum: 100 degrees F.", "kind": "numeric", "scope": "equipment", "parameter": "max_ambient_operating", "operator": ">=", "value": "100", "unit": "degF"}
+{"id": "G042", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "Site Elevation: 35 feet above sea level", "kind": "numeric", "scope": "equipment", "parameter": "rated_altitude", "operator": ">=", "value": "35", "unit": "ft", "note": "Design condition; Atlas derate table shows 100% at 0-500 m up to 40 C."}
+{"id": "G043", "doc": "vre_26321313_generator_2026", "page": 3, "quote": "the following manufacturers are acceptable", "kind": "words", "scope": "equipment", "parameter": "manufacturer_model", "note": "List: Bobcat PG70, Generac MDG75DF4, Cummins C60D6C (trailer package), Atlas Copco QAS-70, Multiquip DCA85US."}
+{"id": "G044", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Optional standby power during a utility power outage, NFPA 70, Article 702", "kind": "words", "scope": "equipment"}
+{"id": "G045", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Subpart IIII", "kind": "words", "scope": "equipment", "parameter": "emissions_nsps"}
+{"id": "G046", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Air permitting per Virginia Department of Environmental Quality", "kind": "words", "scope": "admin"}
+{"id": "G047", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Diesel engine direct-connected to alternating current generator", "kind": "words", "scope": "equipment"}
+{"id": "G048", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "mounted on suitable rigid steel skid supports", "kind": "words", "scope": "equipment"}
+{"id": "G049", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Mount unit on skid suitable for installation on portable trailer", "kind": "words", "scope": "equipment"}
+{"id": "G050", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Base rating on operation at rated RPM when equipped with all operating accessories", "kind": "words", "scope": "equipment"}
+{"id": "G051", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Standards: UL 2200", "kind": "words", "scope": "equipment"}
+{"id": "G052", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "60kW, 208/120V, 3-phase, 4-wire, 60Hz", "kind": "numeric", "scope": "equipment", "parameter": "kw_rating", "operator": ">=", "value": "60", "unit": "kW"}
+{"id": "G053", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "60kW, 208/120V, 3-phase, 4-wire, 60Hz", "kind": "numeric", "scope": "equipment", "parameter": "voltage", "operator": "=", "value": "208", "unit": "V", "note": "208/120 V wye."}
+{"id": "G054", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "60kW, 208/120V, 3-phase, 4-wire, 60Hz", "kind": "numeric", "scope": "equipment", "parameter": "phases", "operator": "=", "value": "3", "unit": "count"}
+{"id": "G055", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "60kW, 208/120V, 3-phase, 4-wire, 60Hz", "kind": "numeric", "scope": "equipment", "parameter": "wires", "operator": "=", "value": "4", "unit": "count", "note": "Generac: wye with 120 V line-to-neutral implies a neutral (4-wire); not written as '4-wire'."}
+{"id": "G056", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "60kW, 208/120V, 3-phase, 4-wire, 60Hz", "kind": "numeric", "scope": "equipment", "parameter": "frequency", "operator": "=", "value": "60", "unit": "Hz"}
+{"id": "G057", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Four-cycle, full compression ignition, single acting, solid-injection unit", "kind": "words", "scope": "equipment"}
+{"id": "G058", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "naturally aspirated with inner and after cooling", "kind": "words", "scope": "equipment", "parameter": "aspiration", "note": "Spec text is self-contradictory ('naturally aspirated with inner and after cooling')."}
+{"id": "G059", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Fuel supply: No. 2 Diesel", "kind": "words", "scope": "equipment"}
+{"id": "G060", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Removable full wet-type cylinder liners", "kind": "words", "scope": "equipment"}
+{"id": "G061", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Capable of operating at idle or light loads for extended periods of time", "kind": "words", "scope": "equipment"}
+{"id": "G062", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Type not requiring adjustment in service", "kind": "words", "scope": "equipment"}
+{"id": "G063", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Individual injection pump and valve for each cylinder", "kind": "words", "scope": "equipment"}
+{"id": "G064", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Positive action, constant-stroke, actuated by cam driven by gears", "kind": "words", "scope": "equipment"}
+{"id": "G065", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Heavy seamless steel tubing", "kind": "words", "scope": "equipment"}
+{"id": "G066", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Flexible fuel line connectors for supply and return connections at pump", "kind": "words", "scope": "equipment"}
+{"id": "G067", "doc": "vre_26321313_generator_2026", "page": 4, "quote": "Gear-type lubricating oil pump", "kind": "words", "scope": "equipment"}
+{"id": "G068", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Spray cool and lubricate pistons", "kind": "words", "scope": "equipment"}
+{"id": "G069", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "lubricating oil is continuously filtered", "kind": "words", "scope": "equipment"}
+{"id": "G070", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Filter elements accessible and easily removable", "kind": "words", "scope": "equipment"}
+{"id": "G071", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Effective full flow, replaceable resin-impregnated cellulose type", "kind": "words", "scope": "equipment"}
+{"id": "G072", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Equip filter system with spring-loaded by-pass valve", "kind": "words", "scope": "equipment"}
+{"id": "G073", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Oil cooler: Water-cooled, engine-mounted", "kind": "words", "scope": "equipment"}
+{"id": "G074", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Built-in gear-type, engine-driven fuel transfer pump", "kind": "words", "scope": "equipment"}
+{"id": "G075", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "replaceable fuel filter elements arranged for easy removal", "kind": "words", "scope": "equipment"}
+{"id": "G076", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Locate all fuel filters in an accessible housing, ahead of injection pumps", "kind": "words", "scope": "equipment"}
+{"id": "G077", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Use no screens or filters requiring cleaning or replacement of injection pumps", "kind": "words", "scope": "equipment"}
+{"id": "G078", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Fully enclosed electronic type governor", "kind": "words", "scope": "equipment"}
+{"id": "G079", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "accurate speed control within 1% of rated speed", "kind": "numeric", "scope": "equipment", "parameter": "speed_regulation", "operator": "<=", "value": "1", "unit": "%"}
+{"id": "G080", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "ramp generator and speed-sensing modules", "kind": "words", "scope": "equipment"}
+{"id": "G081", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Engine-mounted, dry type air cleaners", "kind": "words", "scope": "equipment"}
+{"id": "G082", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Sufficient capacity to crank at speed which will start engine", "kind": "words", "scope": "equipment"}
+{"id": "G083", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "automatic cranking of engine when generator is called to start", "kind": "words", "scope": "equipment"}
+{"id": "G084", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Prevent excessive cranking which could damage cranking motor", "kind": "words", "scope": "equipment"}
+{"id": "G085", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Automatic stop controls", "kind": "words", "scope": "equipment"}
+{"id": "G086", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Starter motors with positive-engagement feature", "kind": "words", "scope": "equipment"}
+{"id": "G087", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Capacity for cooling engine at the specified operating conditions", "kind": "words", "scope": "equipment"}
+{"id": "G088", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "centrifugal type water circulating pump and thermostatic valve", "kind": "words", "scope": "equipment"}
+{"id": "G089", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Unit mounted radiator", "kind": "words", "scope": "equipment"}
+{"id": "G090", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Site glass at top of unit", "kind": "words", "scope": "equipment"}
+{"id": "G091", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Engine driven blower fan", "kind": "words", "scope": "equipment", "note": "Generac: pusher fan with variable speed clutch read as engine-driven blower."}
+{"id": "G092", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Low water level cutoff switch", "kind": "words", "scope": "equipment"}
+{"id": "G093", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Provide fan guards", "kind": "words", "scope": "equipment"}
+{"id": "G094", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Thermostatically controlled jacket water heater", "kind": "words", "scope": "equipment"}
+{"id": "G095", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Suitable type critical silencing", "kind": "words", "scope": "equipment"}
+{"id": "G096", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "Seamless, stainless steel, flexible, exhaust adapter", "kind": "words", "scope": "equipment"}
+{"id": "G097", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "a. Oil pressure gauge.", "kind": "words", "scope": "equipment"}
+{"id": "G098", "doc": "vre_26321313_generator_2026", "page": 5, "quote": "b. Water temperature gauge.", "kind": "words", "scope": "equipment"}
+{"id": "G099", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "c. Run time meter.", "kind": "words", "scope": "equipment"}
+{"id": "G100", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "d. Battery voltage meter.", "kind": "words", "scope": "equipment"}
+{"id": "G101", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Automatic cycle cranking and over-crank protection", "kind": "words", "scope": "equipment"}
+{"id": "G102", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "shut down engine in event of low lubricating oil pressure, high jacket water temperature, overspeed or overcrank", "kind": "words", "scope": "equipment", "parameter": "shutdown_low_oil_pressure"}
+{"id": "G103", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "shut down engine in event of low lubricating oil pressure, high jacket water temperature, overspeed or overcrank", "kind": "words", "scope": "equipment", "parameter": "shutdown_high_water_temp"}
+{"id": "G104", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "shut down engine in event of low lubricating oil pressure, high jacket water temperature, overspeed or overcrank", "kind": "words", "scope": "equipment", "parameter": "shutdown_overspeed"}
+{"id": "G105", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "shut down engine in event of low lubricating oil pressure, high jacket water temperature, overspeed or overcrank", "kind": "words", "scope": "equipment", "parameter": "shutdown_overcrank"}
+{"id": "G106", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "required to operate various signal circuits specified for remote annunciator panel", "kind": "words", "scope": "equipment"}
+{"id": "G107", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Three NO auxiliary contacts", "kind": "numeric", "scope": "equipment", "parameter": "aux_contacts", "operator": ">=", "value": "3", "unit": "count"}
+{"id": "G108", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Contacts shall close when generator is started", "kind": "words", "scope": "equipment"}
+{"id": "G109", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Double wall sub-base day tank mounted underneath engine generator unit", "kind": "words", "scope": "equipment"}
+{"id": "G110", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Steel construction, top and bottom baffles", "kind": "words", "scope": "equipment"}
+{"id": "G111", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "weatherproof secondary containment", "kind": "words", "scope": "equipment"}
+{"id": "G112", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Fuel level gauge, fuel lines to generator, fill, vent, drain and pressure relief", "kind": "words", "scope": "equipment"}
+{"id": "G113", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Manual overfill protection", "kind": "words", "scope": "equipment"}
+{"id": "G114", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Low level warning with contacts for remote alarm", "kind": "words", "scope": "equipment"}
+{"id": "G115", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Set to alarm at 50% of capacity", "kind": "numeric", "scope": "equipment", "parameter": "low_fuel_alarm_setpoint", "operator": "=", "value": "50", "unit": "%"}
+{"id": "G116", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Critical low level shutoff with contacts for remote alarm", "kind": "words", "scope": "equipment"}
+{"id": "G117", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Leak detection alarm with contacts for remote alarm", "kind": "words", "scope": "equipment"}
+{"id": "G118", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Batteries: 1. Lead acid type.", "kind": "words", "scope": "equipment", "note": "Generac: 'wet cell' read as flooded lead-acid."}
+{"id": "G119", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Furnish electrolyte separately", "kind": "words", "scope": "execution"}
+{"id": "G120", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "at least 1/20th of ampere hour capacity of battery", "kind": "words", "scope": "equipment"}
+{"id": "G121", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "low rate (float) mode and high rate (equalize) mode", "kind": "words", "scope": "equipment"}
+{"id": "G122", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Solid state rectifiers, DC voltmeter and ammeter, fuse input and output", "kind": "words", "scope": "equipment"}
+{"id": "G123", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "and 115 VAC input", "kind": "numeric", "scope": "equipment", "parameter": "charger_input_voltage", "operator": "=", "value": "115", "unit": "V"}
+{"id": "G124", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "low and high battery voltage, weak battery and charger failure", "kind": "words", "scope": "equipment"}
+{"id": "G125", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Brushless, 4-pole drip-proof revolving field type", "kind": "words", "scope": "equipment", "parameter": "brushless"}
+{"id": "G126", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Brushless, 4-pole drip-proof revolving field type", "kind": "numeric", "scope": "equipment", "parameter": "poles", "operator": "=", "value": "4", "unit": "count"}
+{"id": "G127", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Brushless, 4-pole drip-proof revolving field type", "kind": "words", "scope": "equipment", "parameter": "drip_proof"}
+{"id": "G128", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Brushless, 4-pole drip-proof revolving field type", "kind": "words", "scope": "equipment", "parameter": "revolving_field"}
+{"id": "G129", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "revolving field type with permanent magnet", "kind": "words", "scope": "equipment", "parameter": "pmg_excitation"}
+{"id": "G130", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "2/3 pitch stator", "kind": "words", "scope": "equipment"}
+{"id": "G131", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "direct-coupled rotor", "kind": "words", "scope": "equipment"}
+{"id": "G132", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "direct-coupled rotor, Class H insulation", "kind": "words", "scope": "equipment", "parameter": "insulation_class"}
+{"id": "G133", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Substantiated by manufacturer", "kind": "words", "scope": "equipment", "parameter": "published_rating_curves", "note": "Ratings substantiated by published curves."}
+{"id": "G134", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "conform to NEMA MG 1 specification", "kind": "words", "scope": "equipment"}
+{"id": "G135", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Special ratings or maximum ratings are not acceptable", "kind": "words", "scope": "equipment"}
+{"id": "G136", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Rated to serve up to 50% non-linear load", "kind": "numeric", "scope": "equipment", "parameter": "nonlinear_load", "operator": ">=", "value": "50", "unit": "%"}
+{"id": "G137", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Minimum efficiency: 92% at 50 to 110% of nominal standby rating", "kind": "numeric", "scope": "equipment", "parameter": "efficiency", "operator": ">=", "value": "92", "unit": "%"}
+{"id": "G138", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "less than 30% instantaneous voltage dip at full load", "kind": "numeric", "scope": "equipment", "parameter": "voltage_dip", "operator": "<=", "value": "30", "unit": "%", "note": "Spec says 'less than'; operator <= is the nearest allowed."}
+{"id": "G139", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "suitable for simultaneous operation with other future units connected in parallel", "kind": "words", "scope": "equipment"}
+{"id": "G140", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "130 degrees C temperature rise", "kind": "numeric", "scope": "equipment", "parameter": "temperature_rise", "operator": "<=", "value": "130", "unit": "degC"}
+{"id": "G141", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "100 percent epoxy impregnation", "kind": "words", "scope": "equipment"}
+{"id": "G142", "doc": "vre_26321313_generator_2026", "page": 6, "quote": "Directly connect stator to engine flywheel housing", "kind": "words", "scope": "equipment"}
+{"id": "G143", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Drive rotor through semiflexible driving flange", "kind": "words", "scope": "equipment"}
+{"id": "G144", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Self-ventilating with suitable blower, air inlet and outlet openings", "kind": "words", "scope": "equipment"}
+{"id": "G145", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Provide terminal box of adequate size for entrance of conduit", "kind": "words", "scope": "equipment"}
+{"id": "G146", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Generator drive free from critical torsional vibration", "kind": "words", "scope": "equipment"}
+{"id": "G147", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Provide generator mounted main circuit breaker", "kind": "words", "scope": "equipment"}
+{"id": "G148", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Solid state molded case type", "kind": "words", "scope": "equipment"}
+{"id": "G149", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "full-load output current at 208V, 3-phase, and not smaller than required for the full rated generator output", "kind": "words", "scope": "equipment", "parameter": "main_breaker_sizing", "note": "Generac: 300 A vs 236 A standby / 208 A prime at 208 V (p5)."}
+{"id": "G150", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Coordinate exact sizing per existing connector parameters", "kind": "words", "scope": "execution"}
+{"id": "G151", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "SCR type", "kind": "words", "scope": "equipment", "parameter": "regulator_type"}
+{"id": "G152", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "maintain 2% voltage regulation from 0 to full load", "kind": "numeric", "scope": "equipment", "parameter": "voltage_regulation", "operator": "<=", "value": "2", "unit": "%"}
+{"id": "G153", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "steady state modulation not exceeding plus 1/2%", "kind": "numeric", "scope": "equipment", "parameter": "voltage_modulation", "operator": "<=", "value": "0.5", "unit": "%", "note": "Regulation accuracy figures in the submittals are not modulation."}
+{"id": "G154", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "maximum of 5% unbalance in kVA load sharing", "kind": "numeric", "scope": "equipment", "parameter": "load_sharing_unbalance", "operator": "<=", "value": "5", "unit": "%"}
+{"id": "G155", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Automatic protection against short circuits on system", "kind": "words", "scope": "equipment"}
+{"id": "G156", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "operate at no load below rated frequency", "kind": "words", "scope": "equipment"}
+{"id": "G157", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Provide voltage level and gain controls", "kind": "words", "scope": "equipment"}
+{"id": "G158", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "minimum range of plus or minus 5% from rated voltage", "kind": "numeric", "scope": "equipment", "parameter": "voltage_adjust_range", "operator": ">=", "value": "5", "unit": "%"}
+{"id": "G159", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Mount regulator, volts per hertz type, in generator housing on suitable vibration isolators", "kind": "words", "scope": "equipment"}
+{"id": "G160", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Generator mounted NEMA 3R type, illuminated vibration isolated instrument and control panel", "kind": "words", "scope": "equipment"}
+{"id": "G161", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "AC voltmeter and phase selector switch", "kind": "words", "scope": "equipment"}
+{"id": "G162", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "AC ammeter and phase selector switch", "kind": "words", "scope": "equipment"}
+{"id": "G163", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "4. Frequency meter.", "kind": "words", "scope": "equipment"}
+{"id": "G164", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Run-off-auto engine, start-stop control switch", "kind": "words", "scope": "equipment"}
+{"id": "G165", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "6. Emergency stop.", "kind": "words", "scope": "equipment"}
+{"id": "G166", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "7. Run time meter.", "kind": "words", "scope": "equipment"}
+{"id": "G167", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Governor control rheostat", "kind": "words", "scope": "equipment"}
+{"id": "G168", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Voltage level adjustment rheostat", "kind": "words", "scope": "equipment"}
+{"id": "G169", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Cool down time delay 0-15 minute adjustable", "kind": "numeric", "scope": "equipment", "parameter": "cooldown_delay", "operator": "range", "value": "0", "unit": "min", "value_max": "15"}
+{"id": "G170", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "11. Cycle cranking control.", "kind": "words", "scope": "equipment"}
+{"id": "G171", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "a. Overcrank.", "kind": "words", "scope": "equipment", "parameter": "red_light_overcrank"}
+{"id": "G172", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "b. Overspeed.", "kind": "words", "scope": "equipment", "parameter": "red_light_overspeed"}
+{"id": "G173", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "c. Low lubricating oil pressure.", "kind": "words", "scope": "equipment", "parameter": "red_light_low_oil"}
+{"id": "G174", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "d. High engine water temperature.", "kind": "words", "scope": "equipment", "parameter": "red_light_high_water"}
+{"id": "G175", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "a. Control switch not in auto position.", "kind": "words", "scope": "equipment", "parameter": "amber_light_not_auto"}
+{"id": "G176", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "b. Low engine water temperature (less than 70 degrees F)", "kind": "numeric", "scope": "equipment", "parameter": "amber_light_low_water_temp", "operator": "=", "value": "70", "unit": "degF"}
+{"id": "G177", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "c. Low fuel in day tank.", "kind": "words", "scope": "equipment", "parameter": "amber_light_low_fuel"}
+{"id": "G178", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "d. Day tank leak.", "kind": "words", "scope": "equipment", "parameter": "amber_light_tank_leak"}
+{"id": "G179", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "e. Battery charger malfunctioning.", "kind": "words", "scope": "equipment", "parameter": "amber_light_charger"}
+{"id": "G180", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "Low battery voltage.", "kind": "words", "scope": "equipment", "parameter": "amber_light_low_battery"}
+{"id": "G181", "doc": "vre_26321313_generator_2026", "page": 7, "quote": "a. High engine water temperature.", "kind": "words", "scope": "equipment", "parameter": "prealarm_high_water"}
+{"id": "G182", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "b. Low lubricating oil pressure.", "kind": "words", "scope": "equipment", "parameter": "prealarm_low_oil"}
+{"id": "G183", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Common dry contact and audible alarm", "kind": "words", "scope": "equipment"}
+{"id": "G184", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "engine and generator mount isolators", "kind": "words", "scope": "equipment"}
+{"id": "G185", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Provide interposing relays (24 VDC to 120 VAC)", "kind": "words", "scope": "equipment"}
+{"id": "G186", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "support remote monitoring via web-based interface", "kind": "words", "scope": "equipment"}
+{"id": "G187", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Surface mounted NEMA 3R enclosure", "kind": "words", "scope": "equipment"}
+{"id": "G188", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "24 VDC powered from starting batteries", "kind": "numeric", "scope": "equipment", "parameter": "annunciator_voltage", "operator": "=", "value": "24", "unit": "V"}
+{"id": "G189", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Verify circuit voltage to match battery voltage", "kind": "words", "scope": "execution"}
+{"id": "G190", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Provide red and green signal lamps, buzzer, silencing switch, lamp test switch", "kind": "words", "scope": "equipment"}
+{"id": "G191", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Green light \"ON\" to indicate generator is operating", "kind": "words", "scope": "equipment"}
+{"id": "G192", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Separate red light for each shutdown or alarm condition", "kind": "words", "scope": "equipment"}
+{"id": "G193", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "1) Overcrank.", "kind": "words", "scope": "equipment", "parameter": "ann_shutdown_overcrank"}
+{"id": "G194", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "2) Overspeed.", "kind": "words", "scope": "equipment", "parameter": "ann_shutdown_overspeed"}
+{"id": "G195", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "3) Low lubricating oil pressure.", "kind": "words", "scope": "equipment", "parameter": "ann_shutdown_low_oil"}
+{"id": "G196", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "4) High engine water temperature.", "kind": "words", "scope": "equipment", "parameter": "ann_shutdown_high_water"}
+{"id": "G197", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "1) Control switch not in auto position.", "kind": "words", "scope": "equipment", "parameter": "ann_alarm_not_auto"}
+{"id": "G198", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "2) Low engine water temperature (less than 70 degrees F)", "kind": "numeric", "scope": "equipment", "parameter": "ann_alarm_low_water_temp", "operator": "=", "value": "70", "unit": "degF"}
+{"id": "G199", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "3) Low fuel in day tank.", "kind": "words", "scope": "equipment", "parameter": "ann_alarm_low_fuel"}
+{"id": "G200", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "4) Fuel in day tank rupture basin.", "kind": "words", "scope": "equipment", "parameter": "ann_alarm_rupture_basin"}
+{"id": "G201", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "5) Battery charger malfunctioning.", "kind": "words", "scope": "equipment", "parameter": "ann_alarm_charger"}
+{"id": "G202", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "6) Low battery voltage.", "kind": "words", "scope": "equipment", "parameter": "ann_alarm_low_battery"}
+{"id": "G203", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "1) High engine water temperature.", "kind": "words", "scope": "equipment", "parameter": "ann_prealarm_high_water"}
+{"id": "G204", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "2) Low lubricating oil pressure.", "kind": "words", "scope": "equipment", "parameter": "ann_prealarm_low_oil"}
+{"id": "G205", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Sheet steel with side servicing panels, air intake louvers and rear control panel access door", "kind": "words", "scope": "equipment"}
+{"id": "G206", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "two locking points; all panels and doors shall be key lockable", "kind": "words", "scope": "equipment"}
+{"id": "G207", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Pitched roof with silencing exhaust muffler", "kind": "words", "scope": "equipment"}
+{"id": "G208", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Completely install enclosure on generator set mounting base", "kind": "words", "scope": "equipment"}
+{"id": "G209", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Level 2 Sound Attenuating, NEMA 3R Enclosure", "kind": "words", "scope": "equipment", "parameter": "sound_level_class"}
+{"id": "G210", "doc": "vre_26321313_generator_2026", "page": 8, "quote": "Level 2 Sound Attenuating, NEMA 3R Enclosure", "kind": "words", "scope": "equipment", "parameter": "enclosure_nema_rating"}
+{"id": "G211", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Individually test each prime mover", "kind": "words", "scope": "execution"}
+{"id": "G212", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Apply derating factors for the proposed site to test data", "kind": "words", "scope": "execution"}
+{"id": "G213", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Continuously test for a period not less than two hours", "kind": "numeric", "scope": "execution", "parameter": "source_test_duration", "operator": ">=", "value": "2", "unit": "hr"}
+{"id": "G214", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "pick up 100 percent of nameplate KW rating at rated power factor in one step", "kind": "numeric", "scope": "execution", "parameter": "source_test_load_step", "operator": "=", "value": "100", "unit": "%"}
+{"id": "G215", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "b. Observe and record the cranking time(s)", "kind": "words", "scope": "execution"}
+{"id": "G216", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "c. Observe and record the time required to come up to operating speed", "kind": "words", "scope": "execution"}
+{"id": "G217", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "d. Record voltage and frequency overshoot", "kind": "words", "scope": "execution"}
+{"id": "G218", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "e. Record voltage, frequency and amperes.", "kind": "words", "scope": "execution"}
+{"id": "G219", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "battery charge rate at first load acceptance and at 15 minute intervals", "kind": "words", "scope": "execution"}
+{"id": "G220", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Install all components as indicated", "kind": "words", "scope": "execution"}
+{"id": "G221", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "solution of 50-50 water and ethylene glycol anti-freeze", "kind": "words", "scope": "execution"}
+{"id": "G222", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "prevent freezing at temperatures as low as minus 30 degrees F", "kind": "numeric", "scope": "execution", "parameter": "coolant_freeze_protection", "operator": "<=", "value": "-30", "unit": "degF"}
+{"id": "G223", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Provide fuel for a full sub base tank after completion of commissioning", "kind": "words", "scope": "execution"}
+{"id": "G224", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Install all wiring to engine in conduit", "kind": "words", "scope": "execution"}
+{"id": "G225", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Provide control wiring in conduit between generator control panel, remote annunciator panel", "kind": "words", "scope": "execution"}
+{"id": "G226", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Provide 1-year standard warranty", "kind": "numeric", "scope": "admin", "parameter": "warranty", "operator": ">=", "value": "1", "unit": "yr", "note": "Generac: 2 yr / 2,000 h, unlimited hours in the first year."}
+{"id": "G227", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Include options for purchasing extended warranties", "kind": "words", "scope": "admin"}
+{"id": "G228", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Field test installation under load", "kind": "words", "scope": "execution"}
+{"id": "G229", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "ANSI S1.4 Type 1", "kind": "words", "scope": "execution"}
+{"id": "G230", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Provide two load tests and one cycle crank test", "kind": "words", "scope": "execution"}
+{"id": "G231", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Tests one and two shall be for continuous period of no less than two hours each", "kind": "numeric", "scope": "execution", "parameter": "field_test_duration", "operator": ">=", "value": "2", "unit": "hr"}
+{"id": "G232", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Engineer and Owner shall be notified seven days prior to testing", "kind": "numeric", "scope": "admin", "parameter": "test_notice", "operator": ">=", "value": "7", "unit": "day"}
+{"id": "G233", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "initiate a normal power failure by opening all switches or breakers", "kind": "words", "scope": "execution"}
+{"id": "G234", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "Observe and record the time delay on engine start", "kind": "words", "scope": "execution"}
+{"id": "G235", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "c. Observe and record the cranking time(s)", "kind": "words", "scope": "execution"}
+{"id": "G236", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "d. Observe and record the time required to come up", "kind": "words", "scope": "execution"}
+{"id": "G237", "doc": "vre_26321313_generator_2026", "page": 9, "quote": "e. Record voltage and frequency overshoot", "kind": "words", "scope": "execution"}
+{"id": "G238", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "steady-state condition with all switches transferred to emergency position", "kind": "words", "scope": "execution"}
+{"id": "G239", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "g. Record voltage, frequency and amperes.", "kind": "words", "scope": "execution"}
+{"id": "G240", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "intervals for the first 15 minutes", "kind": "words", "scope": "execution"}
+{"id": "G241", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "record time delay on retransfer to normal", "kind": "words", "scope": "execution"}
+{"id": "G242", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "pick up 100% of nameplate KW rating in one step", "kind": "numeric", "scope": "execution", "parameter": "field_test_load_step", "operator": "=", "value": "100", "unit": "%"}
+{"id": "G243", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "b. Observe and record the cranking time(s)", "kind": "words", "scope": "execution"}
+{"id": "G244", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "c. Observe and record the time required to come up", "kind": "words", "scope": "execution"}
+{"id": "G245", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "d. Record voltage and frequency overshoot", "kind": "words", "scope": "execution"}
+{"id": "G246", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "e. Observe and record time required to achieve steady-state condition.", "kind": "words", "scope": "execution"}
+{"id": "G247", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "f. Record voltage, frequency and amperes.", "kind": "words", "scope": "execution"}
+{"id": "G248", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "g. Record oil pressure, water temperature", "kind": "words", "scope": "execution"}
+{"id": "G249", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Perform test for each prime mover", "kind": "words", "scope": "execution"}
+{"id": "G250", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Utilize any method recommended by manufacturer to prevent prime mover(s) from running", "kind": "words", "scope": "execution"}
+{"id": "G251", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "position to cause prime mover to crank", "kind": "words", "scope": "execution"}
+{"id": "G252", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "automatic crank period of approximately 15 seconds duration", "kind": "numeric", "scope": "equipment", "parameter": "crank_period", "operator": "=", "value": "15", "unit": "s"}
+{"id": "G253", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "rest period of approximately 15 seconds duration", "kind": "numeric", "scope": "equipment", "parameter": "crank_rest_period", "operator": "=", "value": "15", "unit": "s"}
+{"id": "G254", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Upon starting and running of the prime mover, further cranking shall cease", "kind": "words", "scope": "equipment"}
+{"id": "G255", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Two means of cranking termination shall be utilized", "kind": "words", "scope": "equipment"}
+{"id": "G256", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Cranking limiter time shall be 75 seconds for cycle crank", "kind": "numeric", "scope": "equipment", "parameter": "crank_limiter", "operator": "=", "value": "75", "unit": "s"}
+{"id": "G257", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Furnish load banks of required ratings necessary for tests", "kind": "words", "scope": "execution"}
+{"id": "G258", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Record engine fuel consumption by means of test equipment", "kind": "words", "scope": "execution"}
+{"id": "G259", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Test all safeties specified for generator instruments and controls", "kind": "words", "scope": "execution"}
+{"id": "G260", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "responsible for fuel and all consumables use during the test", "kind": "words", "scope": "execution"}
+{"id": "G261", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Inspect equipment covered by this Section", "kind": "words", "scope": "execution"}
+{"id": "G262", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Supervise pre-startup adjustments and installation checks", "kind": "words", "scope": "execution"}
+{"id": "G263", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Conduct initial startup of equipment and perform operational checks", "kind": "words", "scope": "execution"}
+{"id": "G264", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Provide Owner written statement", "kind": "words", "scope": "execution"}
+{"id": "G265", "doc": "vre_26321313_generator_2026", "page": 10, "quote": "Provide training of facility operation and maintenance personnel", "kind": "words", "scope": "execution"}

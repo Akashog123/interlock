@@ -10,7 +10,7 @@ Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students div
 
 On a data center job, the transformer and the switchboard are often bought from different suppliers. A public RFQ says it outright: the two bids "will be considered and awarded separately" (EBMUD RFQ 2406, p. 3). Each supplier's submittal is checked against its own section of the spec. Nobody owns the interface.
 
-Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. The submittal does not say whether the unit is liquid-filled or dry-type, so the screen uses the wider -10% impedance tolerance (UL 1561 dry-type; it also covers IEEE C57.12.00's -7.5% for liquid-filled units). The fault current at the switchboard can then reach 3,608 A ÷ 5.175% = **69.7 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
+Example from the bundled demo: the spec asks for a 3,000 kVA, 480 V transformer with at least 5.75% impedance, feeding a 65 kA switchboard. After a supply problem, the supplier substitutes a unit at 5.75% nominal. It complies with the spec on its own. The submittal commits to natural ester insulating fluid, so the unit is liquid-filled and IEEE C57.12.00's -7.5% impedance tolerance applies (when a submittal does not state its construction, the screen uses the wider -10% of UL 1561 dry-type units). The fault current at the switchboard can then reach 3,608 A ÷ 5.319% = **67.8 kA, above the board's 65 kA rating**. Interlock flags this as INVESTIGATE, quotes both values with their pages, shows the arithmetic, and drafts the request to update the fault study. It never says "unsafe": it screens, and a person decides.
 
 ## Run it
 
@@ -21,7 +21,7 @@ git clone <this repository> interlock && cd interlock
 uv sync
 ```
 
-**1. See it work without a model or key (about 10 seconds).** Replays the bundled demo from recorded model answers, then scores it against the labels:
+**1. See it work without a model or key (about 30 seconds).** Replays the bundled demo from recorded model answers, then scores it against the labels:
 
 ```bash
 uv run python scripts/replay_demo.py
@@ -106,7 +106,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Outcome | Result | Target |
 |---|---|---|
 | Requirements found (recall) | 100% | ≥ 95% |
-| Requirements not invented (precision) | 91.8% | ≥ 90% |
+| Requirements not invented (precision) | 93.3% | ≥ 90% |
 | Verdict accuracy | 100% (196 findings) | ≥ 90% |
 | Deviations marked "complies" | **0** | 0 |
 | Interface screens in the run vs hand calculation | 100% | 100% |
@@ -118,7 +118,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Confidence is not calibrated yet: on this set, findings scored 0.80 were right every time.
 
-**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units. Re-counted with the current code on the same recorded model answers, it returns 292 requirements (62 numeric), and every one of the 292 quotes is found again on its page by an independent check. It hands 15 items to a person, each with its reason: for example "Six cans of aerosol touch-up paint" (a quantity in words), "at least 8 hours at the maximum operating pressure" (two comparison words compete), and 3 sentences with "shall" or "must" that the model did not extract as requirements. It rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`).
+**Real public documents.** On the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85-103), a live run on 18 Nov accounted for 350 of 350 text units. Re-counted with the current code on the same recorded model answers, it returns 292 requirements (62 numeric), and every one of the 292 quotes is found again on its page by an independent check. It hands 15 items to a person, each with its reason: for example "Six cans of aerosol touch-up paint" (a quantity in words), "at least 8 hours at the maximum operating pressure" (two comparison words compete), and 3 sentences with "shall" or "must" that the model did not extract as requirements. It rejected 4 model quotes that were not verbatim on their page. Hand-labelled accuracy on real documents is in progress (`eval/LABELS.md`): a practice set (Virginia Railway Express 60 kW generator spec, 2026, against the Generac and Atlas Copco data sheets for two models it lists) and a blind set scored once after feature stop. On the practice set, against draft labels a person has not yet checked, a live run on 23 Nov found 81% of requirements and gave the labelled verdict on 81% of findings, with every quote re-found on its page. We are improving against these numbers; they become evidence only once the labels are checked.
 
 
 **Beyond electrical equipment.** The document agents (requirements, compliance, changes, bids, dates) know nothing about transformers; the interface rules do, on purpose. To see how far the rest carries, we ran the extractor live on two non-electrical specs on 18 Nov. Counts are from the current code on the same recorded model answers; cost and time are from the live run:
@@ -139,14 +139,14 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Run | Cost | Time |
 |---|---|---|
 | `extract_requirements`, EBMUD pp. 85-103 (19 pages, 350 text units) | $0.153 | 158 s |
-| `extract_requirements`, demo spec (6 pages) | $0.026 | 59 s |
-| `check_submittal`, one supplier document | about $0.019 | about 46 s |
+| `extract_requirements`, demo spec (6 pages) | $0.025 | 50 s |
+| `check_submittal`, one supplier document | about $0.020 | about 56 s |
 | `build_package`, one document | about $0.004 | about 13 s |
 | Interfaces, changes, leveling, dates | $0 (code only) | under 1 s |
-| Whole demo project, live (recorded 19 Nov) | $0.146 | 237 s |
+| Whole demo project, live (recorded 23 Nov) | $0.146 | 220 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 237 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 61 requirements from the spec, checked 6 supplier documents against them (209 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 461 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
+**What 220 seconds covers.** The live demo run read 8 documents (30 pages): it extracted 60 requirements from the spec, checked 6 supplier documents against them (208 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 461 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far.
 

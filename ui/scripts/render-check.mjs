@@ -56,10 +56,10 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
   if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
-  if (name === 'Interfaces') { assert.match(html, /69.7/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
+  if (name === 'Interfaces') { assert.match(html, /67.8/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
   if (name === 'Changes') {
-    assert.match(html, /Show unchanged \(59\)/)
+    assert.match(html, /Show unchanged \(58\)/)
     assert.match(html, /<del>64<\/del>/)
     assert.match(html, /<ins>62<\/ins>/)
     assert.match(html, /Date consequence/)
@@ -77,7 +77,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
   if (name === 'Needs') {
-    assert.match(html, /Open \(8\)/)
+    assert.match(html, /Open \(9\)/)
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
     assert.match(html, /Why it needs a person/)
@@ -112,7 +112,7 @@ const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 
 const inbox = renderToStaticMarkup(React.createElement(Needs, {
   run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }),
 }))
-assert.match(inbox, /Open \(7\)/)
+assert.match(inbox, /Open \(8\)/)
 assert.match(inbox, /Resolved \(1\)/)
 assert.match(inbox, /Engineer checked the source/)
 assert.match(inbox, /Reopen/)
@@ -167,7 +167,7 @@ const { latestInterfaces } = await import('../src/derive.ts')
 const phoneMap = render(ConnectionMap, { rows: latestInterfaces(decoded.data),
   records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
-assert.match(phoneMap, /69.7 \/ 65.*kA/)
+assert.match(phoneMap, /67.8 \/ 65.*kA/)
 assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
@@ -195,7 +195,7 @@ assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours
 assert.match(proofHtml, /Labels written by our team for our own documents; real-document labels are pending\./)
 assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
-assert.match(scoreTable(proofHtml), /91\.8%/)
+assert.match(scoreTable(proofHtml), /93\.33%/)
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
 assert.match(scoreTable(proofHtml), /461 of 461 quotes re-found/)
 assert.match(scoreTable(proofHtml), /see per-tool table/)
@@ -205,7 +205,7 @@ assert.match(scoreTable(proofHtml), /bg-pill-neutral[^>]*data-score-status="PASS
 assert.match(scoreTable(proofHtml), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/)
 assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*80%/)
-assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
+assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*94\.91%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
 assert.match(overview, /Quotes re-found<\/p><div><p class="">461 of 461<\/p>/)
 
@@ -344,7 +344,7 @@ const selectedHtml = render(Interfaces, {
   run: decoded.data, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(selectedHtml, /data-back[^>]*[\s\S]*Back to interfaces/)
-assert.match(selectedHtml, /Result \/ limit[\s\S]*69.7 \/ 65 kA[\s\S]*Margin[\s\S]*−7.3%/)
+assert.match(selectedHtml, /Result \/ limit[\s\S]*67.8 \/ 65 kA[\s\S]*Margin[\s\S]*−4.4%/)
 assert.match(selectedHtml, /How it was calculated/)
 assert.doesNotMatch(selectedHtml, /All interfaces|<table/)
 const revisionHtml = render(Interfaces, {

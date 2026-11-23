@@ -1,0 +1,10 @@
+{
+  "project": "VRE 60 kW generator (public spec) against two acceptable models' data sheets",
+  "spec": {"doc": "vre_26321313_generator_2026", "first_page": 1, "last_page": 10},
+  "packages": [
+    {"name": "gen_generac", "type": "generator", "spec_section": "generator", "submittal": "generac_mdg75df4_specsheet"},
+    {"name": "gen_atlas", "type": "generator", "spec_section": "generator", "submittal": "atlascopco_qas70_reference_us"}
+  ],
+  "links": [],
+  "gold": "."
+}

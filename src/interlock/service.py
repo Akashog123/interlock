@@ -566,6 +566,37 @@ def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: Projec
     _scorecard(dest, manifest, config, summary)
 
 
+def route_requirements(requirements: list[Requirement], sections: dict[str, str]
+                       ) -> tuple[dict[str, list[Requirement]], list[Requirement]]:
+    """Give each package the requirements of its spec section, and return the ones no section owns.
+
+    A requirement's package is its nearest heading, often a subheading ("Engine", "B. Battery
+    charger") that names no package. Specs run section by section, so such a requirement belongs
+    to the section matched last before it. When every package names the same section, the whole
+    page range is that section. Requirements before the first matched heading stay unrouted and
+    are reported, never dropped silently.
+    """
+    keys = {name: docs.norm(section) for name, section in sections.items()}
+    routed: dict[str, list[Requirement]] = {name: [] for name in sections}
+    distinct = {key for key in keys.values() if key}
+    if len(distinct) == 1:
+        for name, key in keys.items():
+            routed[name] = list(requirements) if key else []
+        return routed, []
+    unrouted: list[Requirement] = []
+    current: set[str] = set()
+    for r in requirements:
+        matched = {key for key in distinct if key in docs.norm(r.package)}
+        current = matched or current
+        if not current:
+            unrouted.append(r)
+            continue
+        for name, key in keys.items():
+            if key in current:
+                routed[name].append(r)
+    return routed, unrouted
+
+
 def _manifest_fields(config: dict) -> None:
     """Name malformed manifest fields before orchestration dereferences them."""
     def fields(value: object, where: str, required: dict, optional: dict | None = None) -> None:
@@ -727,14 +758,15 @@ class _Project:
         self.definitions = {p["name"]: p for p in self.config.get("packages", [])}
         if len(self.definitions) != len(self.config.get("packages", [])):
             raise InputError("duplicate package names")
-        self.requirements = {
-            name: [
-                r
-                for r in self.extracted.requirements
-                if docs.norm(p["spec_section"]) and docs.norm(p["spec_section"]) in docs.norm(r.package)
-            ]
-            for name, p in self.definitions.items()
-        }
+        self.requirements, unrouted = route_requirements(
+            self.extracted.requirements, {name: p["spec_section"] for name, p in self.definitions.items()}
+        )
+        if unrouted:
+            headings = sorted({r.package or "(no heading)" for r in unrouted})
+            self.skip("routing", "run_project",
+                      f"{len(unrouted)} requirements come before any package's spec section and were not checked "
+                      f"({', '.join(r.id for r in unrouted[:20])}{' ...' if len(unrouted) > 20 else ''}); "
+                      f"headings: {'; '.join(headings[:10])}")
         self.bidding = self.config.get("bids") or {}
         self.bid_name = self.bidding.get("package")
         self.bid_entries = self.bidding.get("bids", [])

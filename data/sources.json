@@ -55,5 +55,45 @@
     "publisher": "City of Winnipeg",
     "what": "Bid Opportunity 45-2012, Section 23 21 23 Hydronic Pumps (6 pages, metric with imperial in brackets, pump schedule table)",
     "used_for": "breadth test: requirement extraction outside electrical equipment"
+  },
+  {
+    "id": "vre_26321313_generator_2026",
+    "sha256": "cba0efb721906e8c9318851529e59783c7d1d8aa2aac0c53f871ded79dd71f5e",
+    "url": "https://www.vre.org/assets/1/6/Attachment_5_-_VRE_SPEC_FOR_DIESEL-ENGINE-DRIVEN_GENERATOR_SETS.pdf",
+    "publisher": "Virginia Railway Express",
+    "what": "Section 26 32 13.13, diesel-engine-driven generator set, project 10372395 dated 05/07/2026 (10 pages). 60 kW, 208/120 V trailer-mounted unit; names acceptable models",
+    "used_for": "real-document accuracy: dev set gold/vre_gen (labelled before Interlock ran on it; tuning allowed)"
+  },
+  {
+    "id": "generac_mdg75df4_specsheet",
+    "sha256": "50e0309c431ad913517f367e4effc5f63f5c9610242dd16b8b7f6fcee3d4d113",
+    "url": "https://generac.com/globalassets/products/business/mobile-power--light-solutions/mobile-generators/spec-sheets/mdg75df4_diesel-generator_spec-sheet_english.pdf",
+    "publisher": "Generac Mobile",
+    "what": "Spec sheet, MDG75DF4 mobile diesel generator (6 pages), a model the VRE spec lists as acceptable",
+    "used_for": "stand-in supplier submittal against the VRE spec (dev set)"
+  },
+  {
+    "id": "atlascopco_qas70_reference_us",
+    "sha256": "c3238ecdb19f5a463ce1c219ebfab557915ad4284e3d8ad1835053f0d247cf18",
+    "url": "https://www.atlascopco.com/content/dam/atlas-copco/local-countries/united-states/documents/ptna-usa/generators/QAS_70_Product_Reference_Sheet_US.pdf",
+    "publisher": "Atlas Copco",
+    "what": "Product reference sheet, QAS 70 mobile diesel generator, US (9 pages), a model the VRE spec lists as acceptable",
+    "used_for": "second stand-in supplier submittal against the VRE spec (dev set)"
+  },
+  {
+    "id": "bed_s0110_padmount_2025",
+    "sha256": "653de673f8a5c7cd5c7e5e32f9ccf8707684f95934c7a852ab26b27f6b02f14a",
+    "url": "https://www.burlingtonelectric.com/wp-content/uploads/059-25-XFR-PAD-00460-750KVA.pdf",
+    "publisher": "Burlington Electric Department",
+    "what": "RFP 059-25 for a 750 kVA pad-mounted transformer: RFQ form (pp. 1-2), pad drawings (pp. 3-4), material specification S0110 dated 4/29/25 (pp. 5-9)",
+    "used_for": "real-document accuracy: BLIND set gold/bed_s0110. Never run Interlock on it before the labels are checked; scored once after feature stop"
+  },
+  {
+    "id": "cws_750_3p_12470_480y",
+    "sha256": "617ac63cab1aacb2cb8b162d2916379d49a77b1bb27c5fd8b823387d2d95ca72",
+    "url": "https://www.coilws.com/images/CWS-750-3P-12.4-480Y.pdf",
+    "publisher": "CWS Engineering",
+    "what": "Data sheet, 750 kVA three-phase pad-mounted transformer, 12470 V delta to 480Y/277 V (1 page, Aug-25)",
+    "used_for": "stand-in supplier submittal against the Burlington spec (BLIND set)"
   }
 ]
