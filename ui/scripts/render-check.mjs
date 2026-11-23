@@ -192,7 +192,7 @@ assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold"
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
 assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours_demo<\/h3>/)
-assert.match(proofHtml, /Labels written by our team for our own documents; real-document labels are pending\./)
+assert.match(proofHtml, /Labels written by our team for our own documents; checked real-document sets are scored separately\./)
 assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
 assert.match(scoreTable(proofHtml), /93\.33%/)

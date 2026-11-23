@@ -56,11 +56,11 @@ export function ShowPage({ cite, label = 'Show page' }: { cite: Cite; label?: st
   const [open, setOpen] = useState(false)
   return <Dialog
     side="right" open={open} onOpenChange={setOpen} title={fileName(cite.doc)}
-    description={`Page ${cite.page}. The cited passage is highlighted.`}
+    description={`Page ${cite.page} of ${fileName(cite.doc)}.`}
     trigger={<Button size="sm"><FileText />{label}</Button>}
   >
-    {open && <PageImage cite={cite} />}
     <Quote cite={cite} page={false} />
+    {open && <PageImage cite={cite} />}
   </Dialog>
 }
 

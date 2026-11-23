@@ -88,7 +88,7 @@ function Scores({ card, error, retry }: { card?: Scorecard; error: string | null
   return <div className="grid gap-3">
     <h3 className="text-base font-semibold">Scored against {card.set}</h3>
     {card.synthetic && <p className="text-muted-foreground">
-      Labels written by our team for our own documents; real-document labels are pending.
+      Labels written by our team for our own documents; checked real-document sets are scored separately.
     </p>}
     <Table aria-label="Scorecard">
       <TableHeader><TableRow><TableHead>ID</TableHead><TableHead>Outcome</TableHead>
@@ -107,6 +107,9 @@ function Scores({ card, error, retry }: { card?: Scorecard; error: string | null
       </TableRow>)}</TableBody>
     </Table>
     <h3>Reliability buckets</h3>
+    {card.reliability?.uncalibrated && <p className="text-xs text-muted-foreground">
+      Uncalibrated: {card.reliability.count} labelled findings (under 100), so confidence is not yet checked against accuracy.
+    </p>}
     <Table aria-label="Reliability buckets">
       <TableHeader><TableRow><TableHead>Confidence band</TableHead><TableHead className="text-right">Count</TableHead>
         <TableHead className="text-right">Accuracy</TableHead><TableHead className="text-right">Mean confidence</TableHead>
@@ -136,16 +139,17 @@ function Proof({ run, retry }: { run: RunData; retry: () => void }) {
 function Tools({ run }: { run: RunData }) {
   const tools = toolUsage(run)
   if (!tools.length) return <EmptyState>No tool-call accounting was saved.</EmptyState>
-  return <Table aria-label="Per-tool usage">
+  return <div className="grid gap-3"><h3>Per-tool usage</h3><Table aria-label="Per-tool usage">
     <TableHeader><TableRow><TableHead>Tool</TableHead><TableHead className="text-right">Calls</TableHead>
       <TableHead className="text-right">Cost</TableHead><TableHead className="text-right">Seconds</TableHead>
     </TableRow></TableHeader>
     <TableBody>{tools.map(row => <TableRow key={row.tool}>
-      <TableCell>{row.tool}</TableCell><TableCell className="text-right" data-label="Calls">{row.calls}</TableCell>
-      <TableCell className="text-right" data-label="Cost">{row.costKnown ? usd(row.cost) : 'unknown (price not set)'}</TableCell>
-      <TableCell className="text-right" data-label="Seconds">{number(row.seconds)}</TableCell>
+      <TableCell className="font-mono text-xs">{row.tool}</TableCell><TableCell className="text-right" data-label="Calls">{row.calls}</TableCell>
+      <TableCell className="text-right" data-label="Cost">{!row.costKnown ? 'unknown (price not set)'
+        : `${usd(row.cost)}${row.cached && !row.cost ? ' (cached)' : !row.model ? ' (code only)' : ''}`}</TableCell>
+      <TableCell className="text-right tabular-nums" data-label="Seconds">{row.seconds == null ? '—' : row.seconds.toFixed(2)}</TableCell>
     </TableRow>)}</TableBody>
-  </Table>
+  </Table></div>
 }
 
 function Notes({ run }: { run: RunData }) {
@@ -240,8 +244,9 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
         <CardHeader className="mb-0" title={<span className="[overflow-wrap:anywhere]">
           Open run · {projectName(run.summary, extract?.doc)} · <span className="font-mono">{run.id}</span>
         </span>} />
-        <div className="grid gap-3 rounded-md bg-muted p-3 sm:grid-cols-3">
+        <div className="grid gap-3 rounded-md bg-muted p-3 sm:grid-cols-2 min-[1100px]:grid-cols-4">
           <Fact label="Cost">{runCost(run.summary, run.steps)}</Fact>
+          <Fact label="Time">{run.summary.seconds == null ? 'not recorded' : `${number(run.summary.seconds)} seconds`}</Fact>
           <Fact label="Coverage">{extract?.coverage
             ? `${extract.coverage.accounted} of ${extract.coverage.units} text units accounted for`
             : 'Extraction coverage unavailable.'}</Fact>

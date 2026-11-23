@@ -5,11 +5,11 @@ export const labels: Record<Verdict, string> = { complies: 'Complies', deviates:
 export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', generator_ats: 'Generator to transfer switch', ground_fault: 'Ground-fault protection' }
 /** One vocabulary for parameters and rule names across the review workspace. */
 export function label(parameter: string, packageType?: string): string {
-  const names: Record<string, string> = { ...ruleNames, ats: 'transfer switch', ampere_a: 'Continuous rating', wcr_ka: 'Withstand and closing rating', gfp: 'Ground-fault protection', secondary_ln_v: 'Secondary line-to-neutral voltage', subtransient_x_pct: 'Subtransient reactance', sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level' }
+  const names: Record<string, string> = { ...ruleNames, ats: 'transfer switch', ampere_a: 'Continuous rating', wcr_ka: 'Withstand and closing rating', gfp: 'Ground-fault protection', secondary_ln_v: 'Secondary line-to-neutral voltage', subtransient_x_pct: 'Subtransient reactance', sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', voltage_tol_pct: 'Voltage tolerance' }
   // Package type is reserved for names whose meaning depends on the equipment.
   void packageType
   if (names[parameter]) return names[parameter]
-  const units: Record<string, string> = { pct: '%', kva: 'kVA', kv: 'kV', ka: 'kA', hz: 'Hz', v: 'V', a: 'A', db: 'dB', mva: 'MVA' }
+  const units: Record<string, string> = { pct: '%', kva: 'kVA', kv: 'kV', ka: 'kA', hz: 'Hz', v: 'V', a: 'A', db: 'dB', mva: 'MVA', c: '°C' }
   return parameter.split('_').map((word, index) => units[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(' ')
 }
 export function fileName(path: string): string {
@@ -149,7 +149,9 @@ export function runNotes(run: RunData) {
   return toolSteps(run.steps).flatMap(([step, data]) => {
     if (Array.isArray(data) || (step.startsWith('changes') && !individual.includes(step))) return []
     const notes = 'needs_human' in data && !(step.startsWith('changes') && ('addendum_like' in data && (data.addendum_like || !data.same_document))) ? data.needs_human : []
-    return notes.length ? [{ step, notes: notes.map(note => note.replace(/^([a-z]+(?:_[a-z0-9]+)+):/, (_, parameter: string) => `${label(parameter)}:`)) }] : []
+    return notes.length ? [{ step, notes: notes.map(note => note.replace(/^([a-z][a-z0-9]*(?:_[a-z0-9]+)*):/, (match, parameter: string) =>
+      // Single words only when they are a known parameter (gfp), so ordinary prefixes like "note:" stay as written.
+      parameter.includes('_') || label(parameter) !== parameter.charAt(0).toUpperCase() + parameter.slice(1) ? `${label(parameter)}:` : match)) }] : []
   })
 }
 export function projectFinding(run: RunData): string {
@@ -174,9 +176,10 @@ export function revisions(run: RunData) {
   return changeSteps(run).map(([key, data]) => {
     const source = revisionSource(run, key)
     return { key, data, old: source ? fileName(source.old) : null, new: source ? fileName(source.new) : null,
-      counts: `${data.changes?.length ?? 0} changes · ${data.repointed?.filter(row => row.status === 'stale').length ?? 0} findings stale · ${data.rerun?.length ?? 0} screen${data.rerun?.length === 1 ? '' : 's'} re-run · ${data.untouched?.length ?? 0} proved unchanged` }
+      counts: [plural(data.changes?.length ?? 0, 'change'), `${plural(data.repointed?.filter(row => row.status === 'stale').length ?? 0, 'finding')} stale`, `${plural(data.rerun?.length ?? 0, 'screen')} re-run`, `${data.untouched?.length ?? 0} proved unchanged`].join(' · ') }
   })
 }
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 export interface DiffWord { kind: 'same' | 'removed' | 'added'; text: string }
 /** LCS preserves repeated words and marks whole insertions/deletions as well. */
 export function wordDiff(change: Change): DiffWord[] {
@@ -257,7 +260,7 @@ export function reasonParts(run: RunData, text: string): { text: string; cite?: 
 }
 /** Count saved calls once, excluding the combined changes envelope and repeated log ids. */
 export function toolUsage(run: RunData) {
-  const tools = new Map<string, { tool: string; calls: number; cost: number | null; costKnown: boolean; seconds: number | null }>()
+  const tools = new Map<string, { tool: string; calls: number; cost: number | null; costKnown: boolean; seconds: number | null; model: boolean; cached: boolean }>()
   const seen = new Set<string>()
   for (const [key, step] of toolSteps(run.steps)) {
     if (Array.isArray(step) || !step.run || (key === 'changes' && changeSteps(run).some(([name]) => name !== 'changes'))) continue
@@ -265,7 +268,9 @@ export function toolUsage(run: RunData) {
     if (step.run.log_id) seen.add(step.run.log_id)
     const info = step.run
     if (!Number.isFinite(info.cost_usd) && !Number.isFinite(info.seconds) && !info.log_id) continue
-    const row = tools.get(info.tool) ?? { tool: info.tool, calls: 0, cost: 0, costKnown: true, seconds: 0 }
+    const row = tools.get(info.tool) ?? { tool: info.tool, calls: 0, cost: 0, costKnown: true, seconds: 0, model: false, cached: false }
+    row.model = row.model || !!info.model
+    row.cached = row.cached || info.cache_hits > 0
     row.calls++
     row.costKnown = row.costKnown && info.cost_known !== false
     row.cost = row.cost !== null && Number.isFinite(info.cost_usd) ? row.cost + info.cost_usd : null
@@ -334,7 +339,7 @@ export function inputValue(value: number, unit: string): string {
     if (value === 1) return 'Yes'
     return 'Needs a person'
   }
-  return `${number(value)} ${unit}`.trim()
+  return unit === '%' ? `${number(value)}%` : `${number(value)} ${unit}`.trim()
 }
 
 /** Name the engineering screenings explicitly and agree the verb with the review count. */
