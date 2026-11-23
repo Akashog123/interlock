@@ -36,7 +36,7 @@ function RuleRow({ row, selected, select, compact }: {
     onClick={select}
     className={cn(
       'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-rule p-3 text-left',
-      'last:border-0 hover:bg-accent @min-[520px]:grid-cols-[minmax(0,1fr)_220px_112px]',
+      'last:border-0 hover:bg-accent focus-visible:-outline-offset-2 @min-[520px]:grid-cols-[minmax(0,1fr)_220px_112px]',
       selected && 'bg-active hover:bg-active',
     )}
   >

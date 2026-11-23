@@ -26,9 +26,10 @@ export function Dialog({ open, onOpenChange, title, description, side = 'center'
       <Primitive.Overlay className="fixed inset-0 z-50 bg-black/30" />
       <Primitive.Content className={cn(
         'fixed z-50 grid content-start gap-3 overflow-y-auto border border-input bg-card p-5 text-card-foreground shadow-lg',
+        'data-[state=open]:animate-[dialog-in_150ms_cubic-bezier(0.22,1,0.36,1)]',
         positions[side],
       )}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-3 bg-inherit px-5 pt-5 pb-2">
           <Primitive.Title asChild><h2 className="min-w-0 [overflow-wrap:anywhere]">{title}</h2></Primitive.Title>
           <Primitive.Close asChild>
             <Button variant="ghost" size="icon" aria-label={`Close ${title}`}><X /></Button>

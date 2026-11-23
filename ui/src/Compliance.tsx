@@ -78,7 +78,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
             <Label htmlFor="override-reason">Reason (required)</Label>
             <Textarea id="override-reason" required maxLength={1900} value={reason}
               onChange={event => setReason(event.target.value)} />
-            {error && <p role="alert" className="text-muted-foreground">{error}</p>}
+            {error && <p role="alert" className="text-negative">{error}</p>}
             <Button type="submit" disabled={busy || !reason.trim()}>{busy ? 'Saving…' : 'Save override'}</Button>
           </form>
         </Dialog>
@@ -153,7 +153,7 @@ export default function Compliance({ run, query, retry, reviewed }: {
           {rows.map(row => <option key={row.step} value={row.step}>{row.name} · {fileName(row.doc)}</option>)}
         </NativeSelect>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Filter findings by verdict">
+      <div role="group" className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Filter findings by verdict">
         {verdicts.map(value => <StatFilter key={value} label={statuses[value].label} value={current.counts[value]}
           pressed={filter === value} onClick={() => {
             const next: Record<string, string> = filter === value ? {} : { verdict: value }
@@ -176,11 +176,14 @@ export default function Compliance({ run, query, retry, reviewed }: {
               const review = latestReview(run.reviews, findingKey(current.step, finding.requirement_id))
               return <button className={listRow(selected?.requirement_id === finding.requirement_id)} role="option"
                 aria-selected={selected?.requirement_id === finding.requirement_id} key={finding.requirement_id}
+                tabIndex={selected?.requirement_id === finding.requirement_id ? 0 : -1}
                 onClick={() => select(finding.requirement_id)} onKeyDown={event => {
-                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                  const moves: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: findings.length - 1 }
+                  if (!(event.key in moves)) return
                   event.preventDefault()
-                  const nextIndex = Math.max(0, Math.min(findings.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
-                  select(findings[nextIndex].requirement_id)
+                  const nextIndex = Math.max(0, Math.min(findings.length - 1, moves[event.key]))
+                  // Selection follows focus only where the detail pane sits beside the list; on phones Enter opens it.
+                  if (matchMedia('(min-width: 781px)').matches) select(findings[nextIndex].requirement_id)
                   ;(event.currentTarget.parentElement?.children[nextIndex] as HTMLElement)?.focus()
                 }}>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

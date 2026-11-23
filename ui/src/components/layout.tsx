@@ -4,7 +4,7 @@ import { cn } from '../lib/utils'
 
 /** A selectable two-line row for list panes (requirements, review queue). */
 export const listRow = (selected: boolean) => cn(
-  'grid w-full min-h-16 content-center gap-1 border-b border-rule px-4 py-3 text-left transition-colors last:border-0 hover:bg-accent',
+  'grid w-full min-h-16 grid-cols-[minmax(0,1fr)] content-center gap-1 border-b border-rule px-4 py-3 text-left transition-colors last:border-0 hover:bg-accent focus-visible:-outline-offset-2',
   selected && 'bg-active hover:bg-active',
 )
 
@@ -42,13 +42,16 @@ export function TabBar({ label, items }: {
     'inline-flex h-9 shrink-0 items-center whitespace-nowrap border-b-2 text-sm transition-colors focus-visible:-outline-offset-2',
     active ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
   )
-  return <nav aria-label={label} className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)]">
+  // Route tabs are navigation; local filters are a group of toggle buttons.
+  const Wrapper = items.some(item => item.href) ? 'nav' : 'div'
+  return <Wrapper aria-label={label} role={Wrapper === 'div' ? 'group' : undefined}
+    className="flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)]">
     {items.map((item, index) => item.href
       ? <a key={index} className={tab(item.active)} href={item.href} aria-current={item.active ? 'page' : undefined}>{item.label}</a>
       : <button
         key={index} type="button" className={tab(item.active)} aria-pressed={item.active} onClick={item.onClick}
       >{item.label}</button>)}
-  </nav>
+  </Wrapper>
 }
 
 /** Count card that filters a list; pressed = ink border on the active fill. */
@@ -59,7 +62,7 @@ export function StatFilter({ label, value, pressed, ...props }: ComponentProps<'
 }) {
   return <button type="button" aria-pressed={pressed} className={cn(
     'grid h-[61px] content-center rounded-lg border bg-card px-3 text-left transition-colors hover:bg-accent',
-    pressed && 'border-foreground bg-active outline-[0.5px] outline-foreground hover:bg-active',
+    pressed && 'border-foreground bg-active ring-[0.5px] ring-foreground hover:bg-active',
   )} {...props}>
     <span className="text-[13px] text-muted-foreground">{label}</span>
     <strong className="text-base font-semibold">{value}</strong>

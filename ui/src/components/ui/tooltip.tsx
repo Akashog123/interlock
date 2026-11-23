@@ -7,7 +7,7 @@ export function Tooltip({ content, children }: { content: ReactNode; children: R
     <Primitive.Root>
       <Primitive.Trigger asChild>{children}</Primitive.Trigger>
       <Primitive.Portal>
-        <Primitive.Content sideOffset={6} className="z-50 max-w-72 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
+        <Primitive.Content sideOffset={6} collisionPadding={12} className="z-50 max-w-72 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
           {content}
         </Primitive.Content>
       </Primitive.Portal>

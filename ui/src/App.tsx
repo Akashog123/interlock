@@ -54,7 +54,7 @@ export function WorkspaceNav({ run, screen, runId, close }: {
         href={href(runId, item)}
         onClick={close}
         aria-current={screen === item ? 'page' : undefined}
-        className={cn('flex h-[34px] items-center gap-2 rounded-md px-2 text-sm hover:bg-accent', screen === item && 'bg-active')}
+        className={cn('flex h-[34px] items-center gap-2 rounded-md px-2 text-sm hover:bg-accent max-[1100px]:h-11', screen === item && 'bg-active')}
       >
         <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
         <span>{screenNames[item]}</span>
@@ -226,7 +226,7 @@ export default function App() {
       <aside aria-label="Project navigation" className="sticky top-0 hidden h-svh flex-col overflow-y-auto border-r p-5 min-[1101px]:flex">
         {navigation}
       </aside>
-      <main id="main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] p-4 sm:p-6">
+      <main id="main" tabIndex={-1} className="mx-auto focus:outline-none w-full min-w-0 max-w-[1600px] p-4 sm:p-6">
         {selected ? <RunContent
           key={selected.id} resource={resource} screen={screen} query={route?.query ?? new URLSearchParams()} opened={opened}
         /> : <>

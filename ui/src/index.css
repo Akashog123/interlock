@@ -71,6 +71,8 @@
   .table-stack td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
 }
 
+@keyframes dialog-in { from { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }
 }

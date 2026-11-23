@@ -62,7 +62,7 @@ function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed:
           <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void submit('resolve') }}>
             <Label htmlFor="resolve-note">Resolution note (required)</Label>
             <Textarea id="resolve-note" required maxLength={1900} value={note} onChange={event => setNote(event.target.value)} />
-            {error && <p role="alert" className="text-muted-foreground">{error}</p>}
+            {error && <p role="alert" className="text-negative">{error}</p>}
             <Button variant="primary" disabled={busy || !note.trim()} type="submit">{busy ? 'Saving…' : 'Resolve item'}</Button>
           </form>
         </Dialog>}

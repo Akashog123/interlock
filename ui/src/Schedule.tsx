@@ -21,14 +21,14 @@ export default function Schedule({ run, retry }: { run: RunData; retry: () => vo
               <StatusBadge value={row.state} /><span>{row.item}</span><Confidence value={row.confidence} />
             </div>
             <h2>{row.action || 'not computed'}</h2>
-            <dl className="grid grid-cols-2 gap-4 min-[1000px]:grid-cols-5">
+            <div className="grid grid-cols-2 gap-4 min-[1000px]:grid-cols-5">
               {/* A range, like spare days: at risk means the long-lead date has passed and only the short one is left. */}
               <Fact label="Submit by">{row.submit_by ? `${row.submit_by} to ${row.order_by_latest}` : 'not computed'}</Fact>
               <Fact label="Approve by">{row.approve_by || 'not computed'}</Fact>
               <Fact label="Required on site">{requiredOnSite(row)}</Fact>
               <Fact label="Spare days">{signed(row.spare_days_min)} to {signed(row.spare_days_max)}</Fact>
               <Fact label="Review cycles">{row.cycles ?? 'not computed'}</Fact>
-            </dl>
+            </div>
             <div><h3>Drivers</h3>
               {row.drivers?.length ? <ul className="list-disc space-y-1 pl-4">{row.drivers.map((driver, i) => <li key={i}>{driver}</li>)}</ul>
                 : <p className="text-muted-foreground">not computed</p>}
