@@ -23,6 +23,14 @@ jobs:
         env:
           INTERLOCK_OFFLINE: "1"
 
+  # The README's Docker path, as a judge runs it: build the image and replay the demo inside it.
+  # Catches build-only breaks the Python job cannot see (27 Nov: LICENSE was not copied in).
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker compose --profile demo run --build --rm demo
+
   ui:
     runs-on: ubuntu-latest
     defaults:
