@@ -495,6 +495,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
         model = model if model is not None else LLM()
         before = model.run_info("extract_requirements")
         classified: dict[str, ClassifiedUnit] = {}
+        answered, failures = 0, []
         for _ in range(2):
             pending = [item for item in items if item.id not in classified]
             batches = _batches(pending)
@@ -510,7 +511,9 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     )
                     if error == NO_MODEL:
                         result.error = NO_MODEL
+                    failures.append(error or "no model response")
                     continue
+                answered += 1
                 expected = {item.id for item in batch}
                 counts: dict[str, int] = {}
                 for entry in response.units:
@@ -521,6 +524,12 @@ def extract_requirements(doc: str, first_page: int | None = None,
                         classified[entry.id] = entry
             if result.error == NO_MODEL:
                 break
+        if failures and not answered and result.error is None:
+            # Not one request answered: the model service is down or misconfigured, which a person must
+            # hear as such, not as hundreds of page hand-offs in a run that looks finished.
+            result.error = (f"the model could not be reached: all {len(failures)} requests failed ({failures[0]}). "
+                            "Check INTERLOCK_BASE_URL, INTERLOCK_MODEL and the API key, and that the model "
+                            "service is running.")
         result.coverage.accounted = len(classified)
         missed_obligations = 0
         for item in items:

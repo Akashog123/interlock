@@ -455,3 +455,28 @@ def test_an_old_run_that_no_longer_validates_keeps_its_as_run_file(client, tmp_p
     (folder / "interlock_report.xlsx").write_bytes(b"as-run workbook")
     got = client.get("/api/runs/demo/report.xlsx")
     assert got.status_code == 200 and got.content == b"as-run workbook"
+
+
+def test_mcp_card_inside_docker_offers_http_first_and_no_container_path(client, monkeypatch):
+    # CF4: inside the container ROOT is /app, which no one can paste on their own machine.
+    monkeypatch.setenv("INTERLOCK_IN_CONTAINER", "1")
+    got = client.get("/api/mcp").json()
+    assert got["mode"] == "container"
+    assert got["http"]["command"] == "docker compose up interlock" and got["http"]["url"].endswith(":8765/mcp")
+    assert got["stdio"]["mcpServers"]["interlock"]["args"][1] == "/path/to/interlock"
+    assert str(api.ROOT) not in json.dumps(got)
+
+
+def test_mcp_card_on_a_local_checkout_uses_its_own_path(client, monkeypatch):
+    monkeypatch.delenv("INTERLOCK_IN_CONTAINER", raising=False)
+    got = client.get("/api/mcp").json()
+    assert got["mode"] == "local" and Path(got["stdio"]["mcpServers"]["interlock"]["args"][1]) == Path(api.ROOT)
+
+
+def test_a_run_in_progress_says_so_instead_of_not_found(client, tmp_path, monkeypatch):
+    # Live check 27 Nov: opening a running project gave "HTTP 404" until its summary was written.
+    (tmp_path / "runs" / "busy").mkdir()
+    monkeypatch.setattr(api, "_jobs", {"busy": {"state": "running", "manifest": "m.json", "error": None}})
+    got = client.get("/api/runs/busy")
+    assert got.status_code == 409 and got.json()["error"] == "this run is still running"
+    assert client.get("/api/runs/nothing-here").status_code == 404

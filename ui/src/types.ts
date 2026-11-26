@@ -93,4 +93,4 @@ export interface TraceRecord {
   cached?: boolean; cost_known?: boolean; prompt_hash?: string
 }
 export interface McpTool { name: string; summary: string; structured_output: boolean; inputs: { name: string; required: boolean; type: string }[] }
-export interface McpInfo { stdio: Record<string, unknown>; http: { command: string; url: string }; tools: McpTool[] }
+export interface McpInfo { mode?: 'local' | 'container'; stdio: Record<string, unknown>; http: { command: string; url: string }; tools: McpTool[] }

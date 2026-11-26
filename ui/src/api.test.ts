@@ -203,3 +203,15 @@ try {
   assert.equal(timers.size, 0)
   console.log('Run monitor checks passed: 3-second polling, transient errors, completion, stopped runs and late-response cleanup.')
 } finally { globalThis.fetch = original; globalThis.setTimeout = originalTimer; globalThis.clearTimeout = originalClear }
+
+// A run still in progress (HTTP 409) reads as "still running", not as a load error.
+{
+  const { RUNNING } = await import('./api.ts')
+  const saved = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ error: 'this run is still running' }, { status: 409 })
+  assert.equal((await getRun('busy')).error, RUNNING)
+  globalThis.fetch = async () => Response.json({ error: 'run not found' }, { status: 404 })
+  assert.notEqual((await getRun('gone')).error, RUNNING)
+  globalThis.fetch = saved
+  console.log('Running-run check passed: 409 reads as still running.')
+}

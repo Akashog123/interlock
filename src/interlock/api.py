@@ -185,7 +185,10 @@ async def run_detail(request: Request) -> JSONResponse:
     except service.InputError as exc:
         return _error(str(exc))
     if not (folder / "summary.json").exists():
-        return _error("run not found", 404)
+        with _lock:
+            running = _jobs.get(folder.name, {}).get("state") == "running"
+        # The summary is written when the run ends; until then the run exists but cannot be shown yet.
+        return _error("this run is still running", 409) if running else _error("run not found", 404)
     summary, steps, reviews = _load_run(folder)
     return JSONResponse({"id": folder.name, "summary": summary, "steps": steps, "reviews": reviews,
                          "revisions": summary.get("revisions", [])})
@@ -376,11 +379,17 @@ def _inputs(schema: dict) -> list[dict]:
 
 
 async def mcp_info(_: Request) -> JSONResponse:
-    """What a person pastes into Claude Desktop, Amber or another MCP client to reach this checkout."""
+    """What a person pastes into Claude Desktop, Amber or another MCP client to reach this checkout.
+    Inside the Docker image (INTERLOCK_IN_CONTAINER=1, set by the Dockerfile) this checkout's path is the
+    container's, so HTTP through compose comes first and stdio shows a placeholder for a local clone."""
     tools = await server.mcp.list_tools()
+    container = os.environ.get("INTERLOCK_IN_CONTAINER") == "1"
+    path = "/path/to/interlock" if container else str(ROOT)
     return JSONResponse({
-        "stdio": {"mcpServers": {"interlock": {"command": "uv", "args": ["--directory", str(ROOT), "run", "interlock", "serve"]}}},
-        "http": {"command": "uv run interlock serve --http", "url": "http://127.0.0.1:8765/mcp"},
+        "mode": "container" if container else "local",
+        "stdio": {"mcpServers": {"interlock": {"command": "uv", "args": ["--directory", path, "run", "interlock", "serve"]}}},
+        "http": {"command": "docker compose up interlock" if container else "uv run interlock serve --http",
+                 "url": "http://127.0.0.1:8765/mcp"},
         "tools": [{"name": tool.name, "summary": (tool.description or "").strip().split("\n", 1)[0],
                    "inputs": _inputs(tool.input_schema or {}), "structured_output": bool(tool.output_schema)}
                   for tool in tools],

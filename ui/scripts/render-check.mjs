@@ -678,3 +678,18 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
   assert.doesNotMatch(needs, /data-open-decisions/, 'the header already states the count')
   console.log('Export checks passed: open count beside the download on Bids, download on Needs.')
 }
+
+// CF4: inside Docker the MCP card leads with HTTP and shows no container path.
+{
+  const { McpBlocks } = await import('../src/Trace.tsx')
+  const stdio = path => ({ mcpServers: { interlock: { command: 'uv', args: ['--directory', path, 'run', 'interlock', 'serve'] } } })
+  const url = 'http://127.0.0.1:8765/mcp'
+  const docker = renderToStaticMarkup(React.createElement(McpBlocks, { info: { mode: 'container', stdio: stdio('/path/to/interlock'),
+    http: { command: 'docker compose up interlock', url }, tools: [] } }))
+  assert.ok(docker.indexOf('Streamable HTTP (Docker)') < docker.indexOf('stdio, from a local clone'), 'HTTP first in Docker')
+  assert.ok(docker.includes('docker compose up interlock') && !docker.includes('/app'))
+  const local = renderToStaticMarkup(React.createElement(McpBlocks, { info: { mode: 'local', stdio: stdio('F:/ours/interlock'),
+    http: { command: 'uv run interlock serve --http', url }, tools: [] } }))
+  assert.ok(local.indexOf('stdio (Claude Desktop, Amber)') < local.indexOf('Streamable HTTP'), 'stdio first on a local checkout')
+  console.log('MCP card checks passed: HTTP first in Docker, stdio first on a local checkout.')
+}

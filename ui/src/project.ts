@@ -40,7 +40,9 @@ export function slug(title: string): string {
   return title.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 40).toLowerCase() || 'project'
 }
 export function runName(title: string, now = new Date()): string {
-  const stamp = now.toISOString().slice(0, 16).replace(/[-:T]/g, '')
+  // Local time, as the person reads their clock (a run started at 03:52 IST is ...0352, not ...2222).
+  const two = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}${two(now.getHours())}${two(now.getMinutes())}`
   return `${slug(title)}-${stamp}`
 }
 

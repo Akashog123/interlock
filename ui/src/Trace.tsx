@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { getMcp, getTrace } from './api'
 import { number, traceRows, usd } from './derive'
 import type { TraceRow } from './derive'
-import type { RunData, TraceRecord } from './types'
+import type { McpInfo, RunData, TraceRecord } from './types'
 import { useResource } from './useResource'
 import { EmptyState, ErrorState, Loading } from './components/states'
 import { Badge } from './components/ui/badge'
@@ -111,6 +111,22 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
   </div>
 }
 
+/** How to connect. Inside Docker the stdio path would be the container's, so HTTP through compose leads. */
+export function McpBlocks({ info }: { info: McpInfo }) {
+  const http = <CopyBlock label={info.mode === 'container' ? 'Streamable HTTP (Docker)' : 'Streamable HTTP'}
+    text={`${info.http.command}\n# then connect the client to ${info.http.url}`} />
+  if (info.mode === 'container') return <>
+    <p className="text-sm text-muted-foreground">This UI runs in Docker. Start the MCP server with compose, then point Amber, Claude Desktop or any MCP client at the URL; it calls the same tools this screen shows.</p>
+    {http}
+    <CopyBlock label="stdio, from a local clone (replace /path/to/interlock)" text={JSON.stringify(info.stdio, null, 2)} />
+  </>
+  return <>
+    <p className="text-sm text-muted-foreground">Amber, Claude Desktop or any MCP client calls the same tools this screen shows. Paste this into the client's MCP settings; it starts the server from this checkout over stdio.</p>
+    <CopyBlock label="stdio (Claude Desktop, Amber)" text={JSON.stringify(info.stdio, null, 2)} />
+    {http}
+  </>
+}
+
 export function McpConnect() {
   const mcp = useResource('mcp', getMcp)
   if (!mcp.result) return <Card><CardHeader title="Connect over MCP" /><Loading rows={3} /></Card>
@@ -118,9 +134,7 @@ export function McpConnect() {
   const info = mcp.result.data
   return <Card className="grid gap-4">
     <CardHeader title="Connect over MCP" className="mb-0" meta={<span>{info.tools.length} tools, each returns structured JSON</span>} />
-    <p className="text-sm text-muted-foreground">Amber, Claude Desktop or any MCP client calls the same tools this screen shows. Paste this into the client's MCP settings; it starts the server from this checkout over stdio.</p>
-    <CopyBlock label="stdio (Claude Desktop, Amber)" text={JSON.stringify(info.stdio, null, 2)} />
-    <CopyBlock label="Streamable HTTP" text={`${info.http.command}\n# then connect the client to ${info.http.url}`} />
+    <McpBlocks info={info} />
     <div className="grid gap-2">
       <h3>Tools</h3>
       <ul className="grid gap-0">{info.tools.map(tool => <li key={tool.name} className="grid gap-1 border-b border-rule py-2.5 last:border-0 min-[900px]:grid-cols-[14rem_minmax(0,1fr)] min-[900px]:gap-4">

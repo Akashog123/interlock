@@ -4,7 +4,7 @@ import { Slot } from 'radix-ui'
 import { cn } from '../../lib/utils'
 
 // One filled primary per screen; everything else is secondary (outlined) or a quiet link.
-export const buttonVariants = cva(
+const buttonVariants = cva(
   'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {

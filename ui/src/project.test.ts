@@ -53,7 +53,9 @@ assert.notEqual(newPackage().id, newPackage().id)
 // Names the server accepts: letters, digits, dot, dash, underscore.
 for (const title of ['Building A / Phase 2', '../../etc', 'Ünïcode — room', '']) assert.match(slug(title), /^[\w.-]{1,40}$/)
 assert.equal(slug('../../etc'), 'etc')
-assert.match(runName('Building A', new Date('2026-11-25T03:04:00Z')), /^building-a-202611250304$/)
+// Built from local parts, so the stamp matches the clock on the person's machine.
+assert.equal(runName('Building A', new Date(2026, 10, 25, 3, 4)), 'building-a-202611250304')
+assert.equal(runName('x', new Date(2026, 0, 2, 23, 59)), 'x-202601022359')
 console.log('New project checks passed: manifest shape, optional parts, all problems at once, renames and safe names.')
 // Package names follow the server's rule: they become parts of output file names.
 for (const name of ['msb 1', 'x/../y', '..', 'a'.repeat(41)]) {

@@ -11,6 +11,7 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 
 ENV PATH="/app/.venv/bin:$PATH" \
+    INTERLOCK_IN_CONTAINER=1 \
     UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy
 

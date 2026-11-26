@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Cable, CalendarDays, CircleAlert, FileCheck2, FilePlus2, GitCompareArrows, History, LayoutGrid, Menu, Moon, Receipt, Sun,
 } from 'lucide-react'
-import { getConfig, getRun, getRuns } from './api'
+import { getConfig, getRun, getRuns, RUNNING } from './api'
 import { EmptyState, ErrorState, Loading } from './components/states'
 import { PageHeader } from './components/page-header'
 import { Button } from './components/ui/button'
@@ -165,6 +165,13 @@ function RunContent({ resource, screen, query, opened }: {
   query: URLSearchParams
   opened: (id: string) => void
 }) {
+  const running = resource.result?.error === RUNNING
+  const retry = resource.retry
+  useEffect(() => {
+    if (!running) return
+    const timer = setTimeout(retry, 3000)
+    return () => clearTimeout(timer)
+  }, [running, retry, resource.result])
   if (!resource.result) return <><PageHeader title={screenNames[screen]} /><Card><Loading /></Card></>
   const run = resource.result.data
   if (!run) return <>
@@ -173,7 +180,7 @@ function RunContent({ resource, screen, query, opened }: {
   </>
   return <>
     {run.summary.error && <Card className="mb-3">
-      <ErrorState error="This run is incomplete. Review the available steps and retry loading." retry={resource.retry} />
+      <ErrorState error={`This run did not finish: ${run.summary.error} The steps that did run are shown below.`} retry={resource.retry} />
     </Card>}
     <RunScreen run={run} screen={screen} query={query} retry={resource.retry} reviewed={resource.retry} opened={opened} />
   </>

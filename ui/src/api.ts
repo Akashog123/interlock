@@ -64,9 +64,12 @@ function validStep(key: string, value: unknown): boolean {
   return false
 }
 /** Keep malformed blocks local so the rest of a saved run can still be reviewed. */
+/** A run still in progress has no results yet; the screen says so and checks again. */
+export const RUNNING = 'This run is still running. It opens here when it finishes.'
 export async function getRun(id: string): Promise<Result<RunData>> {
   if (!id) return { data: null, error: 'Choose a saved run.' }
   const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}`)
+  if (result.error?.includes('HTTP 409')) return { data: null, error: RUNNING }
   if (result.error) return { data: null, error: result.error }
   const data = result.data
   if (!object(data) || !object(data.summary) || !summary(data.summary) || !object(data.steps) || !rows(data.reviews, review)) return { data: null, error: 'This run has an unreadable structure. Please retry.' }
