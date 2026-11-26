@@ -28,3 +28,4 @@ ui/dist/
 # Local open-weight model runtime: binaries, models, keys and logs (see README "Private deployment")
 .local-llm/
 data/uploads/
+data/trash/

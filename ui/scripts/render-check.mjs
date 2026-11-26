@@ -428,6 +428,21 @@ const filtered = render(Compliance, { ...complianceProps,
 assert.equal((filtered.match(/role="option"/g) ?? []).length, 1)
 assert.equal((filtered.match(/aria-pressed="true"/g) ?? []).length, 1)
 assert.match(filtered, /Show all/)
+// CF7: problems first; compliant rows fold behind a toggle unless one is selected.
+{
+  const step = 'submittal_ours_t1_submittal_rev1_substitution'
+  const all = decoded.data.steps[step].findings
+  const complying = all.filter(f => f.verdict === 'complies').length
+  const plain = render(Compliance, { ...complianceProps, query: new URLSearchParams({ step }) })
+  const ids = [...plain.matchAll(/role="option"[^>]*>[\s\S]*?font-mono[^>]*>(R\d+)</g)].map(m => m[1])
+  assert.equal(ids[0], all.find(f => f.verdict === 'deviates').requirement_id, 'first row is the deviation')
+  assert.equal(ids.length, all.length - complying, 'complies rows are folded')
+  assert.match(plain, new RegExp(`Show ${complying} that comply`))
+  const compliant = all.find(f => f.verdict === 'complies').requirement_id
+  const opened = render(Compliance, { ...complianceProps, query: new URLSearchParams({ step, req: compliant }) })
+  assert.equal((opened.match(/role="option"/g) ?? []).length, all.length, 'a selected compliant row unfolds the list')
+  assert.doesNotMatch(opened, /that comply/)
+}
 const absentRequirement = structuredClone(decoded.data)
 delete absentRequirement.steps.extract
 assert.match(render(Compliance, { ...complianceProps, run: absentRequirement }), /source requirement is missing/)
@@ -692,4 +707,21 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
     http: { command: 'uv run interlock serve --http', url }, tools: [] } }))
   assert.ok(local.indexOf('stdio (Claude Desktop, Amber)') < local.indexOf('Streamable HTTP'), 'stdio first on a local checkout')
   console.log('MCP card checks passed: HTTP first in Docker, stdio first on a local checkout.')
+}
+
+// CF8: calls made over MCP outside a project run are listed newest first, each with its model calls.
+{
+  const { TraceCard } = await import('../src/Trace.tsx')
+  const tool = (id, t, name) => ({ kind: 'tool', run_id: id, tool: name, time: t, seconds: 1, cost_usd: 0, error: null, parent_id: null })
+  const records = [tool('a', '2026-11-27T10:00:00Z', 'extract_requirements'), tool('b', '2026-11-27T11:00:00Z', 'level_bids'),
+    { kind: 'model', call_id: 'a', time: '2026-11-27T09:59:59Z', seconds: 1, cost_usd: 0.01, cost_known: true, input_tokens: 5, output_tokens: 3, cached: false }]
+  const html = renderToStaticMarkup(React.createElement(TraceCard, { title: 'Recent MCP calls', recent: true, steps: {}, empty: '',
+    trace: { result: { data: { records, available: true }, error: null }, retry() {} } }))
+  assert.ok(html.indexOf('level_bids') < html.indexOf('extract_requirements'), 'newest first')
+  assert.match(html, /returned to the caller/)
+  assert.match(html, /2 tool calls · 1 model calls/)
+  assert.doesNotMatch(html, /not linked to a tool call/)
+  const runs = renderToStaticMarkup(React.createElement((await import('../src/Runs.tsx')).default, { run: decoded.data, opened() {}, retry() {} }))
+  assert.match(runs, /Recent MCP calls/)
+  console.log('Recent MCP calls checks passed: newest first, model calls linked, card on Runs.')
 }

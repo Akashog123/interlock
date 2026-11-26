@@ -135,6 +135,10 @@ async function send<T>(url: string, init: RequestInit): Promise<Result<T>> {
     return { data: null, error: `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`.replace(/\.\.$/, '.') }
   } catch { return { data: null, error: message } }
 }
+/** Moves an upload no run uses to the server's trash; a file a run uses is kept (409). */
+export async function removeUpload(project: string, file: string): Promise<Result<{ removed: string }>> {
+  return send(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file)}`, { method: 'DELETE' })
+}
 export interface UploadResult { file: string; name: string; pages: number; empty_pages: number[] }
 export async function uploadPdf(project: string, file: File): Promise<Result<UploadResult>> {
   const result = await send<unknown>(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file.name)}`,
@@ -154,7 +158,13 @@ export async function startProject(project: string, name: string, manifest: Reco
 const traceRecord = (value: unknown) => object(value) && (value.kind === 'tool' || value.kind === 'model')
   && typeof value.time === 'string' && finite(value.seconds) && finite(value.cost_usd) && (value.error == null || typeof value.error === 'string')
 export async function getTrace(id: string): Promise<Result<{ records: TraceRecord[]; available: boolean }>> {
-  const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}/trace`)
+  return traceResult(await request<unknown>(`/api/runs/${encodeURIComponent(id)}/trace`))
+}
+/** The latest tool calls on this machine, including those made over MCP outside any project run. */
+export async function getRecentTrace(): Promise<Result<{ records: TraceRecord[]; available: boolean }>> {
+  return traceResult(await request<unknown>('/api/trace/recent?limit=50'))
+}
+function traceResult(result: Result<unknown>): Result<{ records: TraceRecord[]; available: boolean }> {
   if (result.error) return { data: null, error: result.error }
   const data = result.data
   return object(data) && typeof data.available === 'boolean' && Array.isArray(data.records)

@@ -261,6 +261,63 @@ def test_two_uploads_with_one_name_stay_two_files(client, tmp_path):
     assert (folder / first).read_bytes() == PDF and (folder / second).read_bytes() == SUBMITTAL
 
 
+def test_removing_an_unused_upload_moves_it_to_the_trash(client, tmp_path):
+    """CF9: "Remove file" really removes it, recoverably, outside the uploads root."""
+    stored = put_pdf(client, "site-a", "datasheet.pdf").json()["file"]
+    got = client.delete(f"/api/uploads/site-a/{stored}")
+    assert got.status_code == 200 and got.json() == {"removed": stored}
+    assert not (tmp_path / "data/uploads/site-a" / stored).exists()
+    [kept] = (tmp_path / "data/trash/site-a").iterdir()
+    assert kept.name.endswith("_" + stored) and kept.read_bytes() == PDF
+    assert client.delete(f"/api/uploads/site-a/{stored}").status_code == 404
+
+
+def test_an_upload_a_run_uses_is_not_removed(client, tmp_path):
+    """A finished run still shows its evidence pages from these files, so its manifest pins them."""
+    stored = put_pdf(client, "site-a", "spec.pdf").json()["file"]
+    (tmp_path / "data/uploads/site-a/project_r1.json").write_text(
+        json.dumps({"spec": {"doc": stored}, "packages": []}), encoding="utf-8")
+    assert client.delete(f"/api/uploads/site-a/{stored}").status_code == 409
+    assert (tmp_path / "data/uploads/site-a" / stored).is_file()
+
+
+@pytest.mark.parametrize("project,name", [
+    ("..", "x.pdf"), ("a b", "x.pdf"), (".trash", "x.pdf"), ("site-a", "..%2Fx.pdf"), ("site-a", "%2E%2E%5Cx.pdf"),
+    ("site-a", "project_r1.json"), ("site-a", "..%2F..%2Fruns%2Fdemo%2Fsummary.json"),
+])
+def test_removal_names_cannot_escape_or_touch_other_files(client, tmp_path, project, name):
+    (tmp_path / "data/uploads/site-a").mkdir(parents=True)
+    (tmp_path / "data/uploads/site-a/project_r1.json").write_text("{}", encoding="utf-8")
+    before = sorted(p for p in tmp_path.rglob("*") if p.is_file())
+    assert client.delete(f"/api/uploads/{project}/{name}").status_code in (400, 404)
+    assert sorted(p for p in tmp_path.rglob("*") if p.is_file()) == before
+
+
+def test_cross_site_removal_is_refused(client, tmp_path):
+    stored = put_pdf(client, "site-a", "x.pdf").json()["file"]
+    got = client.delete(f"/api/uploads/site-a/{stored}", headers={"Origin": "https://evil.example"})
+    assert got.status_code == 403 and (tmp_path / "data/uploads/site-a" / stored).is_file()
+
+
+def test_startup_sweep_moves_only_old_folders_no_run_uses(client, tmp_path):
+    import os
+    root = tmp_path / "data/uploads"
+    for name in ("old-unused", "old-used", "new-unused"):
+        (root / name).mkdir(parents=True)
+        (root / name / "a_x.pdf").write_bytes(PDF)
+    (root / "old-used/project_r1.json").write_text("{}", encoding="utf-8")
+    week = api.STALE_UPLOAD_DAYS * 86400
+    now = 2_000_000_000.0
+    for name in ("old-unused", "old-used"):
+        for path in [root / name, *(root / name).iterdir()]:
+            os.utime(path, (now - week - 60, now - week - 60))
+    for path in [root / "new-unused", *(root / "new-unused").iterdir()]:
+        os.utime(path, (now - 60, now - 60))
+    assert api.sweep_uploads(now) == 1
+    assert sorted(p.name for p in root.iterdir()) == ["new-unused", "old-used"]
+    assert [p.name.split("_", 1)[1] for p in (tmp_path / "data/trash").iterdir()] == ["old-unused"]
+
+
 @pytest.mark.parametrize("project,name", [
     ("..", "x.pdf"), ("a b", "x.pdf"), ("site-a", "..%2Fx.pdf"), ("site-a", "%2E%2E%5Cx.pdf"), ("site-a", "x.exe"),
     ("site-a", "x.pdf.exe"), ("site-a", ".hidden.pdf"), ("site-a", "a%00b.pdf"), ("site-a", "project.json"),
@@ -372,6 +429,36 @@ def test_run_trace_returns_records_in_time_order_and_skips_bad_lines(client, tmp
 
 def test_run_trace_for_an_older_run_says_unavailable(client):
     assert client.get("/api/runs/demo/trace").json() == {"records": [], "available": False}
+
+
+def test_recent_trace_shows_a_direct_tool_call_with_its_model_calls(client, tmp_path, monkeypatch):
+    """CF8: calls made over MCP, outside any project run, are visible. The tool line is written by the
+    real service._audit; model lines use llm.jsonl's shape. Bad lines and unrelated model calls are dropped."""
+    from interlock import service
+    monkeypatch.chdir(tmp_path)
+    service._audit("extract_requirements", {"doc": "x"}, {"ok": 1}, "call-a", 0.01, 2.0, None)
+    (tmp_path / "logs/llm.jsonl").write_text("\n".join([
+        json.dumps({"time": "2099-01-01T00:00:01+00:00", "call_id": "call-a", "input_tokens": 10, "cached": False}),
+        "{not json", json.dumps(["list"]),
+        json.dumps({"time": "2099-01-01T00:00:02+00:00", "call_id": "someone-else"}),
+    ]), encoding="utf-8")
+    got = client.get("/api/trace/recent").json()
+    assert got["available"] is True
+    assert [(r["kind"], r.get("run_id") or r.get("call_id")) for r in got["records"]] == [
+        ("tool", "call-a"), ("model", "call-a")]
+
+
+def test_recent_trace_honours_the_limit_and_says_when_nothing_is_logged(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert client.get("/api/trace/recent").json() == {"records": [], "available": False}
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/calls.jsonl").write_text("\n".join(
+        json.dumps({"time": f"2026-11-27T00:00:{i:02d}", "run_id": f"r{i}", "tool": "level_bids"}) for i in range(5)),
+        encoding="utf-8")
+    got = client.get("/api/trace/recent?limit=2").json()["records"]
+    assert [r["run_id"] for r in got] == ["r3", "r4"]
+    assert client.get("/api/trace/recent?limit=x").status_code == 400
+    assert len(client.get("/api/trace/recent?limit=9999").json()["records"]) == 5
 
 
 @pytest.mark.parametrize("run", ["..", "missing", "a b"])

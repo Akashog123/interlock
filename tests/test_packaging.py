@@ -24,15 +24,22 @@ def test_docker_installs_frozen_and_runs_as_non_root() -> None:
     assert stages[-1] == "python:3.12-slim"  # the runtime image; earlier stages only build the UI
     assert re.search(r"COPY --from=ghcr.io/astral-sh/uv:\d+\.\d+\.\d+ /uv ", text)
     assert "RUN uv sync --frozen --no-dev" in text
-    users = re.findall(r"^USER\s+(\S+)", text, re.MULTILINE)
-    assert users and users[-1] not in {"root", "0", "0:0"}
+    # The dependency install runs as the image's own user; the entrypoint then starts as root only to
+    # choose the user, and always drops to a non-root one before the app runs.
+    assert re.search(r"^USER interlock\nRUN uv sync --frozen --no-dev", text, re.MULTILINE)
     assert 'WORKDIR /app' in text
-    assert 'ENTRYPOINT ["interlock"]' in text
+    assert 'ENTRYPOINT ["docker-entrypoint.sh", "interlock"]' in text
+    script = (ROOT / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    lines = [line.split("  #")[0].strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")]
+    assert lines[-1] == 'exec setpriv --reuid="$uid" --regid="$gid" --clear-groups -- "$@"'
+    assert [line for line in lines if "exec " in line] == [
+        'if [ "$(id -u)" != 0 ]; then exec "$@"; fi', lines[-1]]  # the app is only ever exec'd non-root
+    assert 'if [ "$uid" = 0 ] || [ "$gid" = 0 ]; then uid=10001; gid=10001; fi' in lines
     assert 'CMD ["serve", "--http", "--host", "0.0.0.0", "--port", "8765"]' in text
 
 
 def test_docker_copies_only_allowed_inputs() -> None:
-    allowed = {"src/", "examples/", "eval/", "scripts/", "pyproject.toml", "uv.lock",
+    allowed = {"src/", "examples/", "eval/", "scripts/", "pyproject.toml", "uv.lock", "docker-entrypoint.sh",
                "README.md", "DATA.md", "LICENSE", "mock_amber.py",
                "ui/", "ui/package.json", "ui/package-lock.json"}  # UI build stage only
     sources = set()
@@ -67,7 +74,7 @@ def test_compose_binds_locally_and_demo_is_offline() -> None:
         assert "./runs:/app/runs" in section and "./data:/app/data" in section
     assert 'profiles: ["demo"]' in demo
     # The replay script reads the recording's model identity; a fresh clone has no matching .env.
-    assert 'entrypoint: ["python", "scripts/replay_demo.py"]' in demo and "command:" not in demo
+    assert 'entrypoint: ["docker-entrypoint.sh", "python", "scripts/replay_demo.py"]' in demo and "command:" not in demo
     assert 'INTERLOCK_OFFLINE: "1"' in demo
     assert "ports:" not in demo
     ui = service.split("\n  ui:\n")[1]

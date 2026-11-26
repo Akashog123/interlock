@@ -9,6 +9,7 @@ Endpoints (JSON unless stated):
     POST /api/runs                         {"manifest": path, "name": run name} -> starts run_project in the background
     GET  /api/runs/{run}/status            {"state": "running" | "done" | "failed", "error"}
     POST /api/runs/{run}/reviews           {"key", "decision", "note", "reviewer"} -> appended to reviews.jsonl
+    DELETE /api/uploads/{project}/{file}   moves an upload no run uses to data/trash/ (409 if a manifest names it)
     PUT  /api/uploads/{project}/{file}     raw PDF body (Content-Type application/pdf) -> {"file": stored name,
                                            "name": as uploaded, "pages", "empty_pages"}; never overwrites
     POST /api/uploads/{project}/run        {"name": run name, "manifest": {...}} -> writes project.json beside the
@@ -18,6 +19,8 @@ Endpoints (JSON unless stated):
     GET  /api/runs/{run}/open              {"open": n} items that still need a person
     GET  /api/runs/{run}/trace             {"records": [...]} the run's trace.jsonl: tool calls and the model calls
                                            each made (metadata only), oldest first
+    GET  /api/trace/recent?limit=50        {"records", "available"} the latest tool calls on this machine (MCP, UI,
+                                           CLI) and their model calls, same shape as a run trace (max 200)
     GET  /api/mcp                          how to connect an MCP client to this checkout, and the live tool list
     GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (header X-Highlight: found|none)
     GET  /api/doc?doc=                     {"name", "pages"}
@@ -28,6 +31,7 @@ Documents are resolved by service.resolve_doc, so only allowed folders are reada
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import tempfile
@@ -62,6 +66,7 @@ MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
 _jobs: dict[str, dict] = {}
+log = logging.getLogger(__name__)
 _lock = threading.Lock()
 
 
@@ -113,10 +118,11 @@ class LocalRequests(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         if len(request.headers.getlist("host")) != 1 or not self.host.fullmatch(request.headers["host"]):
             return _error("Host is not allowed", 403)
-        if request.method in ("POST", "PUT"):
+        if request.method in ("POST", "PUT", "DELETE"):
             origins = request.headers.getlist("origin")
             if origins and (len(origins) != 1 or not self.origin.fullmatch(origins[0])):
                 return _error("Origin is not allowed", 403)
+        if request.method in ("POST", "PUT"):
             # Neither type can be sent cross-site without a CORS preflight, which this server never grants.
             want = "application/json" if request.method == "POST" else "application/pdf"
             types = request.headers.getlist("content-type")
@@ -291,6 +297,69 @@ async def upload(request: Request) -> JSONResponse:
                         status_code=201)
 
 
+def _trash(path: Path) -> Path:
+    """Move an upload file or folder to data/trash/ (outside the uploads root, so no project name reaches
+    it) instead of deleting it: a removal can be undone by moving it back."""
+    trash = _uploads_root().parent / "trash"
+    stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{path.name}"
+    target = trash / stamp if path.parent == _uploads_root() else trash / path.parent.name / stamp
+    target.parent.mkdir(parents=True, exist_ok=True)
+    path.rename(target)
+    return target
+
+
+def _used_by_a_run(folder: Path, name: str) -> bool:
+    """Is this upload named by any project manifest in its folder? A finished run still shows its pages."""
+    for manifest in folder.glob("project_*.json"):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True  # unreadable manifest: keep everything it might name
+        if isinstance(data, dict) and name in _manifest_docs(data):
+            return True
+    return False
+
+
+async def remove_upload(request: Request) -> JSONResponse:
+    """Remove one uploaded PDF that no project run uses (the New project page's "Remove file")."""
+    name = request.path_params["file"]
+    try:
+        folder = _upload_dir(request.path_params["project"])
+    except service.InputError as exc:
+        return _error(str(exc))
+    if not _FILE_NAME.fullmatch(name) or not (folder / name).is_file():
+        return _error("upload not found", 404)
+    with _lock:  # no run can be launched (its manifest written) between the check and the move
+        if _used_by_a_run(folder, name):
+            return _error("a project run uses this file; it is kept so the run can still show its pages", 409)
+        target = _trash(folder / name)
+    log.info("upload %s/%s moved to %s", folder.name, name, target)
+    return JSONResponse({"removed": name})
+
+
+STALE_UPLOAD_DAYS = 7
+
+
+def sweep_uploads(now: float | None = None) -> int:
+    """At UI start: move upload folders that no run uses (no project_*.json) and nobody touched for a
+    week to the trash, so abandoned New project visits do not pile up. Returns how many were moved."""
+    import time
+
+    root, moved = _uploads_root(), 0
+    cutoff = (time.time() if now is None else now) - STALE_UPLOAD_DAYS * 86400
+    for folder in sorted(root.iterdir()) if root.is_dir() else []:
+        try:
+            if not folder.is_dir() or any(folder.glob("project_*.json")):
+                continue
+            newest = max([folder.stat().st_mtime, *(p.stat().st_mtime for p in folder.iterdir())])
+            if newest < cutoff:
+                log.info("unused upload folder %s moved to %s", folder.name, _trash(folder))
+                moved += 1
+        except OSError:
+            continue  # in use or vanished: try again at the next start
+    return moved
+
+
 def _manifest_docs(manifest: dict) -> list[object]:
     """Every document field a manifest can name, so none can point outside the project's uploads."""
     spec = manifest.get("spec")
@@ -359,6 +428,48 @@ async def run_trace(request: Request) -> JSONResponse:
                     records.append(record)
     records.sort(key=lambda r: str(r.get("time", "")))
     return JSONResponse({"records": records, "available": path.is_file()})
+
+
+TAIL_BYTES = 4 * 1024 * 1024  # ponytail: reads only the end of each log; page by offset if older calls matter
+
+
+def _tail_records(path: Path) -> list[dict]:
+    """JSON objects on the last whole lines of a log, skipping bad lines. Missing file: none."""
+    try:
+        with path.open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - TAIL_BYTES))
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    if size > TAIL_BYTES:
+        lines = lines[1:]  # the first line was cut by the seek
+    records = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+async def recent_trace(request: Request) -> JSONResponse:
+    """The latest tool calls on this machine (MCP, UI or CLI) with the model calls each made, in the run
+    trace's shape. Read from logs/calls.jsonl and logs/llm.jsonl, which service and llm write; metadata only."""
+    try:
+        limit = min(max(int(request.query_params.get("limit", "50")), 1), 200)
+    except ValueError:
+        return _error("limit must be a whole number")
+    calls = Path("logs/calls.jsonl")
+    tools = [{**r, "kind": "tool"} for r in await run_in_threadpool(_tail_records, calls)
+             if isinstance(r.get("run_id"), str) and isinstance(r.get("time"), str)][-limit:]
+    ids = {r["run_id"] for r in tools}
+    models = [{**r, "kind": "model"} for r in await run_in_threadpool(_tail_records, Path("logs/llm.jsonl"))
+              if r.get("call_id") in ids and isinstance(r.get("time"), str)]
+    records = sorted(tools + models, key=lambda r: r["time"])
+    return JSONResponse({"records": records, "available": calls.is_file()})
 
 
 def _inputs(schema: dict) -> list[dict]:
@@ -588,12 +699,14 @@ def create_app(host: str = "127.0.0.1") -> Starlette:
         Route("/api/runs/{run}/open", open_count),
         Route("/api/runs/{run}/trace", run_trace),
         Route("/api/mcp", mcp_info),
+        Route("/api/trace/recent", recent_trace),
         Route("/api/page", page_image),
         Route("/api/doc", doc_meta),
         Route("/api/uploads/{project}/run", start_upload_run, methods=["POST"]),
         Route("/api/uploads/{project}/{file}", upload, methods=["PUT"]),
-        Route("/api", api_not_found, methods=["GET", "POST", "PUT"]),
-        Route("/api/{path:path}", api_not_found, methods=["GET", "POST", "PUT"]),
+        Route("/api/uploads/{project}/{file}", remove_upload, methods=["DELETE"]),
+        Route("/api", api_not_found, methods=["GET", "POST", "PUT", "DELETE"]),
+        Route("/api/{path:path}", api_not_found, methods=["GET", "POST", "PUT", "DELETE"]),
         Mount("/", routes=[Route("/{path:path}", spa)]),
     ], middleware=[Middleware(LocalRequests, host=host)])
 
