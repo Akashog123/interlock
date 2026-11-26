@@ -15,6 +15,7 @@ from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+from interlock import trace
 from interlock.providers import (
     ReplyError,
     RetryableError,
@@ -111,6 +112,8 @@ class LLM:
             {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(self.provider, "")
         )
         self.effort = self.settings.get("INTERLOCK_EFFORT") or "medium"
+        # OpenAI-compatible only, sent as `reasoning_effort` when set; "none" turns off thinking on local models.
+        self.reasoning = self.settings.get("INTERLOCK_REASONING_EFFORT") or None
         if self.provider not in ("openai", "anthropic", "gemini"):
             self._config_error = "set INTERLOCK_PROVIDER to openai, anthropic or gemini"
         elif self.provider == "anthropic" and self.effort not in ("low", "medium", "high", "xhigh", "max"):
@@ -153,7 +156,8 @@ class LLM:
         shape = schema.model_json_schema()
         schema_json = json.dumps(shape, sort_keys=True, ensure_ascii=False)
         key = hashlib.sha256(
-            json.dumps([self.provider, self.model, self.effort, system, user, schema_json], ensure_ascii=False).encode("utf-8")
+            json.dumps([self.provider, self.model, self.effort, system, user, schema_json]
+                       + ([self.reasoning] if self.reasoning else []), ensure_ascii=False).encode("utf-8")
         ).hexdigest()
         path = self.cache_dir / f"{key}.json"
         try:
@@ -164,8 +168,10 @@ class LLM:
         else:
             with self._lock:
                 self.cache_hits += 1
+            self._trace(system, user, cached=True)
             return cached_model, None
         if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
+            self._trace(system, user, error=NO_MODEL)
             return None, NO_MODEL
         if self.client is None:
             if not self.api_key:
@@ -220,7 +226,8 @@ class LLM:
         with self._lock:
             self._live_called = True
         try:
-            reply = complete(self.client, self.model, system, user, schema, self.effort)
+            effort = self.reasoning if self.provider == "openai" else self.effort
+            reply = complete(self.client, self.model, system, user, schema, effort)
             tokens_in, tokens_out = reply.input_tokens, reply.output_tokens
             if reply.refused:
                 raise ReplyError("declined", reply)
@@ -241,6 +248,7 @@ class LLM:
             "input_tokens": tokens_in, "output_tokens": tokens_out, "seconds": elapsed,
             "error": _error(exc) if exc else None,
             "cost_usd": cost, "cost_known": self.cost_known, "log_id": self.log_id,
+            "call_id": trace.call.get(), "cached": False,
         }
         log = Path("logs/llm.jsonl")
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +264,17 @@ class LLM:
             self.cost_usd += cost
             with log.open("a", encoding="utf-8") as stream:
                 stream.write(line + "\n")
+        trace.write('{"kind": "model", ' + line[1:])
         return parsed, entry, exc
+
+    def _trace(self, system: str, user: str, cached: bool = False, error: str | None = None) -> None:
+        """Trace an answer that made no request: replayed from the cache, or no model configured."""
+        trace.record({
+            "kind": "model", "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
+            "prompt_hash": hashlib.sha256(json.dumps([system, user]).encode("utf-8")).hexdigest(),
+            "input_tokens": 0, "output_tokens": 0, "seconds": 0.0, "error": error, "cost_usd": 0.0,
+            "cost_known": self.cost_known, "log_id": self.log_id, "call_id": trace.call.get(), "cached": cached,
+        })
 
     def run_info(self, tool: str) -> RunInfo:
         """Snapshot accumulated paid usage; cache replay adds no tokens or cost."""

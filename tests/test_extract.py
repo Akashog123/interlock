@@ -803,9 +803,21 @@ def test_model_unit_in_means_inches() -> None:
 def test_millimetres_and_feet_are_not_read_as_inches(value: str, unit: str, row: str) -> None:
     # Winnipeg 45-2012 p.3 pump schedule: "75 (3)" under "Suction mm (in.)" became 1905 mm, and
     # "200 (67)" under "Head kPa (ft)" became 5.58 ft: mm and ft were rewritten as inches.
+    # With one kind of unit in the header (length here), the cell takes the claimed unit; never inches.
+    header = "Suction mm (in.) Discharge mm (in.)" if unit == "mm" else "Static head (ft). Pump head (ft)"
+    result = run(proposed(row, parameter="pump_value", value=value, unit=unit), text=f"Pump schedule. {header}.\n" + row)
+    assert [(r.value, r.unit) for r in result.requirements] == [(value, unit)], result.needs_human
+
+
+@pytest.mark.parametrize("value, unit, row", [("75", "mm", "Suction connection size: 75 (3)"),
+                                             ("67", "ft", "Pump head at the design flow: 200 (67)")])
+def test_table_cell_under_a_header_with_several_kinds_of_unit_goes_to_a_person(value: str, unit: str, row: str) -> None:
+    # The real Winnipeg header prints mm, in, kPa and ft: code cannot tell which column a bare "75" is in,
+    # so the cell goes to a person with that reason instead of being read in whichever unit is claimed.
     text = "Pump schedule. Suction mm (in.) Discharge mm (in.) Head kPa (ft).\n" + row
     result = run(proposed(row, parameter="pump_value", value=value, unit=unit), text=text)
-    assert [(r.value, r.unit) for r in result.requirements] == [(value, unit)], result.needs_human
+    assert not [r for r in result.requirements if r.kind == "numeric"]
+    assert any("check which column" in note for note in result.needs_human), result.needs_human
 
 
 def test_quote_printed_more_than_once_on_its_page_asks_which_row() -> None:
@@ -894,3 +906,12 @@ def test_two_values_of_different_kinds_are_not_a_range():
     # The proposed output keeps its parameter; the DC input is split out like any compound rating.
     assert [(r.kind, r.value, r.unit) for r in result.requirements] == [
         ("numeric", "120", "V"), ("numeric", "24", "VDC")], result.needs_human
+
+
+@pytest.mark.parametrize("value, quote, ok", [("Y", "Secondary Rating: 480Y/277 V, 3 phase", True),
+                                              ("3R", "Enclosure NEMA 3R", True), ("Y", "Yes, provided", False),
+                                              ("5", "Rated 15 kA", False), ("delta", "Primary 13.8 kV delta", True)])
+def test_a_words_value_is_printed_as_a_whole_token(value: str, quote: str, ok: bool) -> None:
+    # The demo's only extraction hand-off was "Y" (wye) in "480Y/277 V", rejected because a digit came first.
+    from interlock.extract import _printed_in
+    assert _printed_in(value, quote) is ok

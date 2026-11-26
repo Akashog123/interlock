@@ -1,4 +1,4 @@
-import type { Config, Review, RunData, SavedRun, Step } from './types.ts'
+import type { Config, McpInfo, Review, RunData, SavedRun, Step, TraceRecord } from './types.ts'
 
 export type Result<T> = { data: T; error: null } | { data: null; error: string }
 export const message = 'Could not load this information. Please retry.'
@@ -120,4 +120,49 @@ export function pollRun(name: string, changed: (status: RunStatus) => void, erro
   }
   timer = setTimeout(poll, 3000)
   return () => { active = false; clearTimeout(timer) }
+}
+
+/** Like request, but a refused call returns the server's own reason ("file is not a PDF"). */
+async function send<T>(url: string, init: RequestInit): Promise<Result<T>> {
+  try {
+    const response = await fetch(url, init)
+    const body: unknown = await response.json().catch(() => null)
+    if (response.ok) return { data: body as T, error: null }
+    const reason = object(body) && typeof body.error === 'string' ? body.error : `HTTP ${response.status}`
+    return { data: null, error: `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`.replace(/\.\.$/, '.') }
+  } catch { return { data: null, error: message } }
+}
+export interface UploadResult { file: string; name: string; pages: number; empty_pages: number[] }
+export async function uploadPdf(project: string, file: File): Promise<Result<UploadResult>> {
+  const result = await send<unknown>(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file.name)}`,
+    { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file })
+  if (result.error) return { data: null, error: result.error }
+  const data = result.data
+  return object(data) && typeof data.file === 'string' && typeof data.name === 'string' && count(data.pages) && Array.isArray(data.empty_pages)
+    ? { data: data as unknown as UploadResult, error: null } : { data: null, error: 'The upload could not be confirmed. Please retry.' }
+}
+export async function startProject(project: string, name: string, manifest: Record<string, unknown>): Promise<Result<{ id: string }>> {
+  const result = await send<unknown>(`/api/uploads/${encodeURIComponent(project)}/run`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, manifest }) })
+  if (result.error) return { data: null, error: result.error }
+  return object(result.data) && result.data.id === name ? { data: { id: name }, error: null } : { data: null, error: 'Could not confirm the new run. Open Runs before trying again.' }
+}
+
+const traceRecord = (value: unknown) => object(value) && (value.kind === 'tool' || value.kind === 'model')
+  && typeof value.time === 'string' && finite(value.seconds) && finite(value.cost_usd) && (value.error == null || typeof value.error === 'string')
+export async function getTrace(id: string): Promise<Result<{ records: TraceRecord[]; available: boolean }>> {
+  const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}/trace`)
+  if (result.error) return { data: null, error: result.error }
+  const data = result.data
+  return object(data) && typeof data.available === 'boolean' && Array.isArray(data.records)
+    ? { data: { available: data.available, records: data.records.filter(traceRecord) as TraceRecord[] }, error: null }
+    : { data: null, error: 'The trace could not be read. Please retry.' }
+}
+export async function getMcp(): Promise<Result<McpInfo>> {
+  const result = await request<unknown>('/api/mcp')
+  if (result.error) return { data: null, error: result.error }
+  const data = result.data
+  return object(data) && object(data.stdio) && object(data.http) && typeof data.http.url === 'string' && typeof data.http.command === 'string'
+    && rows(data.tools, tool => object(tool) && typeof tool.name === 'string' && typeof tool.summary === 'string' && Array.isArray(tool.inputs))
+    ? { data: data as unknown as McpInfo, error: null } : { data: null, error: 'The MCP details could not be read. Please retry.' }
 }

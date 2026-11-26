@@ -116,7 +116,8 @@ def check_changes(old_doc: str, new_doc: str, findings: Annotated[list[Finding] 
 
 @mcp.tool()
 def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]],
-               required_on_site: date | None = None, review_days: int = 0, today: date | None = None) -> LevelResult:
+               required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
+               spec_gaps: list[str] | None = None) -> LevelResult:
     """Line up bids for one package against the same requirement list and recommend an award.
 
     Input: requirements, bids (bidder, doc, cited price, cited qualifications/exclusions, optional
@@ -126,8 +127,11 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
     bidder table, gaps no bidder meets, delivery rows, and an award: "recommend" the lowest-priced
     eligible bid when it is on track; "needs_human" when the cheapest eligible bid would be late
     and a dearer one would not (both options are listed), or when any other item is open.
+    Findings are decided again in code from their evidence. Pass extract_requirements' needs_human
+    lines as spec_gaps: while any are open, the award is needs_human with the lowest eligible bid named.
     """
-    return service.level_bids(requirements, bids, findings_by_bidder, required_on_site, review_days, today)
+    return service.level_bids(requirements, bids, findings_by_bidder, required_on_site, review_days, today,
+                              spec_gaps)
 
 
 @mcp.tool()

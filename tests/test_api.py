@@ -86,7 +86,7 @@ def test_unlisted_or_malformed_origin_is_refused(client, origin):
 @pytest.mark.parametrize("host", ["localhost", "LOCALHOST:8770", "127.0.0.1:12345", "[::1]:8770"])
 def test_local_get_and_same_origin_json_post_work(client, host):
     assert client.get("/api/runs", headers={"Host": host}).status_code == 200
-    assert client.post("/api/runs/demo/reviews", content='{"key":"x","decision":"accept"}',
+    assert client.post("/api/runs/demo/reviews", content='{"key":"x","decision":"accept","reviewer":"ours"}',
                        headers={"Host": host, "Origin": f"http://{host}",
                                 "Content-Type": "application/json; charset=utf-8"}).status_code == 201
 
@@ -213,3 +213,245 @@ def test_run_detail_shows_only_the_files_this_run_wrote(client, tmp_path):
     (run / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
     steps = client.get("/api/runs/demo").json()["steps"]
     assert set(steps) == {"extract", "reverify"} and steps["reverify"]["found"] == 3
+
+
+# --- Uploads: a judge's own documents through the UI -------------------------------------------------------------
+
+PDF = (DEMO / "ours_spec.pdf").read_bytes()
+SUBMITTAL = (DEMO / "ours_t1_submittal_rev0.pdf").read_bytes()
+
+
+def put_pdf(client, project, name, body=PDF, **headers):
+    return client.put(f"/api/uploads/{project}/{name}", content=body,
+                      headers={"Content-Type": "application/pdf", **headers})
+
+
+def no_thread(monkeypatch, started):
+    monkeypatch.setattr(api.threading, "Thread",
+                        lambda target, daemon: type("T", (), {"start": lambda self: started.append(target)})())
+
+
+def own_manifest(spec="spec.pdf", t1="t1.pdf", **extra):
+    return {"project": "Ours", "spec": {"doc": spec, "first_page": 1, "last_page": 6},
+            "packages": [{"name": "t1", "type": "transformer", "spec_section": "transformer", "submittal": t1}],
+            **extra}
+
+
+def uploaded(client, project="site-a"):
+    """Upload the spec and one submittal; return the names the server stored them under."""
+    return (put_pdf(client, project, "spec.pdf").json()["file"],
+            put_pdf(client, project, "t1.pdf", SUBMITTAL).json()["file"])
+
+
+def test_upload_stores_the_pdf_under_its_own_name_and_reports_its_pages(client, tmp_path):
+    got = put_pdf(client, "site-a", "Spec rev 2 (final).pdf")
+    assert got.status_code == 201
+    body = got.json()
+    assert body["name"] == "Spec rev 2 (final).pdf" and body["pages"] > 0
+    assert body["file"].endswith("_Spec rev 2 (final).pdf") and body["file"] != body["name"]
+    assert (tmp_path / "data/uploads/site-a" / body["file"]).read_bytes() == PDF
+    assert not list((tmp_path / "data/uploads/site-a").glob(".*.part"))
+
+
+def test_two_uploads_with_one_name_stay_two_files(client, tmp_path):
+    first = put_pdf(client, "site-a", "datasheet.pdf", PDF).json()["file"]
+    second = put_pdf(client, "site-a", "datasheet.pdf", SUBMITTAL).json()["file"]
+    assert first != second
+    folder = tmp_path / "data/uploads/site-a"
+    assert (folder / first).read_bytes() == PDF and (folder / second).read_bytes() == SUBMITTAL
+
+
+@pytest.mark.parametrize("project,name", [
+    ("..", "x.pdf"), ("a b", "x.pdf"), ("site-a", "..%2Fx.pdf"), ("site-a", "%2E%2E%5Cx.pdf"), ("site-a", "x.exe"),
+    ("site-a", "x.pdf.exe"), ("site-a", ".hidden.pdf"), ("site-a", "a%00b.pdf"), ("site-a", "project.json"),
+    ("site-a", "a" * 101 + ".pdf"),
+])
+def test_upload_names_cannot_escape_or_change_type(client, tmp_path, project, name):
+    assert put_pdf(client, project, name).status_code in (400, 404)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and p.suffix != ".json" and "runs" not in p.parts]
+
+
+@pytest.mark.parametrize("body", [b"MZ\x90\x00not a pdf", b"", b"<html>%PDF-</html>"])
+def test_upload_refuses_bytes_that_are_not_a_pdf(client, tmp_path, body):
+    assert put_pdf(client, "site-a", "x.pdf", body).status_code == 400
+    assert not (tmp_path / "data/uploads/site-a").exists()
+
+
+def test_upload_refuses_a_pdf_header_on_broken_content(client, tmp_path):
+    assert put_pdf(client, "site-a", "x.pdf", b"%PDF-1.7 truncated").json()["error"] == "the PDF could not be read"
+    assert not (tmp_path / "data/uploads/site-a").exists()
+
+
+def test_upload_size_page_and_text_limits(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "MAX_UPLOAD", 1000)
+    assert put_pdf(client, "site-a", "x.pdf", PDF).status_code == 413
+    monkeypatch.setattr(api, "MAX_UPLOAD", 100 * 1024 * 1024)
+    monkeypatch.setattr(api, "MAX_PAGES", 2)
+    assert "the limit is 2" in put_pdf(client, "site-a", "x.pdf", PDF).json()["error"]
+    monkeypatch.setattr(api, "MAX_PAGES", 2000)
+    monkeypatch.setattr(api, "MAX_TEXT", 10)
+    assert "text layer is too large" in put_pdf(client, "site-a", "x.pdf", PDF).json()["error"]
+    assert not (tmp_path / "data/uploads/site-a").exists()
+
+
+@pytest.mark.parametrize("content_type", [None, "application/json", "text/plain", "application/pdf-x"])
+def test_upload_needs_the_pdf_content_type(client, content_type):
+    headers = {"Content-Type": content_type} if content_type else {}
+    assert client.put("/api/uploads/site-a/x.pdf", content=PDF, headers=headers).status_code == 415
+
+
+def test_cross_site_upload_is_refused(client, tmp_path):
+    assert put_pdf(client, "site-a", "x.pdf", Origin="https://evil.example").status_code == 403
+    assert not (tmp_path / "data/uploads").exists()
+
+
+def test_uploaded_project_run_starts_with_a_manifest_per_run(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    manifest = own_manifest(spec, t1)
+    got = client.post("/api/uploads/site-a/run", json={"name": "site-a-1", "manifest": manifest})
+    assert got.status_code == 202 and len(started) == 1
+    saved = tmp_path / "data/uploads/site-a/project_site-a-1.json"
+    assert json.loads(saved.read_text(encoding="utf-8")) == manifest
+    # A refused second request (same name) must not rewrite the first run's manifest.
+    other = own_manifest(spec, t1, project="Replaced")
+    assert client.post("/api/uploads/site-a/run", json={"name": "site-a-1", "manifest": other}).status_code == 409
+    assert json.loads(saved.read_text(encoding="utf-8")) == manifest
+
+
+def test_only_one_project_run_at_a_time(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    assert client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": own_manifest(spec, t1)}).status_code == 202
+    got = client.post("/api/uploads/site-a/run", json={"name": "r2", "manifest": own_manifest(spec, t1)})
+    assert got.status_code == 409 and "in progress" in got.json()["error"]
+    assert not (tmp_path / "data/uploads/site-a/project_r2.json").exists() and len(started) == 1
+
+
+@pytest.mark.parametrize("doc", ["../spec.pdf", str(DEMO / "ours_spec.pdf"), "missing.pdf", "spec", 7, None,
+                                 "examples/demo/ours_spec.pdf", "spec.pdf"])
+def test_uploaded_project_documents_must_be_its_own_uploads(client, monkeypatch, doc):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)  # stored names differ from "spec.pdf": the bare name is not an upload
+    for manifest in (own_manifest(spec, t1) | {"spec": {"doc": doc}},
+                     own_manifest(spec, t1, changes=[{"old": t1, "new": doc, "package": "t1"}]),
+                     own_manifest(spec, t1, bids={"package": "t1", "bids": [{"bidder": "A", "doc": doc}]}),
+                     own_manifest(spec, t1, dates=[{"item": "t1", "lead_time_doc": doc}])):
+        got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": manifest})
+        assert got.status_code == 400 and "uploaded PDF" in got.json()["error"]
+    assert started == []
+
+
+@pytest.mark.parametrize("package", [{"type": "spaceship", "name": "t1"}, {"type": "transformer", "name": "x/../../out"},
+                                     {"type": "transformer", "name": ".."}])
+def test_uploaded_project_manifest_shape_is_checked_before_work(client, monkeypatch, tmp_path, package):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    bad = own_manifest(spec, t1) | {"packages": [{"spec_section": "x", "submittal": t1, **package}]}
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": bad})
+    assert got.status_code == 400 and ("unknown type" in got.json()["error"] or "name must be" in got.json()["error"])
+    assert client.post("/api/uploads/site-a/run", json=[1]).status_code == 400
+    assert client.post("/api/uploads/site-a/run", json={"name": "../x", "manifest": own_manifest(spec, t1)}).status_code == 400
+    assert started == [] and not (tmp_path / "out.json").exists()
+
+
+# --- Trace and MCP connection info -----------------------------------------------------------------------------
+
+def test_run_trace_returns_records_in_time_order_and_skips_bad_lines(client, tmp_path):
+    lines = [json.dumps({"kind": "model", "time": "2026-11-25T00:00:02", "call_id": "a"}), "not json",
+             json.dumps({"kind": "tool", "time": "2026-11-25T00:00:03", "run_id": "a", "tool": "extract_requirements"}),
+             json.dumps({"kind": "other", "time": "2026-11-25T00:00:01"}), json.dumps([1])]
+    (tmp_path / "runs/demo/trace.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    got = client.get("/api/runs/demo/trace").json()
+    assert got["available"] is True and [r["kind"] for r in got["records"]] == ["model", "tool"]
+
+
+def test_run_trace_for_an_older_run_says_unavailable(client):
+    assert client.get("/api/runs/demo/trace").json() == {"records": [], "available": False}
+
+
+@pytest.mark.parametrize("run", ["..", "missing", "a b"])
+def test_run_trace_refuses_unknown_or_escaping_runs(client, run):
+    assert client.get(f"/api/runs/{run}/trace").status_code in (400, 404)
+
+
+def test_mcp_info_lists_the_live_tools_and_a_config_for_this_checkout(client):
+    got = client.get("/api/mcp").json()
+    entry = got["stdio"]["mcpServers"]["interlock"]
+    assert entry["command"] == "uv" and entry["args"][-2:] == ["interlock", "serve"]
+    assert Path(entry["args"][1]) == Path(api.ROOT) and got["http"]["url"].endswith(":8765/mcp")
+    tools = {tool["name"]: tool for tool in got["tools"]}
+    assert set(tools) == {"extract_requirements", "check_submittal", "build_package", "check_interfaces",
+                          "check_changes", "level_bids", "date_consequence", "run_project"}
+    assert all(tool["structured_output"] and tool["summary"] for tool in tools.values())
+    assert {"name": "doc", "required": True, "type": "string"} in tools["extract_requirements"]["inputs"]
+
+
+@pytest.mark.parametrize("reviewer", [None, "", "   ", "\t", "Local reviewer", "local REVIEWER"])
+def test_a_decision_without_a_reviewer_name_is_refused(client, tmp_path, reviewer):
+    # CF3: a decision record that cannot say who decided proves nothing.
+    body = {"key": "finding:submittal:R011", "decision": "accept"} | ({} if reviewer is None else {"reviewer": reviewer})
+    got = client.post("/api/runs/demo/reviews", json=body)
+    assert got.status_code == 400 and got.json()["error"] == "reviewer name is required"
+    assert not (tmp_path / "runs/demo/reviews.jsonl").exists()
+
+
+def test_the_reviewer_name_is_trimmed_and_kept(client):
+    got = client.post("/api/runs/demo/reviews", json={"key": "k", "decision": "accept", "reviewer": "  Riddhi K  "})
+    assert got.status_code == 201 and got.json()["reviewer"] == "Riddhi K"
+
+
+# --- CF2: the Excel report as of now, opening on what still needs a person --------------------------------------
+
+REFERENCE = Path(__file__).resolve().parents[1] / "ui" / "fixtures" / "demo_run"
+
+
+@pytest.fixture
+def reference_run(tmp_path):
+    folder = tmp_path / "runs" / "ref"
+    folder.mkdir(parents=True)
+    for path in REFERENCE.glob("*.json"):
+        if path.name != "open_items.json":
+            (folder / path.name).write_bytes(path.read_bytes())
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    summary["paths"] = []  # the copy keeps every file; an empty list means "show all"
+    (folder / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    return folder
+
+
+def workbook(response):
+    import io
+
+    from openpyxl import load_workbook
+    assert response.status_code == 200, response.text[:200]
+    return load_workbook(io.BytesIO(response.content))
+
+
+def test_download_opens_on_open_decisions_and_follows_recorded_decisions(client, reference_run):
+    expected = json.loads((REFERENCE / "open_items.json").read_text(encoding="utf-8"))
+    assert client.get("/api/runs/ref/open").json() == {"open": len(expected)}
+    book = workbook(client.get("/api/runs/ref/report.xlsx"))
+    assert book.sheetnames[0] == "Open decisions"
+    assert book["Open decisions"].max_row - 1 == len(expected)
+    summary = [tuple(row) for row in book["Summary"].iter_rows(values_only=True)]
+    assert any(row[1] and row[1].startswith("Open decisions as of") and row[2] == len(expected) for row in summary)
+    screen = next(key for key in expected if key.startswith("interface:fault_duty"))
+    saved = client.post("/api/runs/ref/reviews", json={"key": screen, "decision": "resolve", "reviewer": "Riddhi K",
+                                                       "note": "Study updated by the engineer of record."})
+    assert saved.status_code == 201
+    assert client.get("/api/runs/ref/open").json() == {"open": len(expected) - 1}
+    sheet = workbook(client.get("/api/runs/ref/report.xlsx"))["Open decisions"]
+    assert sheet.max_row - 1 == len(expected) - 1
+    assert not any("fault duty" in str(row[1]) for row in sheet.iter_rows(min_row=2, values_only=True))
+
+
+def test_an_old_run_that_no_longer_validates_keeps_its_as_run_file(client, tmp_path):
+    folder = tmp_path / "runs" / "demo"
+    (folder / "interfaces.json").write_text(json.dumps({"results": "not a list"}), encoding="utf-8")
+    (folder / "interlock_report.xlsx").write_bytes(b"as-run workbook")
+    got = client.get("/api/runs/demo/report.xlsx")
+    assert got.status_code == 200 and got.content == b"as-run workbook"

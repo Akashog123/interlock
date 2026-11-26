@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Cable, CalendarDays, CircleAlert, FileCheck2, GitCompareArrows, History, LayoutGrid, Menu, Moon, Receipt, Sun,
+  Cable, CalendarDays, CircleAlert, FileCheck2, FilePlus2, GitCompareArrows, History, LayoutGrid, Menu, Moon, Receipt, Sun,
 } from 'lucide-react'
 import { getConfig, getRun, getRuns } from './api'
 import { EmptyState, ErrorState, Loading } from './components/states'
@@ -18,8 +18,9 @@ import Bids from './Bids'
 import Schedule from './Schedule'
 import Needs from './Needs'
 import Runs from './Runs'
+import NewProject from './NewProject'
 import { openItems, runLabel } from './derive'
-import { href, screenNames, screens, useRoute } from './router'
+import { href, newProjectHref, parseRoute, screenNames, screens, useHash } from './router'
 import type { Screen } from './router'
 import type { Config, Review, RunData, SavedRun } from './types'
 import { cn } from './lib/utils'
@@ -41,7 +42,7 @@ const icons = {
 
 export function WorkspaceNav({ run, screen, runId, close }: {
   run?: RunData | null
-  screen: Screen
+  screen?: Screen
   runId: string
   close: () => void
 }) {
@@ -183,7 +184,17 @@ export default function App() {
   const [createdRun, setCreatedRun] = useState<{ id: string; project: string } | null>(null)
   const runs = useResource(createdRun?.id ?? 'runs', getRuns)
   const config = useResource('config', getConfig)
-  const route = useRoute()
+  // A run started from the command line or by Amber appears when the person returns to this window.
+  const refreshRuns = useRef(runs.retry)
+  refreshRuns.current = runs.retry
+  useEffect(() => {
+    const refresh = () => refreshRuns.current()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
+  const hash = useHash()
+  const route = parseRoute(hash)
+  const creating = hash.startsWith(newProjectHref)
   const [menu, setMenu] = useState(false)
   const selected = runs.result?.data?.find(run => run.id === route?.run)
     ?? (createdRun?.id === route?.run ? createdRun : null)
@@ -192,17 +203,27 @@ export default function App() {
     setCreatedRun({ id, project: 'New project run' })
     window.location.hash = href(id, 'runs')
   }, [])
+  const openedNew = useCallback((id: string) => {
+    setCreatedRun({ id, project: 'New project run' })
+    window.location.hash = href(id, 'overview')
+  }, [])
   const screen = route?.screen ?? 'overview'
   useEffect(() => {
+    if (creating) return
     const latest = runs.result?.data?.[0]
     const known = runs.result?.data?.some(run => run.id === route?.run) || createdRun?.id === route?.run
     if (latest && (!route || !known)) window.location.replace(href(latest.id, 'overview'))
-  }, [runs.result, route, createdRun])
+  }, [runs.result, route, createdRun, creating])
   const navigation = <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
     <Brand />
-    <RunSwitcher resource={runs} selected={selected?.id} created={createdRun} close={() => setMenu(false)} />
+    <RunSwitcher resource={runs} selected={creating ? undefined : selected?.id} created={createdRun} close={() => setMenu(false)} />
+    <a href={newProjectHref} onClick={() => setMenu(false)} aria-current={creating ? 'page' : undefined}
+      className={cn('flex h-[34px] items-center gap-2 rounded-md border border-input px-2 text-sm hover:bg-accent max-[1100px]:h-11', creating && 'bg-active')}>
+      <FilePlus2 className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+      <span>New project</span>
+    </a>
     <WorkspaceNav
-      run={resource.result?.data} screen={screen} runId={selected?.id ?? route?.run ?? ''} close={() => setMenu(false)}
+      run={resource.result?.data} screen={creating ? undefined : screen} runId={selected?.id ?? route?.run ?? runs.result?.data?.[0]?.id ?? ''} close={() => setMenu(false)}
     />
     <div className="mt-auto grid gap-3 pt-6">
       <div className="text-xs text-muted-foreground"><ModelLine resource={config} /></div>
@@ -227,7 +248,7 @@ export default function App() {
         {navigation}
       </aside>
       <main id="main" tabIndex={-1} className="mx-auto focus:outline-none w-full min-w-0 max-w-[1600px] p-4 sm:p-6">
-        {selected ? <RunContent
+        {creating ? <NewProject opened={openedNew} /> : selected ? <RunContent
           key={selected.id} resource={resource} screen={screen} query={route?.query ?? new URLSearchParams()} opened={opened}
         /> : <>
           <PageHeader title={screenNames[screen]} />
@@ -241,5 +262,5 @@ export default function App() {
 function InitialState({ runs }: { runs: Resource<SavedRun[]> }) {
   if (!runs.result) return <Loading />
   if (!runs.result.data) return <ErrorState error={runs.result.error} retry={runs.retry} />
-  return <EmptyState>No saved project runs. Add a run through Interlock to begin reviewing.</EmptyState>
+  return <EmptyState>No saved project runs. <a className="underline underline-offset-4" href={newProjectHref}>Start a new project</a> with your own documents.</EmptyState>
 }

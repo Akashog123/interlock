@@ -282,10 +282,10 @@ def generate(root: Path) -> None:
                   ("kva", "secondary_v", "impedance_pct", "phases", "hz", "primary_v")}
         if revision == "rev0":
             source["impedance_min_pct"] = MINIMUM["value"]
-        else:
-            # The substitution commits to "natural ester insulating fluid" (p. 2): liquid-immersed,
-            # so IEEE C57.12.00's -7.5% impedance tolerance applies, not the unstated-construction -10%.
-            source["dry_type"] = 0
+        # Both submittals print "Provide natural ester insulating fluid." (p. 2): liquid-immersed, so IEEE
+        # C57.12.00's -7.5% impedance tolerance applies, not the unstated-construction -10%. For rev0 the
+        # guaranteed minimum impedance is used instead, so its result does not depend on the tolerance.
+        source["dry_type"] = 0
         load = {key: float(facts[board_doc][key]["value"]) for key in
                 ("sccr_ka", "voltage_v", "phases", "hz", "main_breaker_a")}
         load["series_rated"] = 0

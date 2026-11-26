@@ -20,6 +20,7 @@ from interlock.schema import (
     Bid,
     Cite,
     DateItem,
+    InterfaceResult,
     Link,
     PackageRecord,
     PackageValue,
@@ -411,7 +412,8 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     # The substitution (ours_replacement) gets its own full spec check.
     expected = {"extract.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
-                "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json"}
+                "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json",
+                "trace.jsonl"}
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
@@ -1085,3 +1087,67 @@ def test_routing_empty_section_name_gets_nothing():
     reqs = [_routed_req("R1", "transformer")]
     routed, unrouted = route_requirements(reqs, {"t1": "transformer", "x": ""})
     assert routed["x"] == [] and [r.id for r in routed["t1"]] == ["R1"] and unrouted == []
+
+
+def test_investigate_screen_counts_as_an_open_item_for_its_packages():
+    project = service._Project({})  # type: ignore[arg-type]
+    project.latest = {}
+    screen = {"rule": "fault_duty", "from_package": "t1", "to_package": "msb1", "state": "INVESTIGATE", "confidence": 0.9}
+    project.screens = [InterfaceResult(**screen), InterfaceResult(**screen | {"rule": "voltage_match", "state": "PASS"})]
+    entry = {"item": "t1", "required_on_site": "2027-09-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38}
+    assert project.date_item(entry).open_findings == ["fault duty screen t1->msb1"]
+    assert project.date_item(entry | {"item": "msb1"}).open_findings == ["fault duty screen t1->msb1"]
+    assert project.date_item(entry | {"item": "ups1"}).open_findings == []
+
+
+@pytest.mark.parametrize("name", ["x/../../../outside", r"..\..\x", "..", "a b", "", "x" * 41])
+def test_package_names_that_could_leave_the_run_folder_are_refused(tmp_path, name):
+    manifest = {"spec": {"doc": "s.pdf"}, "packages": [{"name": name, "type": "transformer", "spec_section": "t"}]}
+    with pytest.raises(service.InputError, match="name must be"):
+        service.validate_manifest(manifest)
+
+
+def test_saving_an_output_outside_the_run_folder_is_refused(tmp_path):
+    project = service._Project({"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0,  # type: ignore[typeddict-item]
+                                "cost_known": True, "seconds": 0.0, "error": None})
+    project.dest = tmp_path / "out"
+    project.dest.mkdir()
+    with pytest.raises(service.InputError, match="not allowed"):
+        project.save("package_x/../../escaped", service.DateRun(run=service.RunInfo(tool="t")))
+    assert not (tmp_path / "escaped.json").exists()
+
+
+@pytest.mark.parametrize("quote, numbers, unit, ok", [
+    ("Lead time: 30 to 38 weeks after approved submittals", [30, 38], "weeks", True),
+    ("Lead time 30-38 wks ARO", [30, 38], "weeks", True),
+    ("Lead time: 12 months after approval.", [12, 12], "weeks", False),
+    ("Main breaker: 600 A.", [600, 600], "weeks", False),
+    ("Review cycle: 14 days", [14], "days", True),
+    ("Engineer review within 21 calendar days.", [21], "days", True),
+    ("Review: 10 working days", [10], "days", False),
+    ("Lead time: 38 weeks; review 14 days", [14], "weeks", False),  # 14 is days, not weeks
+])
+def test_time_quotes_verify_only_in_their_own_unit(tmp_path, monkeypatch, quote, numbers, unit, ok):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    doc = tmp_path / "ours_sheet.json"
+    doc.write_text(json.dumps([quote + PADDING]), encoding="utf-8")
+    cite = Cite(doc=str(doc), page=1, quote=quote)
+    if ok:
+        assert service._number_cite(cite, numbers, unit).verified
+    else:
+        with pytest.raises(service.InputError):
+            service._number_cite(cite, numbers, unit)
+
+
+def test_an_unfinished_check_or_a_screen_missing_inputs_is_open_on_the_schedule():
+    # Codex review C11: a package whose check errored was shown on track with no open items.
+    project = service._Project({})  # type: ignore[arg-type]
+    project.definitions = {"t1": {"name": "t1", "type": "transformer", "spec_section": "t", "submittal": "t1.pdf"},
+                           "t2": {"name": "t2", "type": "transformer", "spec_section": "t"}}
+    project.latest = {}
+    gap = {"rule": "fault_duty", "from_package": "t1", "to_package": "msb1", "state": "INDETERMINATE", "confidence": 0.95}
+    project.screens = [InterfaceResult(**gap)]
+    entry = {"item": "t1", "required_on_site": "2027-09-01", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38}
+    assert project.date_item(entry).open_findings == ["submittal check did not finish",
+                                                      "fault duty screen t1->msb1 (inputs missing)"]
+    assert project.date_item(entry | {"item": "t2"}).open_findings == []  # no submittal declared yet: nothing to clear

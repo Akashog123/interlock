@@ -3,10 +3,13 @@ import { saveReview } from './api'
 import { openItems, reviewItems, updatedWords } from './derive'
 import type { OpenItem } from './derive'
 import { href } from './router'
+import { reviewerLabel, useReviewer, validName } from './reviewer'
+import { ReviewerName } from './components/reviewer-name'
 import type { Review, RunData } from './types'
 import { Quote } from './components/evidence'
 import { ListDetail, listRow, TabBar } from './components/layout'
 import { PageHeader } from './components/page-header'
+import { ExportReport } from './components/export-report'
 import { EmptyState, ErrorState } from './components/states'
 import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
@@ -19,15 +22,17 @@ function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
+  const reviewer = useReviewer()
+  const named = validName(reviewer)
   const resolved = item.review?.decision === 'resolve'
   const needs = item.needs.filter(text => text.trim() !== item.reason.trim())
   const submit = async (decision: 'resolve' | 'reopen') => {
-    if (pending.current || (decision === 'resolve' && !note.trim())) return
+    if (pending.current || !named || (decision === 'resolve' && !note.trim())) return
     pending.current = true
     setBusy(true)
     setError('')
     const result = await saveReview(run.id, {
-      key: item.key, decision, note: decision === 'resolve' ? note.trim() : '', reviewer: 'Local reviewer',
+      key: item.key, decision, note: decision === 'resolve' ? note.trim() : '', reviewer,
     })
     pending.current = false
     setBusy(false)
@@ -50,15 +55,16 @@ function Item({ run, item, reviewed }: { run: RunData; item: OpenItem; reviewed:
     </div>}
     {resolved && item.review && <div className="grid gap-2 border-t border-rule pt-3">
       <h3>Resolved</h3>
-      <p className="text-xs text-muted-foreground">{item.review.reviewer || 'Local reviewer'} ·{' '}
+      <p className="text-xs text-muted-foreground">{reviewerLabel(item.review)} ·{' '}
         <time dateTime={item.review.time}>{updatedWords(item.review.time)}</time></p>
       <p>{item.review.note || 'No note was recorded.'}</p>
     </div>}
     {error && !resolving && <ErrorState error={error} retry={() => { void submit('reopen') }} />}
+    <ReviewerName />
     <div className="flex flex-wrap gap-3">
-      {resolved ? <Button disabled={busy} onClick={() => { void submit('reopen') }}>{busy ? 'Saving…' : 'Reopen'}</Button>
+      {resolved ? <Button disabled={busy || !named} onClick={() => { void submit('reopen') }}>{busy ? 'Saving…' : 'Reopen'}</Button>
         : <Dialog open={resolving} onOpenChange={open => { if (!busy) { setError(''); setResolving(open) } }}
-          title="Resolve item" trigger={<Button variant="primary" disabled={busy}>Resolve…</Button>}>
+          title="Resolve item" trigger={<Button variant="primary" disabled={busy || !named}>Resolve…</Button>}>
           <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void submit('resolve') }}>
             <Label htmlFor="resolve-note">Resolution note (required)</Label>
             <Textarea id="resolve-note" required maxLength={1900} value={note} onChange={event => setNote(event.target.value)} />
@@ -108,7 +114,8 @@ export default function Needs({ run, query, reviewed }: {
   let empty = tab === 'open' ? 'No open decisions in this run.' : 'No resolved decisions yet.'
   if (search) empty = 'No review items match this search.'
   return <>
-    <PageHeader title="Needs a person" finding={`${open.length} open decisions · ${resolved.length} resolved`} run={run} />
+    <PageHeader title="Needs a person" finding={`${open.length} open decisions · ${resolved.length} resolved`} run={run}
+      action={<ExportReport run={run} showCount={false} />} />
     <div ref={workspace}>
       <ListDetail selected={!!requested && !!selected} backHref={href(run.id, 'needs', { tab })} backLabel="Back to queue"
         list={<Card className="overflow-hidden p-0">

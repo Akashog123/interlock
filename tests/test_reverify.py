@@ -228,3 +228,23 @@ def test_reverify_reads_number_words(saved):
     cite = {"doc": str(doc), "page": 1, "quote": quote}
     assert reverify.verify_citation(cite, {"value": "1", "unit": "year"}) is None
     assert reverify.verify_citation(cite, {"value": "2", "unit": "year"}) == "quote does not contain the value"
+
+
+@pytest.mark.parametrize("value, unit, ok", [("1500", "kVA", True), ("1500", "V", False), ("1.5", "kVA", False),
+                                             ("1.5", "MVA", True), ("1500000", "VA", True), ("1500", "%", False)])
+def test_reverify_reads_each_number_in_its_own_printed_unit(tmp_path, value, unit, ok):
+    """Codex review C17: a saved value must match the number in the unit printed after it."""
+    from interlock.reverify import verify_citation
+    doc = tmp_path / "ours_ratings.json"
+    doc.write_text(json.dumps(["Capacity Rating: 1500 kVA\nGeneral equipment information for this unit."]), encoding="utf-8")
+    raw = {"doc": str(doc), "page": 1, "quote": "Capacity Rating: 1500 kVA", "verified": True, "value": value, "unit": unit}
+    assert (verify_citation(raw, {}) is None) is ok
+
+
+@pytest.mark.parametrize("printed", ["Impedance: 15.75 %", "Impedance: -5.75 %"])
+def test_reverify_does_not_find_a_quote_cut_out_of_a_longer_number(tmp_path, printed):
+    from interlock.reverify import verify_citation
+    doc = tmp_path / "ours_z.json"
+    doc.write_text(json.dumps([printed + "\nGeneral equipment information for this unit."]), encoding="utf-8")
+    raw = {"doc": str(doc), "page": 1, "quote": "5.75 %", "verified": True, "value": "5.75", "unit": "%"}
+    assert "not found" in (verify_citation(raw, {}) or "")

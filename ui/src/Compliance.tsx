@@ -2,6 +2,8 @@
 import { saveReview } from './api'
 import { complianceRows, fileName, findingKey, label, latestReview, updatedWords, verdicts } from './derive'
 import { href } from './router'
+import { reviewerLabel, useReviewer, validName } from './reviewer'
+import { ReviewerName } from './components/reviewer-name'
 import type { Cite, ExtractResult, Finding, Requirement, Review, RunData, Verdict } from './types'
 import { FileRef, PageImage, Quote, ShowPage } from './components/evidence'
 import { ListDetail, listRow, StatFilter } from './components/layout'
@@ -33,15 +35,17 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
+  const reviewer = useReviewer()
+  const named = validName(reviewer)
   const key = findingKey(step, finding.requirement_id)
   const history = run.reviews.filter(review => review.key === key)
   const submit = async (decision: 'accept' | 'override') => {
-    if (pending.current || (decision === 'override' && !reason.trim())) return
+    if (pending.current || !named || (decision === 'override' && !reason.trim())) return
     pending.current = true
     setBusy(true)
     setError('')
     const note = decision === 'override' ? `${verdict}: ${reason.trim()}` : ''
-    const result = await saveReview(run.id, { key, decision, note, reviewer: 'Local reviewer' })
+    const result = await saveReview(run.id, { key, decision, note, reviewer })
     setBusy(false)
     pending.current = false
     if (result.error) setError(result.error)
@@ -70,10 +74,11 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
         <ul className="list-disc space-y-1 pl-4">{finding.needs.map(text => <li key={text}>{text}</li>)}</ul>
       </div>}
       {error && !override && <ErrorState error={error} retry={() => { void submit('accept') }} />}
+      <ReviewerName />
       <div className="flex flex-wrap gap-3">
-        <Button disabled={busy} onClick={() => { void submit('accept') }}>{busy && !override ? 'Saving…' : 'Accept'}</Button>
+        <Button disabled={busy || !named} onClick={() => { void submit('accept') }}>{busy && !override ? 'Saving…' : 'Accept'}</Button>
         <Dialog open={override} onOpenChange={open => { if (!busy) { setError(''); setOverride(open) } }}
-          title="Override finding" trigger={<Button disabled={busy}>Override…</Button>}>
+          title="Override finding" trigger={<Button disabled={busy || !named}>Override…</Button>}>
           <form className="grid gap-3" onSubmit={event => { event.preventDefault(); void submit('override') }}>
             <Label htmlFor="new-verdict">New verdict</Label>
             <NativeSelect id="new-verdict" value={verdict} onChange={event => setVerdict(event.target.value as Verdict)}>
@@ -91,7 +96,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
         <h3>Reviews</h3>
         <ul className="space-y-2 text-xs text-muted-foreground">{history.map((review, index) =>
           <li key={`${review.time}:${index}`}>
-            <p>{review.reviewer || 'Local reviewer'} · <time dateTime={review.time}>{updatedWords(review.time)}</time>
+            <p>{reviewerLabel(review)} · <time dateTime={review.time}>{updatedWords(review.time)}</time>
               {' · '}{review.decision}</p>
             {review.note && <p>{review.note}</p>}
           </li>)}</ul>

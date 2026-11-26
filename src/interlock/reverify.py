@@ -55,13 +55,48 @@ def _fractions(quote: str) -> set[Decimal]:
     return found
 
 
-def _printed(value: Decimal, numbers: set[Decimal]) -> bool:
-    """A saved value is in canonical units ("13800" V for "13.8 kV", "65" kA for "65,000 A"), so it
-    counts as printed when a number in the quote equals it at an SI prefix step (milli to giga).
+_BASES = {"v", "vac", "vdc", "a", "va", "w", "var", "hz"}
+_PREFIXES = {"": Decimal(1), "k": Decimal(1000), "K": Decimal(1000), "M": Decimal(10) ** 6, "G": Decimal(10) ** 9,
+             "m": Decimal(1) / Decimal(1000)}
+
+
+def _scale(unit: str | None) -> tuple[str, Decimal] | None:
+    """("va", 1000) for "kVA": the electrical base unit and its SI prefix, or None for any other unit.
+    Case matters for the prefix: "MVA" is mega, "mA" is milli."""
+    if not unit:
+        return None
+    unit = unit.strip().rstrip(".")
+    for prefix, factor in _PREFIXES.items():
+        if unit.startswith(prefix) and unit[len(prefix):].lower() in _BASES and (prefix or unit.lower() in _BASES):
+            return unit[len(prefix):].lower(), factor
+    return None
+
+
+def _printed(value: Decimal, unit: str | None, printed: list[tuple[Decimal, str | None]]) -> bool:
+    """Is the saved value (in the saved unit) one of the printed numbers, read in the unit printed
+    right after it? "13800" V is "13.8 kV" and "65" kA is "65,000 A", but "1500" V is not "1500 kVA"
+    and "1.5" kVA is not "1500 kVA". Outside electrical units (%, mm, phases) only the same number
+    counts, and a number printed with an electrical unit never matches a non-electrical saved unit.
     Kept apart from interlock.units on purpose: this check must not share the parser it audits."""
-    # ponytail: SI prefix steps only; a value converted any other way (inches from fractions,
-    # minutes from hours) is reported as not re-found, which sends it to review, never passes it.
-    return any(value == number * Decimal(1000) ** step for number in numbers for step in range(-3, 4))
+    saved = _scale(unit)
+    for number, after in printed:
+        shown = _scale(after)
+        if saved and shown:
+            if saved[0] == shown[0] and value * saved[1] == number * shown[1]:
+                return True
+        elif saved is None and shown is not None:
+            continue  # "65 kA" cannot be a saved 65 % or 65 phases
+        elif value == number:
+            return True
+    return False
+
+
+def _whole_tokens(quote: str, text: str) -> bool:
+    """The quote appears in the text without cutting a word or number: "5.75 %" is not in "15.75 %",
+    "-5.75 %" or "25-65"-style ranges. Written separately from docs.quote_spans on purpose."""
+    head = r"(?<![\w.,+-])" if quote[:1].isdigit() or quote[:1] == "." else r"(?<!\w)" if quote[:1].isalnum() else ""
+    tail = r"(?!\w|[.,]\d)" if quote[-1:].isdigit() else r"(?!\w)" if quote[-1:].isalnum() else ""
+    return re.search(head + re.escape(quote) + tail, text) is not None
 
 
 def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | None:
@@ -78,8 +113,8 @@ def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | 
             return "page is out of range"
         if cite.page in docs.empty_pages(pages):
             return "page has no text layer"
-        if quote not in docs.norm(pages[cite.page - 1]):
-            found = [n for n, text in enumerate(pages, 1) if quote in docs.norm(text)]
+        if not _whole_tokens(quote, docs.norm(pages[cite.page - 1])):
+            found = [n for n, text in enumerate(pages, 1) if _whole_tokens(quote, docs.norm(text))]
             if len(found) > 1:
                 return "quote is ambiguous across pages"
             if found:
@@ -88,18 +123,24 @@ def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | 
         context = raw if "value" in raw else parent
         if context.get("kind") != "words" and context.get("unit") != "bool":
             # Read a directly printed sign word independently; tolerance words retain their meaning.
+            # Case is kept: an SI prefix depends on it ("MVA" is not "mVA").
             numeric_quote = re.sub(r"\b(plus\s+or\s+)?minus\s+(?=\d|\.\d)",
-                                   lambda m: m[0] if m[1] else "-", quote)
+                                   lambda m: m[0] if m[1] else "-", docs.norm(cite.quote, lower=False),
+                                   flags=re.IGNORECASE)
             # Number words ("one year", "two hours") are read here too, independently of units.
             numeric_quote = re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\b",
                                    lambda m: str(_NUMBER_WORDS.index(m[1].lower())), numeric_quote, flags=re.IGNORECASE)
-            numbers = {Decimal(token.replace(",", "")) for token in _NUMBER.findall(numeric_quote)}
-            numbers |= _fractions(quote)
+            printed_numbers: list[tuple[Decimal, str | None]] = []
+            for token in _NUMBER.finditer(numeric_quote):
+                after = re.match(r"\s*([A-Za-z]+)", numeric_quote[token.end():])
+                printed_numbers.append((Decimal(token[0].replace(",", "")), after[1] if after else None))
+            printed_numbers += [(fraction, None) for fraction in _fractions(quote)]
             for key in ("value", "value_max"):
                 value = context.get(key)
                 if value is not None:
-                    printed = docs.norm(str(value))
-                    if not _NUMBER.fullmatch(printed) or not _printed(Decimal(printed.replace(",", "")), numbers):
+                    shown = docs.norm(str(value))
+                    if not _NUMBER.fullmatch(shown) or not _printed(Decimal(shown.replace(",", "")),
+                                                                    context.get("unit"), printed_numbers):
                         return "quote does not contain the value"
     except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         # Decoder and validation errors can include full source paths and input values.

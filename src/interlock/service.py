@@ -40,6 +40,7 @@ from interlock import (
     interfaces,
     leveling,
     submittal,
+    trace,
     units,
 )
 from interlock import extract as extraction
@@ -70,6 +71,7 @@ from interlock.schema import (
 from interlock.submittal import _plain
 
 _folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
+_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")  # package names become parts of output file names
 _audit_lock = threading.Lock()
 
 
@@ -92,26 +94,31 @@ def _call[T: ToolResult](tool: str, inputs: dict, output: T, action: Callable[[]
     """Contain tool exceptions and write one metadata-only audit line per call."""
     started = time.perf_counter()
     run_id = uuid4().hex
+    parent = trace.call.get()  # a tool called by run_project's step, or by another tool
+    token = trace.call.set(run_id)
     try:
         output = action()
     except Exception as exc:  # noqa: BLE001 - the public contract contains every tool exception
         output.error = str(exc) if isinstance(exc, InputError) else f"tool error ({type(exc).__name__})"
         if hasattr(output, "needs_human"):
             output.needs_human.append(output.error)
+    finally:
+        trace.call.reset(token)
     output.error = _plain(output.error) if output.error else None
     output.run.tool, output.run.log_id = tool, run_id
     output.run.seconds = time.perf_counter() - started
     try:
-        _audit(tool, inputs, output, run_id, output.run.cost_usd, output.run.seconds, output.error)
+        _audit(tool, inputs, output, run_id, output.run.cost_usd, output.run.seconds, output.error, parent)
     except Exception:  # noqa: BLE001 - audit storage must not crash a tool caller
         output.error = "call audit could not be written"
     return output
 
 
 def _audit(tool: str, inputs: dict, output: object, run_id: str,
-           cost: float, seconds: float, error: str | None) -> None:
-    """Hash the actual public output, including dict-valued project summaries."""
-    line = {"time": datetime.now(UTC).isoformat(), "run_id": run_id, "tool": tool,
+           cost: float, seconds: float, error: str | None, parent: str | None = None) -> None:
+    """Hash the actual public output, including dict-valued project summaries. Model calls made
+    during this tool call carry its run_id as their call_id (logs/llm.jsonl and the run trace)."""
+    line = {"time": datetime.now(UTC).isoformat(), "run_id": run_id, "parent_id": parent, "tool": tool,
             "input_sha256": hashlib.sha256(_json(inputs).encode("utf-8")).hexdigest(),
             "output_sha256": hashlib.sha256(_json(output).encode("utf-8")).hexdigest(),
             "cost_usd": cost, "seconds": seconds, "error": error}
@@ -119,6 +126,7 @@ def _audit(tool: str, inputs: dict, output: object, run_id: str,
     path.parent.mkdir(parents=True, exist_ok=True)
     with _audit_lock, path.open("a", encoding="utf-8") as stream:
         stream.write(_json(line) + "\n")
+    trace.write(_json({"kind": "tool", **line}))
 
 
 def resolve_doc(doc: str | Path) -> str:
@@ -186,14 +194,27 @@ def _price_cite(cite: Cite, value: float, currency: str) -> Cite:
     return checked
 
 
-def _number_cite(cite: Cite, numbers: list[float]) -> Cite:
-    """Verify a cited lead time or review period: on its page, and printing every number it supports.
-    Weeks and days are plain counts here, so a number check is enough (units has no week unit)."""
+_TIME_UNIT = {"weeks": r"weeks?|wks?\.?", "days": r"(?:calendar\s+)?days?"}
+_OTHER_TIME = r"(?:months?|mos?\.?|years?|yrs?\.?|hours?|hrs?\.?|(?:working|business)\s+days?)"
+_SPAN = r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:-|to|through)\s*(\d+(?:\.\d+)?))?\s*"
+
+
+def _number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
+    """Verify a cited lead time ("weeks") or review period ("days"): on its page, and printing every
+    number it supports with that time unit attached ("30 to 38 weeks", "21 calendar days"). A number
+    that is not a time (600 A), or a time in other units (12 months, 10 working days), does not verify:
+    converting it would be our guess, so the value then counts as typed by the caller."""
     checked = _cite(cite)
-    printed = {float(token) for token in re.findall(r"\d+(?:\.\d+)?", cite.quote.replace(",", ""))}
-    if any(float(number) not in printed for number in numbers):
-        raise InputError("quote does not contain the value")
-    return checked
+    quote = docs.norm(cite.quote)
+    tied = set()
+    for match in re.finditer(_SPAN + rf"(?:{_TIME_UNIT[unit]})\b", quote):
+        tied |= {float(n) for n in match.groups() if n is not None}
+    if all(float(number) in tied for number in numbers):
+        return checked
+    other = re.search(_SPAN + rf"({_OTHER_TIME})\b", quote)
+    if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
+        raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
+    raise InputError(f"quote does not print the value in {unit}")
 
 
 def _quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:
@@ -203,7 +224,8 @@ def _quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers
     if doc is None or f"{prefix}_page" not in entry or f"{prefix}_quote" not in entry:
         return None
     try:
-        return _number_cite(Cite(doc=doc, page=entry[f"{prefix}_page"], quote=entry[f"{prefix}_quote"]), numbers)
+        return _number_cite(Cite(doc=doc, page=entry[f"{prefix}_page"], quote=entry[f"{prefix}_quote"]), numbers,
+                            "days" if prefix == "review" else "weeks")
     except InputError:
         return None
 
@@ -423,7 +445,8 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
                        for p in after}
             changed.update({name: set(p.values) for name, p in before.items() if name not in {p.package for p in after}})
             keys: list[tuple[str, str, str]] = [(r.rule, r.from_package, r.to_package) for r in previous or []]
-            rerun, output.untouched = changes.affected_rules(changed, interfaces.RULE_INPUTS, keys)
+            sources = {_key(r): {i.package for i in r.inputs} for r in previous or []}
+            rerun, output.untouched = changes.affected_rules(changed, interfaces.RULE_INPUTS, keys, sources)
             was_series, was_iec, was_utility = _previous_settings(previous or [])
             source = utility if utility is not None else was_utility
             candidates = interfaces.check_interfaces(
@@ -444,10 +467,17 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
 
 
 def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]],
-               required_on_site: date | None = None, review_days: int = 0, today: date | None = None) -> LevelResult:
-    """Level verified bid prices, findings and, with a required-on-site date, delivery."""
+               required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
+               spec_gaps: list[str] | None = None, trusted: bool = False) -> LevelResult:
+    """Level verified bid prices, findings and, with a required-on-site date, delivery. Findings from
+    a caller (MCP) are decided again in code from their evidence, and anything code cannot confirm from
+    that evidence goes to a person. `trusted` is only for findings this process just produced with
+    check_submittal (run_project): re-deciding them from one cited value would drop the other
+    candidates the check already weighed. `spec_gaps` (extract_requirements' needs_human lines)
+    blocks an automatic award until a person has checked them."""
     inputs = {"requirements": requirements, "bids": bids, "findings_by_bidder": findings_by_bidder,
-              "required_on_site": required_on_site, "review_days": review_days, "today": today}
+              "required_on_site": required_on_site, "review_days": review_days, "today": today,
+              "spec_gaps": spec_gaps}
     def action() -> LevelResult:
         checked = [Bid.model_validate(bid).model_copy(deep=True) for bid in bids]
         for bid in checked:
@@ -471,17 +501,20 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                     # As for prices: leveling then lists "lead time cite is not verified" and blocks the bid.
                     lead.cite = lead_cite.model_copy(update={"verified": False})
         found: dict[str, list[Finding]] = {}
+        by_id = {req.id: req for req in _requirements(requirements)}
         for bidder, items in findings_by_bidder.items():
             found[bidder] = []
             for raw in items:
                 item = Finding.model_validate(raw).model_copy(deep=True)
-                item.doc, _ = _load(item.doc)
+                item.doc, pages = _load(item.doc)
                 if item.evidence:
                     item.evidence = item.evidence.model_copy(update=_cite(
                         item.evidence, item.evidence.value, item.evidence.unit).model_dump())
+                if not trusted and item.requirement_id in by_id:
+                    item = submittal.recheck(by_id[item.requirement_id], item, pages)
                 found[bidder].append(item)
         rows, award, delivery = leveling.level_bids(_requirements(requirements), checked, found,
-                                                    required_on_site, review_days, today)
+                                                    required_on_site, review_days, today, spec_gaps)
         return LevelResult(rows=rows, award=award, delivery=delivery, run=RunInfo(tool="level_bids"))
     return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
 
@@ -494,7 +527,7 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
             if item.cite:
                 item.cite = _number_cite(item.cite, [item.lead_time_weeks_min, item.lead_time_weeks_max])
             if item.review_cite:
-                item.review_cite = _number_cite(item.review_cite, [item.review_days])
+                item.review_cite = _number_cite(item.review_cite, [item.review_days], "days")
         try:
             results = dates.date_consequence(checked, today or date.today())
         except ValueError:
@@ -624,6 +657,8 @@ def _manifest_fields(config: dict) -> None:
     for index, entry in enumerate(config.get("packages", [])):
         where = f"package '{entry['name']}'" if isinstance(entry, dict) and "name" in entry else f"package {index + 1}"
         fields(entry, where, {"name": str, "type": str, "spec_section": str}, {"submittal": str})
+        if not _NAME.fullmatch(entry["name"]) or entry["name"] in {".", ".."}:
+            raise InputError(f"{where} name must be 1-40 letters, digits, dot, dash or underscore")
         if entry["type"] not in PARAMS:
             raise InputError(f"{where} has unknown type '{entry['type']}'")
         names.add(entry["name"])
@@ -650,6 +685,13 @@ def _manifest_fields(config: dict) -> None:
                 fields(entry, where, {"lead_time_page": int, "lead_time_quote": str}, {"lead_time_basis": str})
                 if entry.get("lead_time_basis", "unknown") not in ("approval", "order", "unknown"):
                     raise InputError(f"{where} 'lead_time_basis' must be approval, order or unknown")
+
+
+def validate_manifest(config: object) -> None:
+    """Public check of a manifest's shape: the same one run_project applies before reading any document."""
+    if not isinstance(config, dict):
+        raise InputError("manifest must be an object")
+    _manifest_fields(config)
 
 
 def _project_reason(exc: Exception) -> str:
@@ -712,6 +754,7 @@ class _Project:
         self.manifest: Path | None = None
         self.extracted: ExtractResult | None = None
         self.interface_run: InterfaceRun | None = None
+        self.screens: list[InterfaceResult] = []  # latest interface screens, after any revision re-runs
         self.combined: ChangeResult | None = None
         self.level: LevelResult | None = None
         self.checked: list[SubmittalResult] = []
@@ -736,6 +779,8 @@ class _Project:
         while str(path) in self.summary["paths"]:
             n += 1
             path = self.dest / f"{name}_{n}.json"
+        if path.resolve().parent != self.dest.resolve():  # second line of defence after name validation
+            raise InputError("output name is not allowed")
         path.write_text(_json(result), encoding="utf-8")
         self.summary["paths"].append(str(path))
         self.outputs.append(result)
@@ -871,6 +916,7 @@ class _Project:
                 project=self.config.get("project", ""),
             ),
         )
+        self.screens = self.interface_run.results
 
     def replacement(self, entry: dict[str, Any], index: int) -> list[PackageRecord] | None:
         """Check a substitution and retain snapshot order for downstream rules."""
@@ -937,6 +983,7 @@ class _Project:
             if after and (not revision.error):
                 self.packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
+        self.screens = previous
         self.combined = _change_report(revisions)
         if self.combined is not None:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")
@@ -983,10 +1030,21 @@ class _Project:
         (self.dest / "bids.json").write_text(_json(bids), encoding="utf-8")
         self.summary["paths"].append(str(self.dest / "bids.json"))
         when = self.date_entry(name)
+        gaps = self.spec_gaps()
         if when is None:
-            return level_bids(self.requirements[name], bids, found)
+            return level_bids(self.requirements[name], bids, found, spec_gaps=gaps, trusted=True)
         return level_bids(self.requirements[name], bids, found, date.fromisoformat(when["required_on_site"]),
-                          when.get("review_days", 0), self.today)
+                          when.get("review_days", 0), self.today, gaps, trusted=True)
+
+    def spec_gaps(self) -> list[str]:
+        """Spec text the tool could not turn into checked requirements: extraction hand-offs, units not
+        accounted for, and requirements before any package's section (not routed to a package)."""
+        assert self.extracted is not None
+        gaps = list(self.extracted.needs_human)
+        gaps += [f"text unit {unit} was not accounted for" for unit in self.extracted.coverage.unaccounted]
+        gaps += [str(step.get("skipped")) for step in self.summary["steps"]
+                 if isinstance(step, dict) and step.get("step") == "routing" and step.get("skipped")]
+        return gaps
 
     def date_entry(self, package: str | None) -> dict[str, Any] | None:
         """The manifest dates entry for a package: its `package` key, else its `item`."""
@@ -1015,6 +1073,16 @@ class _Project:
         item.cite = _quoted(entry, "lead_time", default_doc, [item.lead_time_weeks_min, item.lead_time_weeks_max]) or item.cite
         item.review_cite = _quoted(entry, "review", default_doc, [item.review_days]) or item.review_cite
         item.open_findings = [f.requirement_id for f in latest.findings if f.verdict != "complies"] if latest else []
+        submitted = isinstance(package, str) and bool(self.definitions.get(package, {}).get("submittal"))
+        if submitted and (latest is None or latest.error or not latest.findings):
+            # A submittal that was not fully checked is not a clean one: it is an open item, never on track.
+            item.open_findings.append("submittal check did not finish")
+        # A screen that needs the fault study updated, or one missing its inputs, blocks release
+        # like an open finding does: either way a person must clear it before the order is released.
+        for r in self.screens:
+            if package in (r.from_package, r.to_package) and r.state != "PASS":
+                label = f"{r.rule.replace('_', ' ')} screen {r.from_package}->{r.to_package}"
+                item.open_findings.append(label if r.state == "INVESTIGATE" else f"{label} (inputs missing)")
         return item
 
     def proof(self) -> None:
@@ -1108,11 +1176,15 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
         "error": None,
     }
     project = _Project(summary)
-    token = None
+    token = trace_token = None
     try:
         project.prepare(manifest_path, out_dir)
-        assert project.manifest is not None
+        assert project.manifest is not None and project.dest is not None
         token = _folder.set(project.manifest.parent)
+        trace_file = project.dest / "trace.jsonl"
+        trace_file.write_text("", encoding="utf-8")  # a re-run into the same folder starts a fresh trace
+        trace_token = trace.sink.set(trace_file)
+        summary["paths"].append(str(trace_file))
         project.extract()
         project.checks()
         project.packages_step()
@@ -1127,5 +1199,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
             project.proof()
         if token is not None:
             _folder.reset(token)
+        if trace_token is not None:
+            trace.sink.reset(trace_token)
     project.finish(manifest_path, out_dir, started)
     return summary

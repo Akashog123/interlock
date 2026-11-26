@@ -1,4 +1,4 @@
-import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict } from './types.ts'
+import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord } from './types.ts'
 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
@@ -375,6 +375,12 @@ export function scheduleFindings(run: RunData, row: DateResult) {
     .map(finding => ({ finding, target: findingTarget(run, finding) })))
 }
 
+/** Interface screens the server counted as open items, named as "<rule> screen <from>-><to>" in the drivers. */
+export function scheduleScreens(run: RunData, row: DateResult) {
+  const text = [row.calc, ...(row.drivers ?? [])].join(' ')
+  return latestInterfaces(run).filter(screen => text.includes(`${screen.rule.replace(/_/g, ' ')} screen ${screen.from_package}->${screen.to_package}`))
+}
+
 /** Compare the recorded delivery options without making an award decision in the UI. */
 export function deliveryOptions(run: RunData) {
   const level = run.steps.level as LevelResult | undefined
@@ -385,4 +391,30 @@ export function deliveryOptions(run: RunData) {
     return delivery ? [{ bid, delivery }] : []
   })
   return options.some(row => row.delivery.state === 'on_track') && options.some(row => row.delivery.state !== 'on_track') ? options : []
+}
+
+export interface TraceRow { record: TraceRecord; start: number; step: string | null; models: TraceRecord[]; depth: number }
+/** Tool calls in start order, each with the model calls it made and the saved step it produced.
+ *  Model calls whose tool call is missing from the trace are returned separately, never dropped. */
+export function traceRows(records: TraceRecord[], steps: RunData['steps']): { rows: TraceRow[]; orphans: TraceRecord[]; origin: number } {
+  const ends = (r: TraceRecord) => Date.parse(r.time)
+  const tools = records.filter(r => r.kind === 'tool' && r.run_id)
+  const starts = tools.map(r => ends(r) - r.seconds * 1000)
+  const origin = Math.min(...starts, ...records.map(ends).filter(Number.isFinite))
+  const stepOf = new Map<string, string>()
+  for (const [key, step] of Object.entries(steps)) {
+    const id = !Array.isArray(step) && 'run' in step ? (step.run as { log_id?: string } | undefined)?.log_id : undefined
+    if (id && !stepOf.has(id)) stepOf.set(id, key)
+  }
+  const ids = new Set(tools.map(r => r.run_id))
+  const depth = (r: TraceRecord, seen = 0): number => {
+    const parent = r.parent_id ? tools.find(t => t.run_id === r.parent_id) : undefined
+    return parent && seen < 5 ? 1 + depth(parent, seen + 1) : 0
+  }
+  const rows = tools.map((record, i) => ({
+    record, start: (starts[i] - origin) / 1000, step: stepOf.get(record.run_id!) ?? null, depth: depth(record),
+    models: records.filter(m => m.kind === 'model' && m.call_id === record.run_id).sort((a, b) => ends(a) - ends(b)),
+  })).sort((a, b) => a.start - b.start)
+  const orphans = records.filter(m => m.kind === 'model' && !(m.call_id && ids.has(m.call_id)))
+  return { rows, orphans, origin }
 }

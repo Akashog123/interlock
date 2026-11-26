@@ -5,7 +5,7 @@ import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openI
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 import { changeClassLabel } from './derive.ts'
-import { scheduleRows, requiredOnSite, scheduleFindings, deliveryOptions } from './derive.ts'
+import { scheduleRows, requiredOnSite, scheduleFindings, scheduleScreens, deliveryOptions } from './derive.ts'
 import type { DateRun, DateResult } from './types.ts'
 
 for (const [kind, name] of [['layout', 'Layout'], ['value', 'Value'], ['wording', 'Wording']] as const) {
@@ -16,16 +16,19 @@ console.log('Change class labels passed: all three classes, with and without the
 
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const files = readdirSync(folder).filter(name => name.endsWith('.json'))
-const steps = Object.fromEntries(files.filter(name => name !== 'summary.json').map(name =>
+// open_items.json is the shared reference for review items, not a run step.
+const steps = Object.fromEntries(files.filter(name => name !== 'summary.json' && name !== 'open_items.json').map(name =>
   [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 const run: RunData = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
 const rows = packages(run)
 assert.ok(rows.length > 0)
 for (const row of rows) assert.deepEqual(row.counts, steps[row.step].counts, row.step)
+// The demo's fault screen after the substitution, as this recording computed it (model answers vary run to run).
+const revisedFault = (steps.changes_1 as ChangeResult).rerun.find(r => r.rule === 'fault_duty')!.result
 const interfaces = latestInterfaces(run)
 assert.equal(interfaces.length, 4)
 assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'INDETERMINATE', 'protection not stated on a 4000 A 480Y/277 V main')
-assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, 67.8)
+assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, revisedFault)
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.state, 'INVESTIGATE')
 assert.match(interfaces.find(r => r.rule === 'fault_duty')?.revision ?? '', /rev1_substitution.pdf/)
 assert.equal(interfaces.find(r => r.rule === 'voltage_match')?.revision, 'unchanged after revision')
@@ -119,6 +122,9 @@ assert.equal(revisions(run).length, 2, 'Do not repeat the aggregate')
 assert.equal(revisions({ ...run, summary: { ...run.summary, revisions: undefined } })[0].old, null, 'Missing revision sources must not be guessed')
 assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'private/new.pdf' }] })[0].old, 'old.pdf')
 const all = reviewItems(run)
+// One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
+assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
+  'reviewItems keys match ui/fixtures/demo_run/open_items.json (written by scripts/refresh_fixture.py)')
 assert.equal(all[0].priority, 0)
 assert.ok(all.some(item => item.priority === 1))
 assert.ok(all.every(item => item.reason && item.needs.length))
@@ -173,7 +179,7 @@ assert.equal(longDiff.filter(part => part.kind === 'added').length, 1001)
 // A substitution on another document gets no text diff, but its package re-run still applies.
 const refused = structuredClone(run)
 ;(refused.steps.changes_1 as ChangeResult).same_document = false
-assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, 67.8)
+assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, revisedFault)
 const failed = structuredClone(run)
 ;(failed.steps.changes_1 as ChangeResult).error = 'ours tool unavailable'
 assert.equal(latestInterfaces(failed).find(row => row.rule === 'fault_duty')?.result, 57.7)
@@ -181,7 +187,7 @@ const later = structuredClone(run)
 later.steps.changes_2 = structuredClone(later.steps.changes_1)
 ;(later.steps.changes_2 as ChangeResult).rerun[0].result = 50
 assert.equal(latestInterfaces(later).find(row => row.rule === 'fault_duty')?.result, 50)
-assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, 67.8, 'A revision link selects the result at that revision')
+assert.equal(latestInterfaces(later, 'changes_1').find(row => row.rule === 'fault_duty')?.result, revisedFault, 'A revision link selects the result at that revision')
 const chronological = { ...run, steps: { changes_10: steps.changes_1, changes_2: steps.changes_0 } }
 assert.deepEqual(revisions(chronological).map(row => row.key), ['changes_2', 'changes_10'])
 const levelOnly = { ...run, steps: { extract: steps.extract, level: steps.level } }
@@ -232,7 +238,7 @@ const withoutNew = structuredClone(run)
 delete withoutNew.steps.submittal_ours_t1_submittal_rev1_substitution
 assert.equal(fileName(packages(withoutNew).find(row => row.name === 't1')!.doc), 'ours_t1_submittal_rev0.pdf')
 assert.equal(complianceRows(run).length, 6, 'Old revisions and bids stay inspectable')
-assert.equal(items[0].title, 'Fault duty t1 → msb1: 67.8 kA against a 65 kA rating')
+assert.equal(items[0].title, `Fault duty t1 → msb1: ${revisedFault} kA against a 65 kA rating`)
 assert.ok(items.some(item => item.title === 'Bid C: sound level 66 dB, required ≤ 64 dB'))
 assert.ok(items.every(item => !/^(R|U)\d{3}/.test(item.title)))
 assert.equal(items.filter(item => item.tool === 'Changes').length, 2, 'Both stale repoints are decisions')
@@ -381,5 +387,7 @@ const namedFinding = complianceRows(run).flatMap(source => source.data.findings)
 const findingDate = { ...dateRow('Finding', 'at_risk'), drivers: [`Review ${namedFinding.requirement_id}: 28 days`] }
 assert.ok(scheduleFindings(run, findingDate).some(row => row.finding.requirement_id === namedFinding.requirement_id))
 assert.deepEqual(scheduleFindings(run, { ...findingDate, drivers: ['Review unknown-id: 28 days'] }), [])
+assert.deepEqual(scheduleScreens(run, { ...findingDate, drivers: ['1 resubmittal(s) for open findings R013, fault duty screen t1->msb1 (21 days)'] }).map(row => row.rule), ['fault_duty'])
+assert.deepEqual(scheduleScreens(run, findingDate), [])
 assert.equal(parseRoute(href('ours', 'schedule'))?.screen, 'schedule')
 console.log('T39 derive checks passed: three states, rank, action, stated dates, finding links, trade-off and old runs.')

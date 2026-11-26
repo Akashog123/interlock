@@ -25,21 +25,63 @@ def _numbers(q: units.Quantity) -> list[float]:
             if v is not None]
 
 
-def _unit_printed(unit: str, text: str) -> bool:
-    """True when this exact unit (any spelling of it) is printed in the text, e.g. a column header."""
+def _printed_units(text: str) -> list[str]:
+    """Unit tokens printed in the text, in order. A list marker ("A.", "B.") and the word "in"
+    are not units; "in." is inches."""
+    found = []
     for token in re.findall(r"[A-Za-z°%]+(?:/[A-Za-z]+)?\.?", text):
         bare = token.rstrip(".")
         if bare.lower() == "in" and not token.endswith("."):
             continue  # the preposition, not inches
-        factor = units.convert(1, bare, unit)
-        if factor is not None and math.isclose(factor, 1, rel_tol=1e-9):
-            return True
-    return False
+        if len(bare) == 1 and bare.isupper() and token.endswith("."):
+            continue  # a list marker such as "A." is not amperes
+        if units.canonical_unit(bare) is not None:
+            found.append(bare)
+    return found
 
 
-def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None) -> bool:
+def _same_unit(printed: str, unit: str) -> bool:
+    factor = units.convert(1, printed, unit)
+    return factor is not None and math.isclose(factor, 1, rel_tol=1e-9)
+
+
+_PAREN_UNIT = re.compile(r"\(\s*([A-Za-z°%µ][A-Za-z°%µ/.²³]{0,7})\s*\)")
+
+
+def _unit_like(text: str) -> list[str]:
+    """Units printed as units: anything in parentheses like a unit ("(kVA)", "(kg)", "(psia)", known
+    to our parser or not), a unit right after a number on the same line ("65 kA"), and known unit
+    words of two or more letters ("Suction mm"). A single letter counts only in those first two
+    places, because "A", "C", "V" and "W" are also list markers and words; "in" needs its dot."""
+    found = [m[1].rstrip(".") for m in _PAREN_UNIT.finditer(text)]
+    found += [m[1] for m in re.finditer(r"\d[ \t]*([A-Za-z°%µ][A-Za-z°%µ/²³]{0,7})\b", text)
+              if units.canonical_unit(m[1]) is not None or len(m[1]) <= 4]
+    found += [p for p in _printed_units(text) if len(p) > 1]
+    return found
+
+
+def _bound_unit(unit: str, before: str | None, page_text: str | None) -> bool:
+    """Is a bare number (a table cell) printed in this unit? On its own line, only the label right
+    before it can give its unit: "Capacity (kVA): 3000" is kVA, "Weight (kg) 75" is kg and never the
+    "mm" printed earlier on the line, and "Weight 75" after another unit is ambiguous. With no unit on
+    its line, the page decides, only when every unit it prints measures the same thing."""
+    if before is not None:
+        label = re.search(r"([A-Za-z°%µ][A-Za-z°%µ/.²³]*)\)?\s*[:=]?\s*$", before)
+        last = label[1].rstrip(".") if label else ""
+        if last and (units.canonical_unit(last) is not None or _PAREN_UNIT.search(before[label.start() - 1:] if label else "")):
+            return _same_unit(last, unit)
+        if _unit_like(before):
+            return False  # a unit earlier on the line belongs to another cell
+    printed = _unit_like(page_text or "")
+    return (any(_same_unit(p, unit) for p in printed)
+            and all(units.canonical_unit(p) is not None and units.convert(1, p, unit) is not None for p in printed))
+
+
+def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None,
+              prefix: str | None = None, bind: bool = True) -> bool:
     """Compare complete numeric tokens, with compatible units when supplied. A bare number in the
-    quote (a table cell) takes the claimed unit only if that unit is printed on the page."""
+    quote (a table cell) takes the claimed unit only when that unit is bound to it: see _bound_unit.
+    `prefix` is the text of the quote's own line before the quote, when known."""
     wanted = units.parse(value)
     if len(wanted) != 1:
         return False
@@ -72,8 +114,10 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
                       for q in quantities)
     for q in quantities:
         if q.unit is None and q.reason == "unit is missing":
-            # A bare value is usable only when no other printed unit conflicts.
-            if conflicting or not _unit_printed(target_unit, page_text if page_text is not None else quote):
+            # A bare value is usable only when no other printed unit conflicts and its unit is bound to it.
+            offset = quote.find(q.text)
+            before = None if prefix is None else prefix + quote[:max(offset, 0)]
+            if conflicting or (bind and not _bound_unit(target_unit, before, page_text if page_text is not None else quote)):
                 continue
             actual = units.to_canonical(q.extra["number"], target_unit)  # None for "1,2,3" (no finite number)
             if actual is not None and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0):
@@ -115,19 +159,25 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
         page, corrected = hits[0], True
         if page in empty:
             return reject("page has no text layer", page)
-    if value is not None and not _contains(cite.quote, value, unit, pages[page - 1]):
-        return reject("quote does not contain the value", page)
     if value is not None:
+        # Every place the quote occurs (as whole tokens) must print the value in the claimed unit,
+        # each read with the text before it on its own line, so a table cell binds to its own unit.
         text = pages[page - 1]
         printed = docs.norm(text, lower=False)
-        for found in re.finditer(re.escape(docs.norm(cite.quote)), printed.lower()):
-            quote = printed[found.start():found.end()]
-            if not _contains(quote, value, unit, text):
+        lines = docs.line_starts(text)
+        size = len(docs.norm(cite.quote))
+        for start in docs.quote_spans(cite.quote, text):
+            quote = printed[start:start + size]
+            prefix = printed[max(s for s in lines if s <= start):start]
+            if not _contains(quote, value, unit, text, prefix):
+                if _contains(quote, value, unit, text, prefix, bind=False):
+                    return reject("the number is printed without a unit tied to it (a table with several kinds "
+                                  "of unit): check which column it belongs to", page)
                 return reject("quote does not contain the value", page)
             for number in re.finditer(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", quote):
                 quantity = units.parse(quote[number.start():])[0]
-                if (_contains(quantity.text, value, unit, text)
-                        and docs.negated(text, found.start() + number.start())):
+                if (_contains(quantity.text, value, unit, text, prefix + quote[:number.start()])
+                        and docs.negated(text, start + number.start())):
                     return reject("value is negated in its sentence on the page", page)
     if section is not None and not section[0] <= page <= section[1]:
         return reject("outside the section for this package", page)

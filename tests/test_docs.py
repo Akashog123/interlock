@@ -167,3 +167,54 @@ def test_clause_boundary_stops_negation(boundary: str) -> None:
 def test_comparison_does_not_hide_another_negation() -> None:
     text = "Not rated not less than 65 kA"
     assert docs.negated(text, docs.norm(text).index("65"))
+
+
+def test_docs_self_check_moved_from_module():
+    """Was the `python -m interlock.docs` self-check; kept as one end-to-end check of the text helpers."""
+    from interlock.docs import (
+        empty_pages,
+        norm,
+        on_page,
+        running_keys,
+        sentences,
+        strip_running,
+    )
+
+    pg = ["Spec 26 12 19 - 1\nThe transformer shall be rated 500 kVA. Imped-\nance shall be 5.75 %.\nA. Provide a nameplate.",
+          "Spec 26 12 19 - 2\nB. Windings shall be copper and the\n", "Spec 26 12 19 - 3\ntemperature rise 80 C. End of section here."]
+    keys = running_keys(pg)
+    body = strip_running(pg, keys)
+    s = sentences(body)
+    assert any("impedance shall be 5.75" in norm(x) for _, x in s), s
+    assert (1, "A. Provide a nameplate.") in s, s  # marker kept with its text, not a unit of its own
+    assert [x for _, x in sentences(["1.2 GENERAL\nA. The unit shall be rated 500 kVA.\nB.\n1."], min_len=1)] == \
+        ["1.2 GENERAL", "A. The unit shall be rated 500 kVA."], "trailing markers dropped"
+    assert any(p == 2 and "temperature rise 80 c" in norm(x) for p, x in s), s  # straddles page break
+    assert on_page("Impedance shall be 5.75 %", pg[0]) and not on_page("rated 750 kVA", pg[0])
+    assert empty_pages(["", "x" * 60]) == [1]
+    sheet = [("Supplier A data sheet\nCapacity Rating: 3000 kVA\nPrimary Voltage: 13.8 kV delta\nImpedance: 6.50 percent\n"
+             "Core and coil warranty shall be 5 years minimum.\nGuaranteed minimum impedance 6.25 percent\nLead time: 30 to 38 weeks")]
+    rows = [x for _, x in sentences(sheet, min_len=1)]
+    assert rows == ["Supplier A data sheet", "Capacity Rating: 3000 kVA", "Primary Voltage: 13.8 kV delta",
+                    "Impedance: 6.50 percent", "Core and coil warranty shall be 5 years minimum.",
+                    "Guaranteed minimum impedance 6.25 percent", "Lead time: 30 to 38 weeks"], rows  # a label keeps its value
+    assert [x for _, x in sentences(["Provide the following:\nA. Nameplate.\nB. Lifting lugs."], min_len=1)] == \
+        ["Provide the following:", "A. Nameplate.", "B. Lifting lugs."]
+
+
+def test_repeated_ratings_are_not_mistaken_for_page_headers():
+    # Codex review C15: digit masking made "SCCR: 65 kA" / "50 kA" / "42 kA" one header and removed all three.
+    pages = [f"Section 26 24 13 - {i}\nSCCR: {v} kA\nThe board shall be rated {v} kA.\nPage {i} of 3"
+             for i, v in enumerate((65, 50, 42), 1)]
+    kept = docs.strip_running(pages, docs.running_keys(pages))
+    assert all("SCCR" in page and "shall" in page for page in kept)
+    assert not any("Section 26" in page or "Page " in page for page in kept)  # real headers still go
+    assert sorted(count for _, _, count in docs.running_lines(pages, docs.running_keys(pages))) == [3, 3]
+
+
+def test_a_header_must_repeat_on_most_pages():
+    pages = [f"Body text number {i} of this long specification page." for i in range(10)]
+    pages[0] += "\nProject Alpha"
+    pages[1] += "\nProject Alpha"
+    pages[2] += "\nProject Alpha"
+    assert "project alpha" not in docs.running_keys(pages)  # 3 of 10 pages is not a running header

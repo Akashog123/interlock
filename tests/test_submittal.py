@@ -20,11 +20,12 @@ PADDING = "\nOURS synthetic text providing a usable text layer for a test docume
 
 def requirement(**changes: Any) -> Requirement:
     """Create one ordinary numeric specification; callers override the edge case."""
-    return Requirement.model_validate({
-        "id": "R1", "doc": "ours_spec", "page": 1, "package": "transformer",
-        "quote": "Capacity Rating: 500 kVA", "parameter": "kva", "kind": "numeric",
-        "operator": "=", "value": "500", "unit": "kVA", "verified": True, **changes,
-    })
+    base = {"id": "R1", "doc": "ours_spec", "page": 1, "package": "transformer",
+            "quote": "Capacity Rating: 500 kVA", "parameter": "kva", "kind": "numeric",
+            "operator": "=", "value": "500", "unit": "kVA", "verified": True}
+    if changes.get("kind") == "words":
+        base |= {"value": None, "unit": None}  # a words requirement has no number unless the test gives one
+    return Requirement.model_validate(base | changes)
 
 
 def candidate(value: str = "1500", unit: str = "kVA", quote: str | None = None,
@@ -158,9 +159,9 @@ def test_uncomparable_requirement(monkeypatch, changes, reason) -> None:
 
 
 @pytest.mark.parametrize("text,verdict", [
-    ("IEEE C 57 . 12 . 00", "complies"), ("IEEE C57.12.00.", "complies"),
-    ("IEEE C57.12.00-2021", "complies"), ("IEEE C57.12.000", "missing"),
-    ("No designated standard is printed.", "missing"),
+    ("Built to IEEE C 57 . 12 . 00", "complies"), ("Standards: IEEE C57.12.00.", "complies"),
+    ("Complies with IEEE C57.12.00-2021", "complies"), ("Applicable standards\nIEEE C57.12.00", "complies"),
+    ("IEEE C57.12.000", "missing"), ("No designated standard is printed.", "missing"),
 ])
 def test_standard_searched_in_code(monkeypatch, text, verdict) -> None:
     req = requirement(kind="words", operator="standard", standard="IEEE C57.12.00")
@@ -170,7 +171,7 @@ def test_standard_searched_in_code(monkeypatch, text, verdict) -> None:
     assert result.findings[0].decided_by == "code"
     assert all(call["shape"] == "Ratings" for call in model.calls)
     if verdict == "complies":
-        assert result.findings[0].evidence.quote == text
+        assert result.findings[0].evidence.quote == text.splitlines()[-1]  # the designation's own line
 
 
 def test_missing_standard_designation(monkeypatch) -> None:
@@ -212,14 +213,37 @@ def test_equivalent_candidate_units_are_not_conflicting(monkeypatch) -> None:
     assert result.findings[0].verdict == "complies"
 
 
-def test_nominal_and_tested_impedance_use_lower_and_keep_both_in_reason() -> None:
+def test_candidates_with_different_answers_go_to_a_person_with_both_values() -> None:
+    # Codex review C8: nominal 5.75 % complies with "= 5.75 %", tested 5.50 % does not. Which one is
+    # supplied decides the answer, so a person gets both; the fault screen keeps using the lower one.
     req = requirement(parameter="impedance_pct", value="5.75", unit="%")
     model = FakeLLM(numeric=[located(**candidate("5.75", "%", "Nominal impedance: 5.75 %.", 2),
                    candidates=[candidate("5.50", "%", "Tested impedance: 5.50 %.", 2)])])
     finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", model).findings[0]
-    assert finding.verdict == "deviates" and finding.evidence.value == "5.50"
+    assert finding.verdict == "needs_human"
     assert "5.75 %" in finding.reason and "5.50 %" in finding.reason
-    assert "higher fault current" in finding.reason
+
+
+def test_candidates_with_the_same_answer_are_decided_citing_the_one_closest_to_the_limit() -> None:
+    req = requirement(parameter="impedance_pct", operator=">=", value="5.0", unit="%")
+    model = FakeLLM(numeric=[located(**candidate("5.75", "%", "Nominal impedance: 5.75 %.", 2),
+                   candidates=[candidate("5.50", "%", "Tested impedance: 5.50 %.", 2)])])
+    finding = submittal.check_submittal([req], FIXTURE, "ours_package", "transformer", model).findings[0]
+    assert finding.verdict == "complies" and finding.evidence.value == "5.50"
+
+
+@pytest.mark.parametrize("text", ["UL 891 certification is not provided.", "UL 891 label: optional, at extra cost.",
+                                  "Testing to UL 891 available upon request."])
+def test_a_standard_denied_or_conditioned_after_its_name_goes_to_a_person(monkeypatch, text) -> None:
+    # Codex review C4: negation was only checked before the designation.
+    req = requirement(kind="words", operator="standard", standard="UL 891")
+    assert screen(monkeypatch, [text + PADDING], req).findings[0].verdict == "needs_human"
+
+
+def test_a_bare_mention_of_a_standard_is_not_a_claim(monkeypatch) -> None:
+    req = requirement(kind="words", operator="standard", standard="UL 891")
+    finding = screen(monkeypatch, ["See UL 891 for switchboard definitions." + PADDING], req).findings[0]
+    assert finding.verdict == "needs_human" and "does not say the equipment meets it" in finding.reason
 
 
 def test_supplier_exception_is_deviation_even_when_number_matches() -> None:
@@ -1131,3 +1155,92 @@ def test_numeric_phase_count_ignores_conductor_listing() -> None:
     finding = submittal._numeric(req, "ours_supplier", [quote + PADDING], [item])
     assert finding.verdict == "complies" and finding.decided_by == "code"
     assert "ground conductor not counted" not in finding.reason
+
+
+@pytest.mark.parametrize("value,unit,stored", [
+    ("3000 kVA", "kVA", "3000"), ("13.8 kV delta", "kV", "13.8"), ("65 degrees C", "C", "65"), ("5.75", "%", "5.75"),
+    ("13.8 kV", "V", "13.8 kV"),  # the unit field disagrees with the value: keep what the model wrote
+    ("-7.5 %", "%", "-7.5 %"), ("30 to 38", "weeks", "30 to 38"), ("1/2 inch", "in", "1/2 inch"), (None, "A", None),
+])
+def test_verified_value_is_stored_as_its_bare_number(value, unit, stored):
+    from interlock.submittal import _bare_number
+    assert _bare_number(value, unit) == stored
+
+
+@pytest.mark.parametrize("quote, value, unit", [("SCCR: 25 to 65 kA", "65", "kA"), ("SCCR 25-65 kA", "25", "kA"),
+                                                ("Bypass voltage 432 - 528 V", "528", "V")])
+def test_a_range_never_becomes_a_package_rating(quote, value, unit):
+    from interlock.submittal import Candidate, _rating_value
+    pages = [quote + "\nGeneral equipment information and installation instructions for this unit."]
+    with pytest.raises(ValueError, match="printed as a range"):
+        _rating_value("sccr_ka" if unit == "kA" else "voltage_v", Candidate(page=1, quote=quote, value=value, unit=unit),
+                      unit, "ours.pdf", pages)
+
+
+def test_a_single_rating_with_a_tolerance_is_still_a_rating():
+    from interlock.submittal import Candidate, _rating_value
+    quote = "Impedance 5.75 % +/- 7.5 %"
+    pages = [quote + "\nGeneral equipment information and installation instructions for this unit."]
+    assert _rating_value("impedance_pct", Candidate(page=1, quote=quote, value="5.75", unit="%"), "%", "ours.pdf",
+                         pages).value == 5.75
+
+
+def test_a_number_the_model_would_judge_goes_to_a_person(monkeypatch) -> None:
+    # Codex review C3: "10 psia" is kept as words (code cannot read psia); the model must not decide 5 < 10.
+    req = requirement(kind="words", operator="text", value="10", quote="Pressure must be 10 psia minimum.")
+    model = FakeLLM(words=[{"id": "R1", "judgment": "complies", "confidence": 0.9, "reason": "ok", "page": 1,
+                            "quote": "Pressure supplied: 5 psia."}])
+    finding = screen(monkeypatch, ["Pressure supplied: 5 psia." + PADDING], req, model).findings[0]
+    assert finding.verdict == "needs_human" and "number code cannot compare" in finding.reason
+
+
+def test_a_supplied_numeric_verdict_is_decided_again_in_code() -> None:
+    # Codex review C5: over MCP a caller can send "complies" with a quote that says 1500 kVA against >= 3000.
+    req = requirement(operator=">=", value="3000")
+    pages = ["Capacity Rating: 1500 kVA" + PADDING]
+    forged = submittal.Finding(requirement_id="R1", doc="ours_supplier", verdict="complies", confidence=0.95,
+                               reason="trust me", decided_by="code",
+                               evidence={"doc": "ours_supplier", "page": 1, "quote": "Capacity Rating: 1500 kVA",
+                                         "verified": True, "value": "1500", "unit": "kVA"})
+    result = submittal.recheck(req, forged, pages)
+    assert result.verdict == "needs_human" and "disagrees with code" in result.reason
+    honest = forged.model_copy(update={"verdict": "deviates"})
+    assert submittal.recheck(req, honest, pages).verdict == "deviates"
+
+
+# --- CF1: yes/no ratings are read by code from the pages, not only where the model points ---------------------
+
+def test_construction_is_read_from_the_page_when_the_model_returns_nothing(monkeypatch) -> None:
+    # 25 Nov recording: same request as 24 Nov, but the model returned no construction line.
+    page = "Capacity Rating: 3000 kVA\nProvide natural ester insulating fluid." + PADDING
+    monkeypatch.setattr(docs, "load", lambda doc: [page])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=[]))
+    value = record.values["dry_type"]
+    assert value is not None and value.value == 0 and value.cite.verified, notes
+    assert value.cite.quote == "Provide natural ester insulating fluid."
+
+
+def test_construction_stated_two_ways_goes_to_a_person_with_both_quotes(monkeypatch) -> None:
+    page = "Core: cast coil construction.\nTank: mineral oil filled." + PADDING
+    monkeypatch.setattr(docs, "load", lambda doc: [page])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=[]))
+    assert record.values["dry_type"] is None
+    note = next(n for n in notes if n.startswith("dry_type:"))
+    assert "stated two ways" in note and "cast coil" in note and "mineral oil" in note
+
+
+def test_conditional_construction_wording_is_not_read(monkeypatch) -> None:
+    page = "Dry-type or liquid-filled construction is acceptable." + PADDING
+    monkeypatch.setattr(docs, "load", lambda doc: [page])
+    record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=[]))
+    assert record.values["dry_type"] is None
+    assert any(n.startswith("dry_type: not found") for n in notes)
+
+
+def test_a_model_pick_contradicted_elsewhere_on_the_page_goes_to_a_person(monkeypatch) -> None:
+    page = "This assembly is fully rated.\nDistribution sections are series rated." + PADDING
+    monkeypatch.setattr(docs, "load", lambda doc: [page])
+    model = FakeLLM(ratings=[{"name": "series_rated", **candidate("0", "bool", "This assembly is fully rated.")}])
+    record, notes = submittal.build_package("ours", "ours_package", "switchboard", model)
+    assert record.values["series_rated"] is None
+    assert any(n.startswith("series_rated:") and "series rated" in n for n in notes), notes

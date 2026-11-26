@@ -14,12 +14,16 @@ export function href(run: string, screen: Screen, query: Record<string, string> 
   const search = new URLSearchParams(query).toString()
   return `#/runs/${encodeURIComponent(run)}/${screen}${search ? `?${search}` : ''}`
 }
-export function useRoute() {
+export const newProjectHref = '#/new'
+export function useHash() {
   const [hash, setHash] = useState(window.location.hash)
   useEffect(() => {
     const changed = () => setHash(window.location.hash)
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
   }, [])
-  return parseRoute(hash)
+  return hash
+}
+export function useRoute() {
+  return parseRoute(useHash())
 }

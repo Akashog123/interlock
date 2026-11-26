@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "check": "node --experimental-strip-types src/derive.test.ts && node --experimental-strip-types src/api.test.ts && node scripts/render-check.mjs",
+    "check": "node --experimental-strip-types src/derive.test.ts && node --experimental-strip-types src/api.test.ts && node --experimental-strip-types src/project.test.ts && node --experimental-strip-types src/trace.test.ts && node scripts/render-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

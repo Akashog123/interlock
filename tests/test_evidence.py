@@ -248,3 +248,41 @@ def test_bare_table_number_keeps_slash_unit_headers(unit: str) -> None:
                                   "65,000 A asymmetrical"])
 def test_asymmetrical_quote_does_not_verify_as_plain_current(quote: str) -> None:
     assert not check_cite(cite(quote), [page(quote)], "65", "kA").ok
+
+
+# --- Codex review C1: a quote cropped out of a longer number must not verify ---------------------------------
+
+@pytest.mark.parametrize("printed, quote", [
+    ("Impedance: 15.75 %", "5.75 %"), ("Impedance: -5.75 %", "5.75 %"), ("Rated 165 kA", "65 kA"),
+    ("SCCR 25-65 kA", "65 kA"), ("Capacity 4,000 kVA", "000 kVA"), ("Rated 65 kA", "6"), ("Model B65 unit", "65 unit"),
+])
+def test_cropped_number_quote_is_not_on_the_page(printed: str, quote: str) -> None:
+    result = check_cite(cite(quote), [page(printed)], quote.split()[0], quote.split()[1] if " " in quote else None)
+    assert not result.ok
+
+
+@pytest.mark.parametrize("printed, quote, value, unit", [
+    ("Impedance: 5.75 %", "5.75 %", "5.75", "%"), ("(65 kA) rating", "65 kA", "65", "kA"),
+    ("Rated 65 kA.", "65 kA", "65", "kA"), ("SCCR: 65 kA, fully rated", "SCCR: 65 kA", "65", "kA"),
+])
+def test_whole_token_quotes_still_verify(printed: str, quote: str, value: str, unit: str) -> None:
+    assert check_cite(cite(quote), [page(printed)], value, unit).ok
+
+
+# --- Codex review C12: a bare table cell takes only the unit tied to it ---------------------------------------
+
+@pytest.mark.parametrize("printed, quote, unit, ok", [
+    ("Width (mm) 90; Weight (kg) 75", "75", "mm", False),  # kg is unknown to our parser but still a unit
+    ("Width (mm) 90; Weight (kg) 75", "90", "mm", True),
+    ("Width (mm) 90; Weight 75", "75", "mm", False),  # a label with no unit after another cell's unit
+    ("Capacity (kVA): 3000", "3000", "kVA", True),
+    ("Capacity (kVA)\n3000\n1500", "3000", "kVA", True),  # header line, one kind of unit on the page
+    ("Flow (L/s) Head (kPa)\n12.5 150", "12.5", "L/s", False),  # two kinds of unit: which column?
+    ("Pressure (psia) 10", "10", "kPa", False),
+    ("A. Capacity\n3000 kVA rated\nB. Spare\n3000", "3000", "kVA", True),  # list markers are not amperes
+])
+def test_bare_number_binds_only_to_its_own_unit(printed: str, quote: str, unit: str, ok: bool) -> None:
+    result = check_cite(cite(quote), [page(printed)], quote, unit)
+    assert result.ok is ok, result.reason
+    if not ok and "check which column" not in result.reason:
+        assert result.reason == "quote does not contain the value"

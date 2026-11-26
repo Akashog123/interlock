@@ -144,8 +144,11 @@ def to_xlsx(
     path: str | Path, *, extract: ExtractResult | None = None,
     submittals: Sequence[SubmittalResult] = (), interfaces: InterfaceRun | None = None,
     changes: ChangeResult | None = None, level: LevelResult | None = None,
+    open_items: Sequence[dict] | None = None, as_of: str = "",
 ) -> Path:
-    """Save supplied schema results, retaining their decisions and checked citations."""
+    """Save supplied schema results, retaining their decisions and checked citations. With `open_items`
+    (interlock.review.open_decisions: what still needs a person after the recorded decisions), the
+    workbook opens on an "Open decisions" sheet; the review UI's download passes it."""
     path = Path(path)
     book = Workbook()
     book.remove(book.active)
@@ -261,7 +264,10 @@ def to_xlsx(
                 needs("Bids", award.bidder or "Award", "needs_human", text)
         _sheet(book, "Bids", table[0], bid_rows)
 
-    summary.append(["Count", "Open items", len(people)])
+    # Diagnostics from the tools themselves; decisions still owed are on "Open decisions".
+    summary.append(["Count", "Hand-off notes", len(people)])
+    if open_items is not None:
+        summary.append(["Count", f"Open decisions{f' as of {as_of}' if as_of else ''}", len(open_items)])
     by_tool: dict[str, list[RunInfo]] = {}
     for run in runs:
         by_tool.setdefault(run.tool, []).append(run)
@@ -271,6 +277,13 @@ def to_xlsx(
     book.move_sheet("Summary", offset=-book.sheetnames.index("Summary"))
     if people:
         _sheet(book, "Needs a person", ["source sheet", "item", "state", "what to check"], people)
+    if open_items is not None:
+        rows = [[i["tool"], i["item"], i["reason"], i["doc"], i["page"], i["quote"], i["last_decision"]]
+                for i in open_items] or [["", "No open decisions", "Every item that needed a person is resolved.",
+                                          "", None, "", ""]]
+        _sheet(book, "Open decisions", ["where", "item", "why it needs a person", "document", "page", "quote",
+                                        "latest decision"], rows)
+        book.move_sheet("Open decisions", offset=-book.sheetnames.index("Open decisions"))
     book.save(path)
     book.close()
     return path

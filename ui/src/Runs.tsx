@@ -4,7 +4,8 @@ import {
   demoName, elapsed, errorCount, fileName, number, projectName, runCost,
   runIssues, runNotes, stepError, toolUsage, updatedWords, usd,
 } from './derive'
-import { href } from './router'
+import { href, newProjectHref } from './router'
+import { McpConnect, Trace } from './Trace'
 import type { ExtractResult, Reverify, RunData, SavedRun, Scorecard, ScoreMetric } from './types'
 import { useResource } from './useResource'
 import { Fact } from './components/layout'
@@ -231,8 +232,11 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
     <PageHeader title="Runs" run={run} />
     <div className="grid gap-3">
       <Card className="grid gap-3">
-        <CardHeader title="Saved runs" className="mb-0" meta={<Button variant="secondary" disabled={busy || !!job}
-          onClick={() => { void start() }}>{busy ? 'Starting…' : 'Run demo again'}</Button>} />
+        <CardHeader title="Saved runs" className="mb-0" meta={<>
+          <Button variant="secondary" asChild><a href={newProjectHref}>New project</a></Button>
+          <Button variant="secondary" disabled={busy || !!job}
+            onClick={() => { void start() }}>{busy ? 'Starting…' : 'Run demo again'}</Button>
+        </>} />
         {error && <ErrorState error={error} retry={() => { void start() }} />}
         {job && <div className="grid gap-3">
           <p role="status">Running… {elapsed(seconds)} <span className="font-mono text-xs text-muted-foreground">{job.id}</span></p>
@@ -256,7 +260,9 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
         <Proof run={run} retry={retry} />
         <Tools run={run} />
       </Card>
+      <Trace run={run} />
       <Notes run={run} />
+      <McpConnect />
     </div>
   </>
 }
