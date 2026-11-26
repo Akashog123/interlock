@@ -1,6 +1,12 @@
 import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord } from './types.ts'
 
 export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
+const problemOrder: Record<Verdict, number> = { deviates: 0, missing: 1, needs_human: 2, complies: 3 }
+/** Problems first (deviates, missing, needs a person), then complies; requirement order kept within each.
+ * One deviation is not buried under a long run of compliant rows. */
+export function problemsFirst<T extends { verdict: Verdict }>(findings: T[]): T[] {
+  return [...findings].sort((a, b) => problemOrder[a.verdict] - problemOrder[b.verdict])
+}
 export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
 export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', generator_ats: 'Generator to transfer switch', ground_fault: 'Ground-fault protection' }
 /** One vocabulary for parameters and rule names across the review workspace. */

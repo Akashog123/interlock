@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { saveReview } from './api'
-import { complianceRows, fileName, findingKey, label, latestReview, updatedWords, verdicts } from './derive'
+import { complianceRows, fileName, findingKey, label, latestReview, problemsFirst, updatedWords, verdicts } from './derive'
 import { href } from './router'
 import { reviewerLabel, useReviewer, validName } from './reviewer'
 import { ReviewerName } from './components/reviewer-name'
@@ -118,11 +118,17 @@ export default function Compliance({ run, query, retry, reviewed }: {
   const rows = complianceRows(run)
   const current = rows.find(row => row.step === query.get('step')) ?? rows.find(row => row.name === query.get('pkg')) ?? rows[0]
   const filter = verdicts.find(value => value === query.get('verdict'))
-  const findings = current?.data.findings.filter(finding => !filter || finding.verdict === filter) ?? []
+  const findings = problemsFirst(current?.data.findings.filter(finding => !filter || finding.verdict === filter) ?? [])
+  const [compliesOpen, setCompliesOpen] = useState<string>()
   const lastSelection = useRef({ step: current?.step, requirement: query.get('req') })
   const selected = findings.find(finding => finding.requirement_id === query.get('req'))
     ?? findings.find(finding => lastSelection.current.step === current?.step
       && finding.requirement_id === lastSelection.current.requirement) ?? findings[0]
+  // Compliant rows fold away behind a toggle while there are problems to look at, unless one is selected.
+  const complying = findings.filter(finding => finding.verdict === 'complies').length
+  const foldable = !filter && complying > 0 && complying < findings.length
+  const folded = foldable && compliesOpen !== current?.step && selected?.verdict !== 'complies'
+  const shown = folded ? findings.filter(finding => finding.verdict !== 'complies') : findings
   const extract = run.steps.extract as ExtractResult | undefined
   const requirements = new Map((extract?.requirements ?? []).map(row => [row.id, row]))
   const queryFor = (extra: Record<string, string> = {}) => ({
@@ -184,19 +190,19 @@ export default function Compliance({ run, query, retry, reviewed }: {
             </Button>}
           </>} /></div>
           {!findings.length ? <div className="p-4"><EmptyState>No findings match this filter.</EmptyState></div>
-            : <div role="listbox" aria-label="Requirement findings">{findings.map((finding, index) => {
+            : <><div role="listbox" aria-label="Requirement findings">{shown.map((finding, index) => {
               const requirement = requirements.get(finding.requirement_id)
               const review = latestReview(run.reviews, findingKey(current.step, finding.requirement_id))
               return <button className={listRow(selected?.requirement_id === finding.requirement_id)} role="option"
                 aria-selected={selected?.requirement_id === finding.requirement_id} key={finding.requirement_id}
                 tabIndex={selected?.requirement_id === finding.requirement_id ? 0 : -1}
                 onClick={() => select(finding.requirement_id)} onKeyDown={event => {
-                  const moves: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: findings.length - 1 }
+                  const moves: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: shown.length - 1 }
                   if (!(event.key in moves)) return
                   event.preventDefault()
-                  const nextIndex = Math.max(0, Math.min(findings.length - 1, moves[event.key]))
+                  const nextIndex = Math.max(0, Math.min(shown.length - 1, moves[event.key]))
                   // Selection follows focus only where the detail pane sits beside the list; on phones Enter opens it.
-                  if (matchMedia('(min-width: 781px)').matches) select(findings[nextIndex].requirement_id)
+                  if (matchMedia('(min-width: 781px)').matches) select(shown[nextIndex].requirement_id)
                   ;(event.currentTarget.parentElement?.children[nextIndex] as HTMLElement)?.focus()
                 }}>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -215,7 +221,13 @@ export default function Compliance({ run, query, retry, reviewed }: {
                 </span>
                 {requirement && <Confidence value={requirement.confidence} />}
               </button>
-            })}</div>}
+            })}</div>
+            {foldable && (folded || compliesOpen === current.step) && <div className="border-t px-4 py-2">
+              <Button variant="link" size="sm" data-complies-toggle aria-expanded={!folded}
+                onClick={() => setCompliesOpen(folded ? current.step : undefined)}>
+                {folded ? `Show ${complying} that comply` : `Hide ${complying} that comply`}
+              </Button>
+            </div>}</>}
         </Card>}
         detail={<>
           {extract?.error && <Card><ErrorState error={extract.error} retry={retry} /></Card>}

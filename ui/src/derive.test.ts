@@ -4,7 +4,13 @@ import { resolve } from 'node:path'
 import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
 import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
-import { changeClassLabel } from './derive.ts'
+import { changeClassLabel, problemsFirst } from './derive.ts'
+{
+  const rows = [{ id: 1, verdict: 'complies' }, { id: 2, verdict: 'needs_human' }, { id: 3, verdict: 'deviates' },
+    { id: 4, verdict: 'complies' }, { id: 5, verdict: 'missing' }, { id: 6, verdict: 'deviates' }] as const
+  assert.deepEqual(problemsFirst([...rows]).map(row => row.id), [3, 6, 5, 2, 1, 4])
+  assert.equal(rows[0].id, 1, 'input order is not changed')
+}
 import { scheduleRows, requiredOnSite, scheduleFindings, scheduleScreens, deliveryOptions } from './derive.ts'
 import type { DateRun, DateResult } from './types.ts'
 

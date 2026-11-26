@@ -428,6 +428,21 @@ const filtered = render(Compliance, { ...complianceProps,
 assert.equal((filtered.match(/role="option"/g) ?? []).length, 1)
 assert.equal((filtered.match(/aria-pressed="true"/g) ?? []).length, 1)
 assert.match(filtered, /Show all/)
+// CF7: problems first; compliant rows fold behind a toggle unless one is selected.
+{
+  const step = 'submittal_ours_t1_submittal_rev1_substitution'
+  const all = decoded.data.steps[step].findings
+  const complying = all.filter(f => f.verdict === 'complies').length
+  const plain = render(Compliance, { ...complianceProps, query: new URLSearchParams({ step }) })
+  const ids = [...plain.matchAll(/role="option"[^>]*>[\s\S]*?font-mono[^>]*>(R\d+)</g)].map(m => m[1])
+  assert.equal(ids[0], all.find(f => f.verdict === 'deviates').requirement_id, 'first row is the deviation')
+  assert.equal(ids.length, all.length - complying, 'complies rows are folded')
+  assert.match(plain, new RegExp(`Show ${complying} that comply`))
+  const compliant = all.find(f => f.verdict === 'complies').requirement_id
+  const opened = render(Compliance, { ...complianceProps, query: new URLSearchParams({ step, req: compliant }) })
+  assert.equal((opened.match(/role="option"/g) ?? []).length, all.length, 'a selected compliant row unfolds the list')
+  assert.doesNotMatch(opened, /that comply/)
+}
 const absentRequirement = structuredClone(decoded.data)
 delete absentRequirement.steps.extract
 assert.match(render(Compliance, { ...complianceProps, run: absentRequirement }), /source requirement is missing/)
