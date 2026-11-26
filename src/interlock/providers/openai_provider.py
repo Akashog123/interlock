@@ -43,27 +43,29 @@ def complete_json(
         "type": "json_schema",
         "json_schema": {"name": "proposal", "schema": _strict_schema(schema.model_json_schema()), "strict": True},
     }
-    return _complete(client, model, system, user, schema, response_format)
+    return _complete(client, model, system, user, schema, response_format, effort)
 
 
 def complete_json_object(
     client: Any, model: str, system: str, user: str, schema: type[BaseModel], effort: str | None
 ) -> ProviderReply:
     """Use the older format after a logged schema rejection, without hidden retries."""
-    return _complete(client, model, system, user, schema, {"type": "json_object"})
+    return _complete(client, model, system, user, schema, {"type": "json_object"}, effort)
 
 
 def _complete(
-    client: Any, model: str, system: str, user: str, schema: type[BaseModel], response_format: dict[str, Any]
+    client: Any, model: str, system: str, user: str, schema: type[BaseModel], response_format: dict[str, Any],
+    effort: str | None = None,
 ) -> ProviderReply:
-    """Translate SDK errors and response fields for one request."""
+    """Translate SDK errors and response fields for one request. `effort` is sent as reasoning_effort only when set."""
     messages = [
         {"role": "system", "content": system + "\nReturn JSON matching this schema:\n"
          + json.dumps(schema.model_json_schema(), sort_keys=True, ensure_ascii=False)},
         {"role": "user", "content": user},
     ]
     try:
-        response = client.chat.completions.create(model=model, messages=messages, response_format=response_format)
+        extra = {"reasoning_effort": effort} if effort else {}
+        response = client.chat.completions.create(model=model, messages=messages, response_format=response_format, **extra)
     except (APIConnectionError, TimeoutError, ConnectionError) as exc:
         raise RetryableError(timed_out=isinstance(exc, (APITimeoutError, TimeoutError))) from None
     except APIStatusError as exc:

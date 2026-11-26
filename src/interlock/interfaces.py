@@ -14,7 +14,7 @@ from interlock.schema import (
 
 RULE_INPUTS: dict[str, dict[str, set[str]]] = {
     "fault_duty": {
-        "from": {"kva", "secondary_v", "impedance_pct", "impedance_min_pct", "dry_type"},
+        "from": {"kva", "secondary_v", "impedance_pct", "impedance_min_pct", "dry_type", "phases"},
         "to": {"sccr_ka", "series_rated"},
     },
     "voltage_match": {
@@ -22,7 +22,7 @@ RULE_INPUTS: dict[str, dict[str, set[str]]] = {
         "to": {"voltage_v", "voltage_tol_pct", "phases", "hz"},
     },
     "secondary_protection": {
-        "from": {"kva", "secondary_v", "primary_v"}, "to": {"main_breaker_a"},
+        "from": {"kva", "secondary_v", "primary_v", "phases"}, "to": {"main_breaker_a"},
     },
     "ups_bypass": {
         "from": {"secondary_v", "voltage_v", "hz", "phases", "wires", "secondary_ln_v"},
@@ -182,7 +182,12 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
             continue
         assert kva is not None and volts is not None
         try:
-            fla = _fla(kva, volts)
+            phases = _read(out, source, "phases", optional=True)
+            fla = _fla(kva, volts, 1 if phases == 1 else 3)
+            if phases is None:
+                out.assumptions.append(f"{source.package}: phases not quoted; three-phase current used")
+            elif phases == 1:
+                out.assumptions.append(f"{source.package}: single-phase (quoted); FLA = kVA x 1000 / V")
             if minimum is not None:
                 zmin = minimum
             else:
@@ -275,7 +280,7 @@ def secondary_protection(source: PackageRecord, load: PackageRecord) -> Interfac
         return out
     assert kva is not None and volts is not None and breaker is not None
     try:
-        fla = _fla(kva, volts)
+        fla = _fla(kva, volts, 1 if _read(out, source, "phases", optional=True) == 1 else 3)
         raw = SECONDARY_FACTOR * fla
     except ArithmeticError:
         out.needs.append("calculation outside supported numeric range")

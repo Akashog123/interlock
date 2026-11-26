@@ -1,4 +1,4 @@
-import { fileName, requiredOnSite, scheduleFindings, scheduleRows, signed, stepError } from './derive'
+import { fileName, interfaceKey, label, interfaceValue, requiredOnSite, scheduleFindings, scheduleScreens, scheduleRows, signed, stepError } from './derive'
 import { href } from './router'
 import type { RunData } from './types'
 import { Fact } from './components/layout'
@@ -33,6 +33,11 @@ export default function Schedule({ run, retry }: { run: RunData; retry: () => vo
               {row.drivers?.length ? <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{row.drivers.map((driver, i) => <li key={i}>{driver}</li>)}</ul>
                 : <p className="text-muted-foreground">not computed</p>}
             </div>
+            {!!scheduleScreens(run, row).length && <div><h3>Interface screens holding release</h3>
+              <ul className="list-disc space-y-1 pl-4">{scheduleScreens(run, row).map(screen => <li key={interfaceKey(screen)}>
+                <a className="underline underline-offset-4" href={href(run.id, 'interfaces', { interface: interfaceKey(screen) })}>{label(screen.rule)} {screen.from_package} → {screen.to_package}: {interfaceValue(screen)}</a>
+              </li>)}</ul>
+            </div>}
             {!!scheduleFindings(run, row).length && <div><h3>Open findings</h3>
               <ul className="list-disc space-y-1 pl-4">{scheduleFindings(run, row).map(({ finding, target }, i) => <li key={i}>
                 <a className="underline underline-offset-4" href={href(run.id, 'compliance', target)}>{finding.requirement_id} · {fileName(finding.doc)}</a>

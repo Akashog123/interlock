@@ -1,0 +1,10 @@
+[
+ "changes_0:stale:R011",
+ "changes_1:stale:R013",
+ "dates:t1",
+ "finding:submittal_ours_bid_b:R036",
+ "finding:submittal_ours_bid_c:R011",
+ "finding:submittal_ours_t1_submittal_rev1_substitution:R013",
+ "interface:fault_duty:t1->msb1",
+ "interface:ground_fault:t1->msb1"
+]

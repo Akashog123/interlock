@@ -11,6 +11,7 @@ FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 
 ENV PATH="/app/.venv/bin:$PATH" \
+    INTERLOCK_IN_CONTAINER=1 \
     UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy
 
@@ -19,7 +20,7 @@ RUN useradd --create-home --uid 10001 interlock \
     && chown interlock:interlock /app
 WORKDIR /app
 
-COPY --chown=interlock:interlock pyproject.toml uv.lock README.md DATA.md mock_amber.py ./
+COPY --chown=interlock:interlock pyproject.toml uv.lock README.md DATA.md LICENSE mock_amber.py ./
 COPY --chown=interlock:interlock src/ ./src/
 COPY --chown=interlock:interlock examples/ ./examples/
 COPY --chown=interlock:interlock eval/ ./eval/

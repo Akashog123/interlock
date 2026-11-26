@@ -3,7 +3,8 @@ import type { MapResult } from './derive'
 import type { PackageRecord } from './types'
 import { Card } from './components/ui/card'
 import { Meter, MeterKey } from './components/meter'
-import { interfaceStates, StatusBadge, StatusLegend } from './components/status'
+import { StatusBadge, StatusLegend } from './components/status'
+import { interfaceStates } from './lib/status'
 import { cn } from './lib/utils'
 
 type MapProps = {

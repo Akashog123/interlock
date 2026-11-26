@@ -5,6 +5,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
@@ -169,8 +170,26 @@ def _quote_quantities(quote: str) -> list[units.Quantity]:
     return [q for q in units.parse(text) if _comparable(q)]
 
 
+def _printed_in(value: str, quote: str) -> bool:
+    """A proposed words value is printed in its quote as a whole token. A value that starts with a
+    letter may follow a digit, as in "480Y/277 V" (wye) or "NEMA 3R"; it may not start inside a word
+    ("Y" is not in "Yes"). A value that starts with a digit may not continue a number."""
+    v = docs.norm(value)
+    if not v:
+        return False
+    head = r"(?<![a-z])" if v[0].isalpha() else r"(?<![\w.,])"
+    tail = r"(?![\w]|[.,]\d)"
+    return re.search(head + re.escape(v) + tail, docs.norm(quote)) is not None
+
+
 def _checked_value(cite: Cite, pages: list[str], value: float, unit: str, shown: str | None = None) -> bool:
-    """Verify quantities; between/and needs a separate cite for its bare lower bound.
+    return not _value_problem(cite, pages, value, unit, shown)
+
+
+def _value_problem(cite: Cite, pages: list[str], value: float, unit: str, shown: str | None = None) -> str:
+    """Why the quote does not verify this quantity, or "" when it does. Keeps the evidence check's
+    own reason ("check which column ..."), so the person sees what to look at. Between/and needs a
+    separate cite for its bare lower bound.
 
     The value is checked in the unit it was printed in (`shown`, the proposal's own unit): a bare
     table cell "75" under a "mm" header is 75 mm, never 75 of the internal canonical unit."""
@@ -178,13 +197,14 @@ def _checked_value(cite: Cite, pages: list[str], value: float, unit: str, shown:
         converted = units.convert(value, unit, shown)
         if converted is not None:
             value, unit = round(converted, 9), shown
-    if evidence.check_cite(cite, pages, value=_format_number(value), unit=unit).ok:
-        return True
+    check = evidence.check_cite(cite, pages, value=_format_number(value), unit=unit)
+    if check.ok:
+        return ""
     match = re.search(r"\bbetween\s+([+-]?[\d.,]+)\s+and\s+[+-]?[\d.,]+", cite.quote, re.IGNORECASE)
     if match and any(q.unit == unit and q.low == value for q in _quote_quantities(cite.quote)):
         bound = cite.model_copy(update={"quote": match[1]})
-        return evidence.check_cite(bound, pages, value=match[1]).ok
-    return False
+        return "" if evidence.check_cite(bound, pages, value=match[1]).ok else check.reason
+    return check.reason
 
 
 def _within_bound(quote: str, quantity: units.Quantity) -> bool:
@@ -319,13 +339,12 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         for q in parsed:
             assert q.unit is not None  # _comparable established canonical units.
             for value in evidence._numbers(q):
-                if not _checked_value(cite, pages, value, q.unit, _leading_unit(proposal.unit)):
-                    return reject("quote does not contain the value")
+                problem = _value_problem(cite, pages, value, q.unit, _leading_unit(proposal.unit))
+                if problem:
+                    return reject(problem)
     else:
         for proposed_value in (proposal.value, proposal.value_max):
-            if proposed_value is not None and (not docs.on_page(proposed_value, proposal.quote) or not re.search(
-                r"(?<![\w.,])" + re.escape(docs.norm(proposed_value)) + r"(?!\w|[.,]\d)", docs.norm(proposal.quote)
-            )):
+            if proposed_value is not None and not _printed_in(proposed_value, proposal.quote):
                 return reject("quote does not contain the proposed value")
 
     base = {"id": "", "doc": result.doc, "page": item.page,
@@ -460,7 +479,13 @@ def extract_requirements(doc: str, first_page: int | None = None,
         if open_note:
             result.needs_human.append("An editor note block has no closing asterisk line")
         sections = evidence.section_ranges(cleaned)
-        cleaned = docs.strip_running(cleaned, docs.running_keys(cleaned))
+        running = docs.running_keys(cleaned)
+        # Removed page headers and footers are listed, so nothing leaves the coverage count unseen.
+        result.not_requirements.extend(
+            NotRequirement(page=page + first - 1, text=f"page header or footer, on {count} pages: {example}"[:120],
+                           category="other")
+            for page, example, count in docs.running_lines(cleaned[first - 1:last], running))
+        cleaned = docs.strip_running(cleaned, running)
         items = _text_units(cleaned, first, last)
         result.coverage.units = len(items)
         if not items:
@@ -470,12 +495,15 @@ def extract_requirements(doc: str, first_page: int | None = None,
         model = model if model is not None else LLM()
         before = model.run_info("extract_requirements")
         classified: dict[str, ClassifiedUnit] = {}
+        answered, failures = 0, []
         for _ in range(2):
             pending = [item for item in items if item.id not in classified]
             batches = _batches(pending)
             workers = max(1, min(getattr(model, "concurrency", 1), len(batches) or 1))
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                answers = list(pool.map(lambda b: _classify(b, model, prompt), batches))
+                # One context copy per task, so each model call is traced to this tool call.
+                tasks = [pool.submit(copy_context().run, _classify, b, model, prompt) for b in batches]
+                answers = [task.result() for task in tasks]
             for batch, (response, error) in zip(batches, answers, strict=True):
                 if response is None:
                     result.needs_human.append(
@@ -483,7 +511,9 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     )
                     if error == NO_MODEL:
                         result.error = NO_MODEL
+                    failures.append(error or "no model response")
                     continue
+                answered += 1
                 expected = {item.id for item in batch}
                 counts: dict[str, int] = {}
                 for entry in response.units:
@@ -494,6 +524,12 @@ def extract_requirements(doc: str, first_page: int | None = None,
                         classified[entry.id] = entry
             if result.error == NO_MODEL:
                 break
+        if failures and not answered and result.error is None:
+            # Not one request answered: the model service is down or misconfigured, which a person must
+            # hear as such, not as hundreds of page hand-offs in a run that looks finished.
+            result.error = (f"the model could not be reached: all {len(failures)} requests failed ({failures[0]}). "
+                            "Check INTERLOCK_BASE_URL, INTERLOCK_MODEL and the API key, and that the model "
+                            "service is running.")
         result.coverage.accounted = len(classified)
         missed_obligations = 0
         for item in items:

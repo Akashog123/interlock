@@ -85,3 +85,12 @@ export interface Summary { cost_usd?: number; original_cost_usd?: number; cache_
 export interface RunData { id: string; summary: Summary; steps: Record<string, Step>; reviews: Review[]; revisions?: RevisionSource[] }
 export interface SavedRun extends Summary { id: string; updated?: string; running?: boolean }
 export interface Config { provider: string; model: string | null; key_set: boolean; offline: boolean }
+/** One line of a run's trace.jsonl: a tool call, or a model call made during one (call_id = the tool's run_id). */
+export interface TraceRecord {
+  kind: 'tool' | 'model'; time: string; seconds: number; cost_usd: number; error: string | null
+  run_id?: string; parent_id?: string | null; tool?: string; input_sha256?: string; output_sha256?: string
+  call_id?: string | null; model?: string | null; provider?: string; input_tokens?: number; output_tokens?: number
+  cached?: boolean; cost_known?: boolean; prompt_hash?: string
+}
+export interface McpTool { name: string; summary: string; structured_output: boolean; inputs: { name: string; required: boolean; type: string }[] }
+export interface McpInfo { mode?: 'local' | 'container'; stdio: Record<string, unknown>; http: { command: string; url: string }; tools: McpTool[] }

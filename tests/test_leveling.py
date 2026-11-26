@@ -474,3 +474,14 @@ def test_invalid_delivery_inputs_are_blocked_without_raising(problem):
     else:
         human(award)
         assert delivery == []
+
+
+def test_no_automatic_award_while_part_of_the_spec_went_unchecked():
+    # Codex review C2: bids were only checked against the spec text the tool could read.
+    bids = [bid("a", 100), bid("b", 200)]
+    findings = {"a": [finding("a")], "b": [finding("b")]}
+    gaps = ["Pages 7-9: model reply was truncated"]
+    _, award, _ = level_bids([requirement()], bids, findings, spec_gaps=gaps)
+    assert award.state == "needs_human" and award.open_items == gaps
+    assert any("a: lowest eligible price" in reason for reason in award.reasons)
+    assert level_bids([requirement()], bids, findings, spec_gaps=[])[1].state == "recommend"

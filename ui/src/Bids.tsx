@@ -5,11 +5,12 @@ import { href } from './router'
 import type { Bid, DateResult, Finding, LevelResult, RunData } from './types'
 import { FileRef, Quote, ShowPage } from './components/evidence'
 import { TabBar } from './components/layout'
+import { ExportReport } from './components/export-report'
 import { PageHeader } from './components/page-header'
 import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, StatusLegend, statuses, verdictStates } from './components/status'
+import { Confidence, StatusBadge, StatusLegend } from './components/status'
+import { statuses, verdictStates } from './lib/status'
 import { Badge } from './components/ui/badge'
-import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
 
@@ -144,9 +145,7 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
   const hidden = matrix.rows.length - rows.length
   const error = stepError(run.steps.level)
   return <Card className="grid gap-3">
-    <CardHeader title="Leveling matrix" className="mb-0" meta={<Button asChild variant="secondary">
-      <a href={`/api/runs/${encodeURIComponent(run.id)}/report.xlsx`}>Export to Excel</a>
-    </Button>} />
+    <CardHeader title="Leveling matrix" className="mb-0" meta={<ExportReport run={run} />} />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <TabBar label="Leveling rows" items={[
         { label: 'All rows', active: !onlyDifferences, onClick: () => setOnlyDifferences(false) },

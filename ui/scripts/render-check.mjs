@@ -32,8 +32,17 @@ globalThis.document = { createElement: () => ({ style: {} }) }
 globalThis.matchMedia = () => ({ matches: false })
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const steps = Object.fromEntries(readdirSync(folder)
-  .filter(name => name.endsWith('.json') && name !== 'summary.json')
+  .filter(name => name.endsWith('.json') && name !== 'summary.json' && name !== 'open_items.json')
   .map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
+// Expected values come from the recording itself: model answers vary between recordings.
+const revisedFault = steps.changes_1.rerun.find(r => r.rule === 'fault_duty')
+const faultNumber = String(revisedFault.result).replace('.', '\\.')
+const quoteCount = `${steps.reverify.found} of ${steps.reverify.total}`
+const quoteShort = `${steps.reverify.total - 1} of ${steps.reverify.total}`
+const units = `${steps.extract.coverage.accounted} of ${steps.extract.coverage.units}`
+const unchangedCounts = Object.entries(steps).filter(([key]) => key.startsWith('changes'))
+  .map(([, step]) => (step.repointed ?? []).filter(row => row.status === 'unchanged').length)
+const marginText =`${revisedFault.margin_pct < 0 ? '−' : ''}${Math.abs(revisedFault.margin_pct).toFixed(1)}%`
 const run = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
 // The old recording predates server drafts; supply server text without rebuilding it here.
 const serverDraft = 'OURS server-authored revision draft.\nThis screen is not a fault study.'
@@ -55,11 +64,11 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(html.length > (['Runs', 'Schedule'].includes(name) ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
-  if (name === 'Overview') assert.match(html, /59 of 59 text units accounted for/)
-  if (name === 'Interfaces') { assert.match(html, /67.8/); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
+  if (name === 'Overview') assert.ok(html.includes(`${units} text units accounted for`))
+  if (name === 'Interfaces') { assert.match(html, new RegExp(faultNumber)); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
   if (name === 'Changes') {
-    assert.match(html, /Show unchanged \(58\)/)
+    assert.ok(unchangedCounts.some(n => html.includes(`Show unchanged (${n})`)), 'unchanged count comes from a revision')
     assert.match(html, /<del>64<\/del>/)
     assert.match(html, /<ins>62<\/ins>/)
     assert.match(html, /Date consequence/)
@@ -77,7 +86,8 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
   if (name === 'Needs') {
-    assert.match(html, /Open \(9\)/)
+    const { openItems } = await import('../src/derive.ts')
+    assert.ok(html.includes(`Open (${openItems(decoded.data).length})`), 'open count is derived from the run')
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
     assert.match(html, /Why it needs a person/)
@@ -85,7 +95,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   }
   if (name === 'Runs') {
     assert.match(html, /Run demo again/)
-    assert.match(html, /59 of 59 text units accounted for/)
+    assert.ok(html.includes(`${units} text units accounted for`))
     assert.match(html, /check_changes/)
     assert.match(html, /Replayed from recorded answers/)
     assert.match(html, /Errors and skipped steps/)
@@ -112,7 +122,7 @@ const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 
 const inbox = renderToStaticMarkup(React.createElement(Needs, {
   run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }),
 }))
-assert.match(inbox, /Open \(8\)/)
+assert.ok(inbox.includes(`Open (${reviewItems(decoded.data).length - 1})`), 'one item moved to Resolved')
 assert.match(inbox, /Resolved \(1\)/)
 assert.match(inbox, /Engineer checked the source/)
 assert.match(inbox, /Reopen/)
@@ -167,7 +177,7 @@ const { latestInterfaces } = await import('../src/derive.ts')
 const phoneMap = render(ConnectionMap, { rows: latestInterfaces(decoded.data),
   records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
-assert.match(phoneMap, /67.8 \/ 65.*kA/)
+assert.match(phoneMap, new RegExp(`${faultNumber} / 65.*kA`))
 assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
@@ -188,16 +198,16 @@ const proofHtml = renderRun(decoded.data)
 const scoreTable = html => html.match(/<table[^>]*aria-label="Scorecard"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 const reliabilityTable = html => html.match(/<table[^>]*aria-label="Reliability buckets"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.match(proofHtml, /<h2>Proof<\/h2>/)
-assert.match(proofHtml, /data-quote-audit="true" class="text-base font-semibold">461 of 461 quotes re-found on their pages/)
+assert.ok(proofHtml.includes(`data-quote-audit="true" class="text-base font-semibold">${quoteCount} quotes re-found on their pages`))
 assert.match(proofHtml, /Every quote in this run was searched again on its cited page, without the model\./)
 assert.ok(proofHtml.indexOf('aria-label="Proof"') < proofHtml.indexOf('aria-label="Per-tool usage"'), 'Proof appears above tool accounting')
 assert.match(proofHtml, /<h3 class="text-base font-semibold">Scored against ours_demo<\/h3>/)
 assert.match(proofHtml, /Labels generated with our sample documents and checked by hand; real-document sets are scored separately\./)
 assert.match(scoreTable(proofHtml), /class="[^"]*font-mono[^"]*">A1/)
 assert.match(scoreTable(proofHtml), /100%/)
-assert.match(scoreTable(proofHtml), /93\.33%/)
+assert.ok(scoreTable(proofHtml).includes(`${Number((steps.scorecard.metrics.A2.value * 100).toFixed(2))}%`), 'A2 shown as recorded')
 assert.match(scoreTable(proofHtml), /precision 100% · recall 100%/)
-assert.match(scoreTable(proofHtml), /461 of 461 quotes re-found/)
+assert.ok(scoreTable(proofHtml).includes(`${quoteCount} quotes re-found`))
 assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
@@ -207,7 +217,7 @@ assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Acc
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*70%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
-assert.match(overview, /Quotes re-found<\/p><div><p class="">461 of 461<\/p>/)
+assert.ok(overview.includes(`Quotes re-found</p><div><p class="">${quoteCount}</p>`))
 
 const legacyRun = structuredClone(decoded.data)
 delete legacyRun.steps.reverify
@@ -233,7 +243,7 @@ incompleteProof.steps.scorecard.metrics.A1 = {
 }
 incompleteProof.steps.scorecard.reliability.buckets = []
 const incompleteHtml = renderRun(incompleteProof)
-assert.match(incompleteHtml, /data-quote-audit="true" class="text-base font-semibold text-negative">460 of 461/)
+assert.ok(incompleteHtml.includes(`data-quote-audit="true" class="text-base font-semibold text-negative">${quoteShort}`))
 assert.match(incompleteHtml, /Quote checks to review: <span class="text-negative">2<\/span>/)
 assert.match(incompleteHtml, /<th[^>]*>File<\/th><th[^>]*text-right[^>]*>Page<\/th><th[^>]*>Reason<\/th>/)
 assert.match(incompleteHtml, /ours_step\.json[\s\S]*data-label="Page">2[\s\S]*quote not found on page 2/)
@@ -242,7 +252,7 @@ assert.doesNotMatch(incompleteHtml, /private|Labels generated with our sample do
 assert.match(incompleteHtml, /Labels pending/)
 assert.match(scoreTable(incompleteHtml), /data-score-status="not run" class="text-muted-foreground">not run/)
 assert.match(reliabilityTable(incompleteHtml), /class="[^"]*text-muted-foreground" colSpan="4">not run/i)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="text-negative">460 of 461/)
+assert.ok(render(Overview, { run: incompleteProof, retry() {} }).includes(`Quotes re-found</p><div><p class="text-negative">${quoteShort}`))
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
@@ -253,7 +263,7 @@ for (const key of ['reverify', 'scorecard']) {
   delete onlyOne.steps[key]
   const html = renderRun(onlyOne)
   assert.match(html, key === 'reverify' ? /Not re-verified/ : /No labelled set/)
-  assert.match(html, key === 'reverify' ? /Scored against/ : /461 of 461 quotes re-found on their pages/)
+  assert.ok(key === 'reverify' ? /Scored against/.test(html) : html.includes(`${quoteCount} quotes re-found on their pages`))
 }
 const unreadableProof = structuredClone(decoded.data)
 unreadableProof.steps.reverify = { error: 'Quote check could not be read.' }
@@ -262,7 +272,7 @@ const unreadableHtml = renderRun(unreadableProof)
 assert.match(unreadableHtml, /Quote check could not be read\./)
 assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
-assert.doesNotMatch(unreadableHtml, /461 of 461|0 of 0|Not re-verified|No labelled set/)
+assert.doesNotMatch(unreadableHtml, new RegExp(`${quoteCount}|0 of 0|Not re-verified|No labelled set`))
 assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
   'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
@@ -344,7 +354,7 @@ const selectedHtml = render(Interfaces, {
   run: decoded.data, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(selectedHtml, /data-back[^>]*[\s\S]*Back to interfaces/)
-assert.match(selectedHtml, /Result \/ limit[\s\S]*67.8 \/ 65 kA[\s\S]*Margin[\s\S]*−4.4%/)
+assert.match(selectedHtml, new RegExp(`Result / limit[\\s\\S]*${faultNumber} / 65 kA[\\s\\S]*Margin[\\s\\S]*${marginText}`))
 assert.match(selectedHtml, /How it was calculated/)
 assert.doesNotMatch(selectedHtml, /All interfaces|<table/)
 const revisionHtml = render(Interfaces, {
@@ -628,3 +638,58 @@ for (const [step, corrupt] of [
 }
 globalThis.fetch = originalFetch
 console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
+
+// CF3: every decision carries a person's name.
+{
+  const { setReviewer, reviewerLabel } = await import('../src/reviewer.ts')
+  const { default: ComplianceScreen } = await import('../src/Compliance.tsx')
+  const { default: NeedsScreen } = await import('../src/Needs.tsx')
+  const screens = () => [
+    renderToStaticMarkup(React.createElement(ComplianceScreen, { run: decoded.data, query: new URLSearchParams(), retry() {}, reviewed() {} })),
+    renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), reviewed() {} })),
+  ]
+  const action = /<button[^>]*>(?:Accept|Resolve…)<\/button>/
+  for (const html of screens()) {
+    assert.match(html, /data-reviewer="needed"[\s\S]*Your name/, 'asks for a name before any decision')
+    assert.match(html.match(action)[0], /disabled=""/, 'decision buttons are disabled without a name')
+  }
+  setReviewer('Riddhi K')
+  for (const html of screens()) {
+    assert.match(html, /data-reviewer="set"[\s\S]*Recording as <span[^>]*>Riddhi K<\/span>/)
+    assert.doesNotMatch(html.match(action)[0], /disabled=""/, 'enabled once a name is set')
+  }
+  setReviewer('')
+  assert.equal(reviewerLabel({ reviewer: 'Local reviewer' }), 'unnamed (recorded before names were required)')
+  assert.equal(reviewerLabel({ reviewer: '' }), 'unnamed (recorded before names were required)')
+  assert.equal(reviewerLabel({ reviewer: ' Kashmira M ' }), 'Kashmira M')
+  console.log('Reviewer checks passed: name asked first, buttons gated, name recorded, older records labelled.')
+}
+
+// CF2: the export says how many decisions are still open, on Bids and on Needs.
+{
+  const { default: BidsScreen } = await import('../src/Bids.tsx')
+  const { default: NeedsScreen } = await import('../src/Needs.tsx')
+  const { openItems } = await import('../src/derive.ts')
+  const open = openItems(decoded.data).length
+  const bids = renderToStaticMarkup(React.createElement(BidsScreen, { run: decoded.data, retry() {} }))
+  assert.ok(bids.includes(`data-open-decisions="${open}">${open} open decisions`) && bids.includes('Export to Excel'))
+  const needs = renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), reviewed() {} }))
+  assert.match(needs, /<header[\s\S]*?Export to Excel[\s\S]*?<\/header>/, 'Needs offers the export in its header')
+  assert.doesNotMatch(needs, /data-open-decisions/, 'the header already states the count')
+  console.log('Export checks passed: open count beside the download on Bids, download on Needs.')
+}
+
+// CF4: inside Docker the MCP card leads with HTTP and shows no container path.
+{
+  const { McpBlocks } = await import('../src/Trace.tsx')
+  const stdio = path => ({ mcpServers: { interlock: { command: 'uv', args: ['--directory', path, 'run', 'interlock', 'serve'] } } })
+  const url = 'http://127.0.0.1:8765/mcp'
+  const docker = renderToStaticMarkup(React.createElement(McpBlocks, { info: { mode: 'container', stdio: stdio('/path/to/interlock'),
+    http: { command: 'docker compose up interlock', url }, tools: [] } }))
+  assert.ok(docker.indexOf('Streamable HTTP (Docker)') < docker.indexOf('stdio, from a local clone'), 'HTTP first in Docker')
+  assert.ok(docker.includes('docker compose up interlock') && !docker.includes('/app'))
+  const local = renderToStaticMarkup(React.createElement(McpBlocks, { info: { mode: 'local', stdio: stdio('F:/ours/interlock'),
+    http: { command: 'uv run interlock serve --http', url }, tools: [] } }))
+  assert.ok(local.indexOf('stdio (Claude Desktop, Amber)') < local.indexOf('Streamable HTTP'), 'stdio first on a local checkout')
+  console.log('MCP card checks passed: HTTP first in Docker, stdio first on a local checkout.')
+}

@@ -188,7 +188,7 @@ def test_workbook_has_known_rows_on_all_sheets(tmp_path, outputs):
         assert len(queue) == 5
         assert {r[0] for r in queue} == {"Findings", "Interfaces", "Changes", "Bids"}
         assert ("Findings", "board: R1", "needs_human", "Confirm with engineer") in queue
-        assert ("Count", "Open items", len(queue), None, None) in rows(book["Summary"])
+        assert ("Count", "Hand-off notes", len(queue), None, None) in rows(book["Summary"])
         assert any("impedance_pct" in r[3] for r in queue)
     finally:
         with_workbook.close()

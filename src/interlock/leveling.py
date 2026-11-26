@@ -71,6 +71,7 @@ def _price(bid: Bid) -> str:
 def level_bids(
     requirements: list[Requirement], bids: list[Bid], findings: dict[str, list[Finding]],
     required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
+    spec_gaps: list[str] | None = None,
 ) -> tuple[list[LevelRow], Award, list[DateResult]]:
     """Compare each requirement and recommend only an unambiguous, evidenced award."""
     rows = []
@@ -182,6 +183,11 @@ def level_bids(
                            confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
     winner = winners[0]
     reasons = [f"{bids[winner].bidder}: lowest eligible price {_price(bids[winner])}"]
+    if spec_gaps:
+        # The bids were only checked against the spec text the tool could read and verify.
+        return rows, Award(state="needs_human", reasons=reasons + [
+            f"not recommended yet: {len(spec_gaps)} spec item(s) the tool could not check; confirm them first"],
+            open_items=list(spec_gaps), confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
     if required_on_site is not None:
         result = delivery[winner]
         reasons.append(f"{bids[winner].bidder} delivery on track: submit by {result.submit_by}")

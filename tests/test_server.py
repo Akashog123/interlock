@@ -307,3 +307,31 @@ def test_change_finding_dict_is_parsed_by_mcp(tmp_path, transport, compact):
             assert [(r.id, r.status) for r in result.repointed] == [("R001", "stale")]
             assert result.changes[0].affected_findings == ["R001"]
     run_async(check())
+
+
+def test_readme_mcp_config_matches_the_ui_and_starts_a_working_server(tmp_path):
+    """The exact Claude Desktop / Amber config a judge pastes: same as the UI's card, and it runs."""
+    import re
+    import shutil
+
+    from interlock import api
+
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = json.loads(re.search(r'^\{"mcpServers".*\}$', text, re.MULTILINE)[0])
+    entry = readme["mcpServers"]["interlock"]
+    ui_entry = json.loads(asyncio.run(api.mcp_info(None)).body)["stdio"]["mcpServers"]["interlock"]
+    assert entry["command"] == ui_entry["command"]
+    assert [str(ROOT) if a == "/path/to/interlock" else a for a in entry["args"]] == ui_entry["args"]
+    if shutil.which(entry["command"]) is None:
+        pytest.skip("uv is not on PATH")
+
+    async def check():
+        args = [str(ROOT) if a == "/path/to/interlock" else a for a in entry["args"]]
+        params = StdioServerParameters(command=shutil.which(entry["command"]), args=args, cwd=tmp_path,
+                                       env={**os.environ, "INTERLOCK_OFFLINE": "1"})
+        async with asyncio.timeout(180), stdio_client(params) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            assert {tool.name for tool in (await session.list_tools()).tools} == set(OUTPUTS)
+            reply = await session.call_tool("extract_requirements", {"doc": "../outside.pdf"})
+            assert not reply.is_error and reply.structured_content["error"] == "document outside allowed folders"
+    run_async(check())

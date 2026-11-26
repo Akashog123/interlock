@@ -54,8 +54,8 @@ class FakeOpenAI(Outcomes):
         super().__init__(*outcomes)
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def create(self, *, model: str, messages: list[dict[str, str]], response_format: dict[str, Any]) -> Any:
-        return self.take(model=model, messages=messages, response_format=response_format)
+    def create(self, *, model: str, messages: list[dict[str, str]], response_format: dict[str, Any], **extra: Any) -> Any:
+        return self.take(model=model, messages=messages, response_format=response_format, **extra)
 
 
 class FakeAnthropic(Outcomes):
@@ -448,3 +448,15 @@ def test_real_anthropic_sdk_preserves_stop_reason_before_parsing(
     assert body["output_config"]["effort"] == "medium" and body["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in requests[0].headers["anthropic-beta"]
     assert not {"thinking", "temperature", "top_p", "top_k"} & body.keys()
+
+
+def test_openai_reasoning_effort_is_sent_only_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INTERLOCK_PROVIDER", "openai")
+    monkeypatch.setenv("INTERLOCK_EFFORT", "medium")  # Anthropic's setting must not leak into OpenAI requests
+    fake = client_for("openai", response("openai"), response("openai"))
+    llm.LLM(client=fake).json("system", "user", Proposal)
+    assert "reasoning_effort" not in fake.calls[0]
+    monkeypatch.setenv("INTERLOCK_REASONING_EFFORT", "none")
+    model = llm.LLM(client=fake)
+    assert model.json("system", "user", Proposal) == (Proposal(value=7), None)
+    assert fake.calls[1]["reasoning_effort"] == "none"  # also a cache miss: the setting is part of the key

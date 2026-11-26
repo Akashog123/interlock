@@ -6,6 +6,7 @@ import math
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 from typing import Literal, cast
 
@@ -190,6 +191,23 @@ def _page_groups(pages: list[str], section: tuple[int, int] | None = None) -> li
     return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
 
+_LEADING_NUMBER = re.compile(rf"\s*({units._NUMBER})[^\d+\-±]*")
+
+
+def _bare_number(value: str | None, unit: str | None) -> str | None:
+    """Store "3000 kVA" or "13.8 kV delta" as the verified number alone, as the evidence contract expects.
+    Trimmed only when the value starts with its one number and reads as the same quantity as that number
+    in the stated unit ("13.8 kV" with unit "V" is kept as written); signs, ranges and fractions are kept."""
+    match = _LEADING_NUMBER.fullmatch(value or "")
+    if not match or value is None:
+        return value
+    if not value.strip()[len(match[1]):].strip():
+        return match[1]
+    as_written, as_stated = units.parse(value)[0], units.parse(f"{match[1]} {unit}")[0]
+    same = as_written.value is not None and (as_written.value, as_written.dim) == (as_stated.value, as_stated.dim)
+    return match[1] if same else value
+
+
 def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True,
              section: tuple[int, int] | None = None) -> Evidence:
     """Return only verified evidence, including any corrected page number."""
@@ -202,7 +220,7 @@ def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = T
     if not check.ok:
         raise ValueError(check.reason)
     return Evidence(doc=doc, page=check.page, quote=candidate.quote, verified=True,
-                    value=candidate.value if numeric else None,
+                    value=_bare_number(candidate.value, candidate.unit) if numeric else None,
                     unit=candidate.unit if numeric else None)
 
 
@@ -262,6 +280,18 @@ def _standard_pattern(designation: str) -> str | None:
             rf"(?:(?:std|standard|no|article|section|publication|pub)\.?\s*)?" + series)
 
 
+# Words after a standard that deny or condition it ("UL 891 certification is not provided",
+# "UL 891 label optional", "testing to IEEE C57.12.90 at extra cost").
+_DENIED = re.compile(r"\b(?:not|no|without|never|excluded|excluding|except|none|n/a|unavailable|optional|"
+                     r"by others|extra cost|additional cost|upon request|on request|if required|pending)\b|n't\b")
+# A standard counts as met by code only when the text affirms it: a listing or certification claim,
+# a compliance verb, or a "Standards:" / "Certifications:" line on a data sheet.
+_AFFIRMED = re.compile(r"\b(?:listed|labell?ed|certified|certification|complies|comply|compliant|compliance|"
+                       r"conforms?|conformance|conforming|meets?|in accordance with|according to|per|"
+                       r"built to|designed to|tested to|manufactured to|rated to|approved|"
+                       r"standards?|certifications?|listings?|approvals?)\b")
+
+
 def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
     """Search a complete designation in code, allowing spacing within it."""
     pattern = _standard_pattern(req.standard or "")
@@ -269,18 +299,29 @@ def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
         return _human(req, doc, "standard designation is missing or has no publisher (for example UL 1008)")
     first_cite = None
     for page, text in enumerate(pages, 1):
-        for line in text.splitlines():
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
             match = re.search(pattern, docs.norm(line))
             if match:
                 try:
                     cite = _checked(Candidate(page=page, quote=line), doc, pages, False)
                 except ValueError as exc:
                     return _human(req, doc, str(exc))
-                if docs.negated(line, match.start()) or re.search(
+                after = re.split(r"[.;]\s|[;\n]", docs.norm(line)[match.end():], maxsplit=1)[0]
+                if docs.negated(line, match.start()) or _DENIED.search(after) or re.search(
                     r"\b(?:exceptions?|deviations?|clarifications?|in lieu of|instead of|manufacturer'?s? standard)\b",
                     docs.norm(line),
                 ):
                     reason = "standard named with an exception or negation; check the supplier's statement"
+                    return _human(req, doc, reason).model_copy(update={"evidence": cite})
+                # The claim can be on the line itself or in a short heading just above a list of
+                # standards ("Applicable standards", "Certifications:"); a bare mention is not a claim.
+                above = [docs.norm(x) for x in lines[max(0, index - 3):index] if x.strip()]
+                headed = any(_AFFIRMED.search(x) and len(x.split()) <= 6 for x in above)
+                # A data-sheet row "Enclosure: NEMA 250 Type 1" states what the product is.
+                row = re.match(r"^\s*[A-Za-z][\w /()&-]{1,40}:\s*\S", line) is not None
+                if not (_AFFIRMED.search(docs.norm(line)) or headed or row):
+                    reason = "standard is mentioned but the text does not say the equipment meets it; check it"
                     return _human(req, doc, reason).model_copy(update={"evidence": cite})
                 if first_cite is None:
                     first_cite = cite
@@ -327,6 +368,23 @@ def _wire_count(req: Requirement, quote: str, printed: float) -> float:
     return float(sum(not re.fullmatch(ground, part) for part in members))
 
 
+def _compare(req: Requirement, actual: float) -> tuple[bool, str]:
+    """Apply the requirement's operator in code: (complies, how it was compared)."""
+    required = _scalar(req.value, req.unit, req.unit or "")
+    if req.operator == "=":
+        return abs(actual - required) <= abs(required) * EQUALITY_TOLERANCE, "= (0.5% relative tolerance of the required value)"
+    if req.operator == ">=":
+        return actual >= required, ">="
+    if req.operator == "<=":
+        return actual <= required, "<="
+    if req.operator == "range":
+        upper = _scalar(req.value_max, req.unit, req.unit or "")
+        if upper < required:
+            raise ValueError("range lower bound exceeds upper bound")
+        return required <= actual <= upper, f"range [{required:g}, {upper:g}]"
+    raise ValueError("numeric operator is not supported")
+
+
 def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
     """Reject ambiguity before applying the requirement's operator in code."""
     found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
@@ -352,28 +410,18 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                            reason="listed in the supplier's exceptions", decided_by="model")
         alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
         different = len({number for number, _ in checked}) > 1
-        impedance = "impedance" in req.parameter.lower()
-        if different and not impedance:
-            return _human(req, doc, f"different candidate values: {alternatives}")
-        actual, cite = min(checked, key=lambda pair: pair[0]) if impedance else checked[0]
+        verdicts = {number: _compare(req, number) for number, _ in checked}
+        if len({complies for complies, _ in verdicts.values()}) > 1:
+            # 5.75 % and 8 % against "6 % maximum": which one is supplied decides the answer.
+            return _human(req, doc, f"different candidate values give different answers: {alternatives}")
+        # Every candidate gives the same answer; cite the one closest to the limit.
+        actual, cite = (min if req.operator == ">=" else max if req.operator == "<=" else lambda c, key: c[0])(
+            checked, key=lambda pair: pair[0])
+        complies, comparison = verdicts[actual]
         required = _scalar(req.value, req.unit, req.unit or "")
-        if req.operator == "=":
-            complies = abs(actual - required) <= abs(required) * EQUALITY_TOLERANCE
-            comparison = "= (0.5% relative tolerance of the required value)"
-        elif req.operator == ">=":
-            complies, comparison = actual >= required, ">="
-        elif req.operator == "<=":
-            complies, comparison = actual <= required, "<="
-        elif req.operator == "range":
-            upper = _scalar(req.value_max, req.unit, req.unit or "")
-            if upper < required:
-                raise ValueError("range lower bound exceeds upper bound")
-            complies, comparison = required <= actual <= upper, f"range [{required:g}, {upper:g}]"
-        else:
-            raise ValueError("numeric operator is not supported")
         reason = f"document states {actual:g} {req.unit}; required {comparison} {required:g} {req.unit}"
         if different:
-            reason += f"; candidates: {alternatives}; lower impedance used because it gives the higher fault current"
+            reason += f"; candidates: {alternatives}; all give the same answer, the one closest to the limit is cited"
         assert cite.unit is not None and req.unit is not None
         converted = docs.norm(cite.unit) != docs.norm(req.unit)
         if actual != _scalar(cite.value, cite.unit, req.unit):
@@ -447,7 +495,7 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
     groups = _page_groups(pages)
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
         pending = {
-            (batch_index, group_index): pool.submit(_ask, model, prompt, {
+            (batch_index, group_index): pool.submit(copy_context().run, _ask, model, prompt, {
                 # Only what the model needs. No document path, page or flags: the request (and so
                 # the recorded-answer cache key) must be the same on every machine and folder.
                 "requirements": [req.model_dump(include=MODEL_FIELDS) for req in batch], "pages": group,
@@ -508,6 +556,48 @@ def _bool_value(name: str, quote: str) -> float:
     return float(yes)
 
 
+def _scan_bool(name: str, doc: str, pages: list[str], section: tuple[int, int] | None) -> list[PackageValue]:
+    """Every line in the package's pages that states this yes/no rating plainly, read by code with the
+    same patterns as _bool_value (conditional wording such as "or" or "optional" is skipped), in page
+    order, each verified as a quote."""
+    first, last = section or (1, len(pages))
+    found = []
+    for page in range(first, last + 1):
+        for line in pages[page - 1].splitlines():
+            line = line.strip()
+            try:
+                value = _bool_value(name, line)
+                cite = _checked(Candidate(page=page, quote=line), doc, pages, False, section)
+            except ValueError:
+                continue
+            found.append(PackageValue(value=value, unit="bool", cite=Cite(**cite.model_dump(exclude={"value", "unit"}))))
+    return found
+
+
+def _with_page_scan(name: str, values: list[PackageValue], doc: str, pages: list[str],
+                    section: tuple[int, int] | None, notes: list[str]) -> list[PackageValue] | None:
+    """A yes/no rating ("natural ester", "fully rated", "ground-fault protection provided") is a fixed
+    phrase, so code reads it from the pages instead of relying on the line the model points at. The
+    model's pick is kept when the pages agree; pages that say it both ways, or that contradict the
+    pick, go to a person with the quotes. None means a note was written and the rating stays empty."""
+    scanned = _scan_bool(name, doc, pages, section)
+    stated = {value.value for value in scanned}
+
+    def quotes(rows: list[PackageValue]) -> str:
+        first: dict[float, PackageValue] = {}
+        for row in rows:  # the first line for each answer, in the order found
+            first.setdefault(row.value, row)
+        return "; ".join(f'"{row.cite.quote}" (page {row.cite.page})' for row in first.values())
+
+    if len(stated) > 1:
+        notes.append(f"{name}: stated two ways on the page: {quotes(scanned)}; check which applies")
+        return None
+    if values and scanned and {value.value for value in values} != stated:
+        notes.append(f"{name}: the cited line and another line disagree: {quotes(values + scanned)}; check which applies")
+        return None
+    return values or scanned[:1]
+
+
 def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
                   pages: list[str], section: tuple[int, int] | None = None) -> PackageValue:
     """Verify a printed rating (inside `section` when given) before converting to the PARAMS unit."""
@@ -527,7 +617,19 @@ def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
                 raise ValueError("line-to-neutral voltage needs an unambiguous wye secondary rating")
         if target == "count" and (number <= 0 or not number.is_integer()):
             raise ValueError("count must be a positive integer")
+        _not_a_range_end(number, target, candidate.quote)
     return PackageValue(value=number, unit=target, cite=Cite(**cite.model_dump(exclude={"value", "unit"})))
+
+
+def _not_a_range_end(number: float, unit: str, quote: str) -> None:
+    """A rating is one value the supplier commits to. "SCCR: 25 to 65 kA" offers a range and does not
+    say which configuration is supplied, so neither end may become the package's rating."""
+    for q in units.parse(quote):
+        if q.low is None or q.high is None or q.unit is None or q.low == q.high:
+            continue
+        shown = units.convert(number, unit, q.unit)
+        if shown is not None and any(math.isclose(shown, end, rel_tol=1e-6) for end in (q.low, q.high)):
+            raise ValueError(f"printed as a range ({q.text}); a person must say which rating is supplied")
 
 
 def _build_package(doc: str, pages: list[str], package_name: str, package_type: str,
@@ -543,7 +645,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
                            supplier_doc=supplier_doc, values=dict.fromkeys(params))
     collected: dict[str, list[Candidate]] = {name: [] for name in params}
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
-        pending = [pool.submit(_ask, model, "package", {
+        pending = [pool.submit(copy_context().run, _ask, model, "package", {
             "package": package_name, "package_type": package_type,
             "parameters": params, "pages": group,
         }, Ratings) for group in _page_groups(pages, section)]
@@ -561,6 +663,11 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
     for name, candidates in collected.items():
         try:
             values = [_rating_value(name, candidate, params[name], doc, pages, section) for candidate in candidates]
+            if params[name] == "bool":
+                merged = _with_page_scan(name, values, doc, pages, section, notes)
+                if merged is None:
+                    continue
+                values = merged
             if not values:
                 notes.append(f"{name}: not found; confirm the parameter")
                 continue
@@ -613,6 +720,50 @@ def build_package(doc: str | Path, package_name: str, package_type: str, llm: LL
             f"package not checked: document or input error ({type(exc).__name__})"]
 
 
+_NUMBER_VALUE = re.compile(r"[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?|"
+                           r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve")
+
+
+def _number_in_words(req: Requirement, finding: Finding) -> Finding:
+    """A words requirement whose value is a number (its unit was one code cannot read, such as
+    "10 psia", or a count in words) would be a number judged by the model. Code decides numbers, so a
+    person gets it, with whatever the model found as context."""
+    if (req.kind != "words" or req.operator == "standard" or req.value is None
+            or not _NUMBER_VALUE.fullmatch(docs.norm(req.value))):
+        return finding
+    if finding.verdict == "needs_human":
+        return finding
+    reason = (f"a number code cannot compare ({req.value}, unit not readable by code); check it by hand. "
+              f"Model reading: {finding.verdict}")
+    return finding.model_copy(update={"verdict": "needs_human", "confidence": HANDOFF_CONFIDENCE,
+                                      "reason": reason, "needs": [reason], "decided_by": "model"})
+
+
+def recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
+    """Re-decide a supplied finding in code (MCP callers can send their own). Numeric and standard
+    requirements are decided again from the finding's evidence; a disagreement goes to a person.
+    Words findings stay the model's reading, capped and marked as such."""
+    if finding.verdict == "needs_human":
+        return finding
+    if req.operator == "standard":
+        decided = _standard(req, finding.doc, pages)
+    elif req.kind == "numeric":
+        if finding.evidence is None:
+            decided = _missing(req, finding.doc) if finding.verdict == "missing" else _human(
+                req, finding.doc, "supplied finding has no evidence to check")
+        else:
+            ev = finding.evidence
+            decided = _numeric(req, finding.doc, pages, [Located(id=req.id, found=True, page=ev.page, quote=ev.quote,
+                                                                 value=ev.value, unit=ev.unit)])
+    else:
+        return _number_in_words(req, finding.model_copy(update={
+            "confidence": min(finding.confidence, CONFIDENCE["model_words_max"]), "decided_by": "model"}))
+    if decided.verdict != finding.verdict:
+        reason = f"supplied verdict {finding.verdict} disagrees with code ({decided.verdict}: {decided.reason})"
+        return _human(req, finding.doc, reason).model_copy(update={"evidence": decided.evidence or finding.evidence})
+    return decided
+
+
 def check_submittal(requirements: list[Requirement], doc: str | Path, package_name: str,
                     package_type: str, llm: LLM | None = None) -> SubmittalResult:
     """Screen every requirement; fatal input errors are returned in the shared contract."""
@@ -638,7 +789,7 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
                         and (req.kind == "words") == words]
             findings.extend(_search(selected, str(doc), pages, model, words))
         indexed = {finding.requirement_id: finding for finding in findings}
-        result.findings = [indexed[req.id] for req in requirements]
+        result.findings = [_number_in_words(req, indexed[req.id]) for req in requirements]
         result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
         result.needs_human.extend(notes)
         for finding in result.findings:

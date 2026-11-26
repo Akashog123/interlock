@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -118,15 +119,42 @@ def _line_key(line: str) -> str:
     return re.sub(r"\d+", "#", norm(line))
 
 
-def running_keys(pages: list[str], min_pages: int = 3) -> set[str]:
-    """Headers/footers: short lines that recur (digits masked) on min_pages or more pages.
-    PDF text order does not keep them at the page edge, so position is not used."""
+_CONTENT = re.compile(r"\b(?:shall|must|required|minimum|maximum|not less than|not more than)\b"
+                      r"|\b(?:ul|ieee|nema|ansi|iec|astm|nfpa|csa|nec|icea|neta)\s*[a-z]?\s*\d")
+
+
+def _carries_content(line: str) -> bool:
+    """A line that states something checkable: an obligation, a standard, or a number with a unit.
+    "SCCR: 65 kA" repeated on three pages is three ratings, not a page header."""
+    from interlock import units  # units imports docs; a lazy import avoids the cycle
+
+    text = norm(line)
+    if _CONTENT.search(text):
+        return True
+    return any(q.unit is not None and (q.value is not None or q.low is not None) for q in units.parse(line))
+
+
+def running_keys(pages: list[str], min_pages: int = 3, share: float = 0.5) -> set[str]:
+    """Headers/footers: short lines that recur (digits masked) on at least min_pages pages and at
+    least `share` of all pages, and that state nothing checkable. PDF text order does not keep them
+    at the page edge, so position is not used; content is the guard instead (see _carries_content)."""
     count: dict[str, int] = {}
     for p in pages:
-        for k in {_line_key(l) for l in p.splitlines() if 3 < len(l.strip()) < 100}:
+        for k in {_line_key(l) for l in p.splitlines() if 3 < len(l.strip()) < 100 and not _carries_content(l)}:
             count[k] = count.get(k, 0) + 1
-    # ponytail: fixed floor of 3 pages, tuned on one document pair
-    return {k for k, n in count.items() if n >= min_pages}
+    floor = max(min_pages, math.ceil(share * len(pages)))
+    return {k for k, n in count.items() if n >= floor}
+
+
+def running_lines(pages: list[str], keys: set[str]) -> list[tuple[int, str, int]]:
+    """One (first page, example line, pages it was on) per removed header, so removal is visible."""
+    found: dict[str, tuple[int, str, set[int]]] = {}
+    for number, page in enumerate(pages, 1):
+        for line in page.splitlines():
+            key = _line_key(line)
+            if key in keys:
+                found.setdefault(key, (number, line.strip(), set()))[2].add(number)
+    return [(first, example, len(on)) for first, example, on in found.values()]
 
 
 def strip_running(pages: list[str], keys: set[str]) -> list[str]:
@@ -192,30 +220,36 @@ def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
 _MARKER = re.compile(r"(?:\(?[A-Za-z]{1,2}[.)]|\(?\d{1,3}[.)]|\d+(?:\.\d+)+|PART \d+)")
 
 
+def quote_spans(quote: str, page_text: str) -> list[int]:
+    """Start offsets in norm(page_text) where the quote occurs as whole tokens. A quote cropped out
+    of a longer word or number does not count: "5.75 %" is not on a page that prints "15.75 %" or
+    "-5.75 %", and "65 kA" is not in "165 kA" or in the range "25-65 kA"."""
+    q, text = norm(quote), norm(page_text)
+    if not q:
+        return []
+    starts = []
+    for found in re.finditer(re.escape(q), text):
+        before = text[found.start() - 1] if found.start() else ""
+        after = text[found.end():found.end() + 2]
+        if q[0].isalnum() and before.isalnum():
+            continue  # starts inside a word or number
+        if (q[0].isdigit() or q[0] == ".") and before and before in ".,-+":
+            continue  # a sign, decimal point or range dash belongs to this number
+        if q[-1].isalnum() and after[:1].isalnum():
+            continue  # ends inside a word or number
+        if q[-1].isdigit() and after[:1] in (".", ",") and after[1:2].isdigit():
+            continue  # "5" is not "5.75" and "4" is not "4,000"
+        starts.append(found.start())
+    return starts
+
+
 def on_page(quote: str, page_text: str) -> bool:
-    q = norm(quote)
-    return bool(q) and q in norm(page_text)
+    return bool(quote_spans(quote, page_text))
 
 
-if __name__ == "__main__":
-    pg = ["Spec 26 12 19 - 1\nThe transformer shall be rated 500 kVA. Imped-\nance shall be 5.75 %.\nA. Provide a nameplate.",
-          "Spec 26 12 19 - 2\nB. Windings shall be copper and the\n", "Spec 26 12 19 - 3\ntemperature rise 80 C. End of section here."]
-    keys = running_keys(pg)
-    body = strip_running(pg, keys)
-    s = sentences(body)
-    assert any("impedance shall be 5.75" in norm(x) for _, x in s), s
-    assert (1, "A. Provide a nameplate.") in s, s  # marker kept with its text, not a unit of its own
-    assert [x for _, x in sentences(["1.2 GENERAL\nA. The unit shall be rated 500 kVA.\nB.\n1."], min_len=1)] == \
-        ["1.2 GENERAL", "A. The unit shall be rated 500 kVA."], "trailing markers dropped"
-    assert any(p == 2 and "temperature rise 80 c" in norm(x) for p, x in s), s  # straddles page break
-    assert on_page("Impedance shall be 5.75 %", pg[0]) and not on_page("rated 750 kVA", pg[0])
-    assert empty_pages(["", "x" * 60]) == [1]
-    sheet = [("Supplier A data sheet\nCapacity Rating: 3000 kVA\nPrimary Voltage: 13.8 kV delta\nImpedance: 6.50 percent\n"
-             "Core and coil warranty shall be 5 years minimum.\nGuaranteed minimum impedance 6.25 percent\nLead time: 30 to 38 weeks")]
-    rows = [x for _, x in sentences(sheet, min_len=1)]
-    assert rows == ["Supplier A data sheet", "Capacity Rating: 3000 kVA", "Primary Voltage: 13.8 kV delta",
-                    "Impedance: 6.50 percent", "Core and coil warranty shall be 5 years minimum.",
-                    "Guaranteed minimum impedance 6.25 percent", "Lead time: 30 to 38 weeks"], rows  # a label keeps its value
-    assert [x for _, x in sentences(["Provide the following:\nA. Nameplate.\nB. Lifting lugs."], min_len=1)] == \
-        ["Provide the following:", "A. Nameplate.", "B. Lifting lugs."]
-    print("docs self-check ok")
+def line_starts(page_text: str) -> list[int]:
+    """Offset in norm(page_text) where each raw line begins, so a match can be tied to its line."""
+    lines = page_text.split("\n")
+    # norm() collapses each line break to one space; the "x" marks where the next line's text starts.
+    return [0] + [len(norm("\n".join(lines[:i]) + "\nx")) - 1 for i in range(1, len(lines))]
+

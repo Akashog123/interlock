@@ -230,15 +230,19 @@ def affected_rules(
     changed: dict[str, set[str]],
     rule_inputs: dict[str, dict[str, set[str]]],
     result_keys: list[tuple[str, str, str]],
+    sources: dict[str, set[str]] | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Partition existing checks by changed inputs on their from/to packages."""
+    """Partition existing checks by changed inputs on every package they read. A check is keyed by
+    its first source, but a fault screen with two transformers in parallel also reads the second:
+    `sources` maps a check's key to all the source-side packages in its inputs."""
     rerun: list[str] = []
     untouched: list[str] = []
     for rule, from_package, to_package in result_keys:
         inputs = rule_inputs.get(rule)
+        feeding = {from_package} | (sources or {}).get(f"{rule}:{from_package}->{to_package}", set())
         # Unknown dependency metadata cannot establish that a check is untouched.
         touched = inputs is None or bool(
-            changed.get(from_package, set()) & inputs.get("from", set())
+            any(changed.get(name, set()) & inputs.get("from", set()) for name in feeding - {to_package})
             or changed.get(to_package, set()) & inputs.get("to", set())
         )
         (rerun if touched else untouched).append(f"{rule}:{from_package}->{to_package}")
