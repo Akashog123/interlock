@@ -16,9 +16,14 @@ ENV PATH="/app/.venv/bin:$PATH" \
     UV_LINK_MODE=copy
 
 RUN useradd --create-home --uid 10001 interlock \
-    && mkdir -p /app \
-    && chown interlock:interlock /app
+    && mkdir -p /app/logs /app/.cache \
+    && chown interlock:interlock /app \
+    && chmod 1777 /app/logs /app/.cache
 WORKDIR /app
+
+# Picks the user (the owner of the mounted data/ on Linux, else 10001) and drops to it; see the script.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod 755 /usr/local/bin/docker-entrypoint.sh
 
 COPY --chown=interlock:interlock pyproject.toml uv.lock README.md DATA.md LICENSE mock_amber.py ./
 COPY --chown=interlock:interlock src/ ./src/
@@ -30,6 +35,9 @@ COPY --from=ui --chown=interlock:interlock /ui/dist ./ui/dist
 USER interlock
 RUN uv sync --frozen --no-dev
 
+# The entrypoint starts as root only to choose the user and fix an empty mount folder Docker created,
+# then runs the app as that non-root user.
+USER root
 EXPOSE 8765 8770
-ENTRYPOINT ["interlock"]
+ENTRYPOINT ["docker-entrypoint.sh", "interlock"]
 CMD ["serve", "--http", "--host", "0.0.0.0", "--port", "8765"]

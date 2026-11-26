@@ -3,7 +3,8 @@
 # Review UI on http://localhost:8770: docker compose up --build ui
 # For a model proxy on the host, INTERLOCK_BASE_URL in .env must use
 # host.docker.internal instead of localhost (keep the proxy's port and API path).
-# On Linux, bind-mounted runs/ and data/ must be writable by container UID 10001.
+# On Linux the container runs as the owner of ./data (whoever cloned the repo), so ./runs and ./data
+# stay writable and theirs; see docker-entrypoint.sh.
 services:
   interlock:
     build: .
@@ -35,7 +36,7 @@ services:
     build: .
     # The replay script takes the provider, model and effort from the recording's RECORDING.json
     # (recorded answers are keyed on them), writes runs/demo_replay and prints the scorecard.
-    entrypoint: ["python", "scripts/replay_demo.py"]
+    entrypoint: ["docker-entrypoint.sh", "python", "scripts/replay_demo.py"]
     env_file:
       - path: .env
         required: false
