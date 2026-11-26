@@ -135,6 +135,10 @@ async function send<T>(url: string, init: RequestInit): Promise<Result<T>> {
     return { data: null, error: `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`.replace(/\.\.$/, '.') }
   } catch { return { data: null, error: message } }
 }
+/** Moves an upload no run uses to the server's trash; a file a run uses is kept (409). */
+export async function removeUpload(project: string, file: string): Promise<Result<{ removed: string }>> {
+  return send(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file)}`, { method: 'DELETE' })
+}
 export interface UploadResult { file: string; name: string; pages: number; empty_pages: number[] }
 export async function uploadPdf(project: string, file: File): Promise<Result<UploadResult>> {
   const result = await send<unknown>(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file.name)}`,

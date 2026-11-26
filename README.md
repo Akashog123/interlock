@@ -52,7 +52,7 @@ uv run interlock extract data/raw/your_spec.pdf --pages 85-93       # one spec s
 3. Add the connections (which package feeds which). The interface screens run on these.
 4. **Run project.** Results open when the run ends, on the same screens as the demo.
 
-If the model cannot be reached (wrong URL or key, or the service is down), the run stops with that message and what to check, rather than finishing with every page handed to a person; a run that is still going says so and opens when it ends. Each PDF is checked as it is uploaded (a PDF that cannot be read is refused; pages with no text layer are named before the run) and stored under `data/uploads/` on this machine. The server writes the project manifest itself and accepts only files uploaded to that project. Bid leveling needs priced bids with their quotes, so it runs from a manifest or over MCP.
+If the model cannot be reached (wrong URL or key, or the service is down), the run stops with that message and what to check, rather than finishing with every page handed to a person; a run that is still going says so and opens when it ends. Each PDF is checked as it is uploaded (a PDF that cannot be read is refused; pages with no text layer are named before the run) and stored under `data/uploads/` on this machine. "Remove file" moves it to `data/trash/` (a file a saved run uses is kept, so that run can still show its pages), and when `interlock ui` starts it moves upload folders that no run uses and nobody touched for 7 days to the same place. The server writes the project manifest itself and accepts only files uploaded to that project. Bid leveling needs priced bids with their quotes, so it runs from a manifest or over MCP.
 
 **Project manifest** (what the UI writes; document names are relative to the manifest's folder):
 
@@ -87,7 +87,7 @@ The review UI's **Runs** page shows the same config with this checkout's path fi
 
 **How MCP is tested** (`tests/test_server.py`, run in CI): an official MCP client connects in memory, over stdio and over streamable HTTP; it lists the 8 tools, checks each publishes an output schema, calls each one and validates the structured reply against `schema.py`. A failing tool returns a structured error and the session continues. The JSON above is read from this README, checked against what the UI shows, and launched exactly as written (`uv --directory … run interlock serve`) to list the tools and call one. HTTP keeps the SDK's DNS-rebinding protection.
 
-**Tracing.** Every tool call gets an id, which is `run.log_id` in its output. Every model call made during it, live or replayed from a recorded answer, carries that id as `call_id`, including calls made on worker threads. A tool called inside another records its parent. `logs/calls.jsonl` and `logs/llm.jsonl` keep these lines for every call on the machine; `interlock run` and the UI also write `trace.jsonl` into the run's folder, and the Runs page shows it as a timeline: each tool call with its output file, seconds, model calls, tokens and cost. Traces hold ids, hashes, tokens, time, cost and errors only, never prompts or document text, and API keys are redacted.
+**Tracing.** Every tool call gets an id, which is `run.log_id` in its output. Every model call made during it, live or replayed from a recorded answer, carries that id as `call_id`, including calls made on worker threads. A tool called inside another records its parent. `logs/calls.jsonl` and `logs/llm.jsonl` keep these lines for every call on the machine; `interlock run` and the UI also write `trace.jsonl` into the run's folder, and the Runs page shows it as a timeline: each tool call with its output file, seconds, model calls, tokens and cost. Below it, **Recent MCP calls** lists the latest 50 tool calls on the machine, newest first, with their model calls: the calls Amber, Claude Desktop or the CLI made outside any project run. Traces hold ids, hashes, tokens, time, cost and errors only, never prompts or document text, and API keys are redacted.
 
 **With Docker instead** (no Python or Node on the host). Measured on our machine (Docker 29.4, 18 Nov): the first image build takes 139 s with no cache; the demo replay then takes about 30 s.
 
@@ -253,7 +253,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py (folder-local Ollama)
-tests/           2157 tests, one file per module
+tests/           2170 tests, one file per module
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.

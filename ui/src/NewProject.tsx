@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { pollRun, startProject, uploadPdf } from './api'
+import { pollRun, removeUpload, startProject, uploadPdf } from './api'
 import { elapsed } from './derive'
 import { buildManifest, emptyDraft, newPackage, packageTypes, replacePackage, runName, typeNames } from './project'
 import type { PackageDraft, PackageType, ProjectDraft, Upload } from './project'
@@ -33,7 +33,15 @@ function PdfPicker({ label, folder, value, changed, hint }: {
     setState({ busy: true, error: '' })
     const result = await uploadPdf(folder, file)
     setState({ busy: false, error: result.error ?? '' })
+    if (result.data && value) void removeUpload(folder, value.file)  // the file it replaces is no longer needed
     changed(result.data ?? undefined)
+  }
+  const remove = async () => {
+    if (!value) return
+    setState({ busy: true, error: '' })
+    const result = await removeUpload(folder, value.file)
+    setState({ busy: false, error: result.error ?? '' })
+    if (!result.error) changed(undefined)
   }
   let status = hint ?? 'PDF, up to 100 MB.'
   if (state.busy) status = 'Uploading…'
@@ -46,7 +54,7 @@ function PdfPicker({ label, folder, value, changed, hint }: {
     <p role="status" className={state.error ? 'text-xs text-negative' : 'text-xs text-muted-foreground [overflow-wrap:anywhere]'}>
       {state.error || status}
     </p>
-    {value && !state.busy && <Button variant="link" size="sm" className="justify-self-start" onClick={() => changed(undefined)}>Remove file</Button>}
+    {value && !state.busy && <Button variant="link" size="sm" className="justify-self-start" onClick={() => { void remove() }}>Remove file</Button>}
   </>}</Field>
 }
 
@@ -144,10 +152,13 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
         <CardHeader title="Packages" className="mb-0" meta={<span>Each piece of equipment bought on its own</span>} />
         {draft.packages.map((p, index) => <PackageCard key={p.id} value={p} index={index} folder={folder}
           changed={next => setPackage(index, next)}
-          remove={draft.packages.length > 1 ? () => update({
+          remove={draft.packages.length > 1 ? () => {
+            for (const upload of [p.submittal, p.revised]) if (upload) void removeUpload(folder, upload.file)
+            update({
             packages: draft.packages.filter((_, i) => i !== index),
-            links: draft.links.filter(link => link.from !== p.name.trim() && link.to !== p.name.trim()),
-          }) : undefined} />)}
+              links: draft.links.filter(link => link.from !== p.name.trim() && link.to !== p.name.trim()),
+            })
+          } : undefined} />)}
         <Button className="justify-self-start" onClick={() => update({
           packages: [...draft.packages, newPackage('switchboard', draft.packages.length === 1 ? 'msb1' : '')],
         })}><Plus />Add package</Button>

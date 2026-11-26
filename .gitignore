@@ -5,6 +5,7 @@ __pycache__/
 data/raw/
 data/text/
 data/uploads/
+data/trash/
 logs/
 tasks/
 .cache/

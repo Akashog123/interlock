@@ -208,6 +208,9 @@ def cli(argv: list[str] | None = None) -> int:
             allowed = [str(api.ROOT / "examples"), *map(str, args.allow)]
             existing = os.environ.get("INTERLOCK_ALLOWED_DIRS", "")
             os.environ["INTERLOCK_ALLOWED_DIRS"] = os.pathsep.join([*filter(None, existing.split(os.pathsep)), *allowed])
+            moved = api.sweep_uploads()
+            if moved:
+                print(f"Moved {moved} upload folder(s) unused for {api.STALE_UPLOAD_DAYS} days to data/trash/")
             print(f"Interlock UI on http://{args.host}:{args.port}")
             uvicorn.run(api.create_app(args.host), host=args.host, port=args.port, log_level="warning")
             return 0
