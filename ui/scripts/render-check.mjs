@@ -708,3 +708,20 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
   assert.ok(local.indexOf('stdio (Claude Desktop, Amber)') < local.indexOf('Streamable HTTP'), 'stdio first on a local checkout')
   console.log('MCP card checks passed: HTTP first in Docker, stdio first on a local checkout.')
 }
+
+// CF8: calls made over MCP outside a project run are listed newest first, each with its model calls.
+{
+  const { TraceCard } = await import('../src/Trace.tsx')
+  const tool = (id, t, name) => ({ kind: 'tool', run_id: id, tool: name, time: t, seconds: 1, cost_usd: 0, error: null, parent_id: null })
+  const records = [tool('a', '2026-11-27T10:00:00Z', 'extract_requirements'), tool('b', '2026-11-27T11:00:00Z', 'level_bids'),
+    { kind: 'model', call_id: 'a', time: '2026-11-27T09:59:59Z', seconds: 1, cost_usd: 0.01, cost_known: true, input_tokens: 5, output_tokens: 3, cached: false }]
+  const html = renderToStaticMarkup(React.createElement(TraceCard, { title: 'Recent MCP calls', recent: true, steps: {}, empty: '',
+    trace: { result: { data: { records, available: true }, error: null }, retry() {} } }))
+  assert.ok(html.indexOf('level_bids') < html.indexOf('extract_requirements'), 'newest first')
+  assert.match(html, /returned to the caller/)
+  assert.match(html, /2 tool calls · 1 model calls/)
+  assert.doesNotMatch(html, /not linked to a tool call/)
+  const runs = renderToStaticMarkup(React.createElement((await import('../src/Runs.tsx')).default, { run: decoded.data, opened() {}, retry() {} }))
+  assert.match(runs, /Recent MCP calls/)
+  console.log('Recent MCP calls checks passed: newest first, model calls linked, card on Runs.')
+}

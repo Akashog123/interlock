@@ -18,6 +18,8 @@ Endpoints (JSON unless stated):
     GET  /api/runs/{run}/open              {"open": n} items that still need a person
     GET  /api/runs/{run}/trace             {"records": [...]} the run's trace.jsonl: tool calls and the model calls
                                            each made (metadata only), oldest first
+    GET  /api/trace/recent?limit=50        {"records", "available"} the latest tool calls on this machine (MCP, UI,
+                                           CLI) and their model calls, same shape as a run trace (max 200)
     GET  /api/mcp                          how to connect an MCP client to this checkout, and the live tool list
     GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (header X-Highlight: found|none)
     GET  /api/doc?doc=                     {"name", "pages"}
@@ -361,6 +363,48 @@ async def run_trace(request: Request) -> JSONResponse:
     return JSONResponse({"records": records, "available": path.is_file()})
 
 
+TAIL_BYTES = 4 * 1024 * 1024  # ponytail: reads only the end of each log; page by offset if older calls matter
+
+
+def _tail_records(path: Path) -> list[dict]:
+    """JSON objects on the last whole lines of a log, skipping bad lines. Missing file: none."""
+    try:
+        with path.open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - TAIL_BYTES))
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    if size > TAIL_BYTES:
+        lines = lines[1:]  # the first line was cut by the seek
+    records = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+async def recent_trace(request: Request) -> JSONResponse:
+    """The latest tool calls on this machine (MCP, UI or CLI) with the model calls each made, in the run
+    trace's shape. Read from logs/calls.jsonl and logs/llm.jsonl, which service and llm write; metadata only."""
+    try:
+        limit = min(max(int(request.query_params.get("limit", "50")), 1), 200)
+    except ValueError:
+        return _error("limit must be a whole number")
+    calls = Path("logs/calls.jsonl")
+    tools = [{**r, "kind": "tool"} for r in await run_in_threadpool(_tail_records, calls)
+             if isinstance(r.get("run_id"), str) and isinstance(r.get("time"), str)][-limit:]
+    ids = {r["run_id"] for r in tools}
+    models = [{**r, "kind": "model"} for r in await run_in_threadpool(_tail_records, Path("logs/llm.jsonl"))
+              if r.get("call_id") in ids and isinstance(r.get("time"), str)]
+    records = sorted(tools + models, key=lambda r: r["time"])
+    return JSONResponse({"records": records, "available": calls.is_file()})
+
+
 def _inputs(schema: dict) -> list[dict]:
     """Input names, whether each is required, and a short type, from a tool's JSON schema."""
     required = set(schema.get("required", []))
@@ -588,6 +632,7 @@ def create_app(host: str = "127.0.0.1") -> Starlette:
         Route("/api/runs/{run}/open", open_count),
         Route("/api/runs/{run}/trace", run_trace),
         Route("/api/mcp", mcp_info),
+        Route("/api/trace/recent", recent_trace),
         Route("/api/page", page_image),
         Route("/api/doc", doc_meta),
         Route("/api/uploads/{project}/run", start_upload_run, methods=["POST"]),

@@ -5,7 +5,7 @@ import {
   runIssues, runNotes, stepError, toolUsage, updatedWords, usd,
 } from './derive'
 import { href, newProjectHref } from './router'
-import { McpConnect, Trace } from './Trace'
+import { McpConnect, RecentCalls, Trace } from './Trace'
 import type { ExtractResult, Reverify, RunData, SavedRun, Scorecard, ScoreMetric } from './types'
 import { useResource } from './useResource'
 import { Fact } from './components/layout'
@@ -262,6 +262,7 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
       </Card>
       <Trace run={run} />
       <Notes run={run} />
+      <RecentCalls />
       <McpConnect />
     </div>
   </>

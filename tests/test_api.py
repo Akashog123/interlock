@@ -374,6 +374,36 @@ def test_run_trace_for_an_older_run_says_unavailable(client):
     assert client.get("/api/runs/demo/trace").json() == {"records": [], "available": False}
 
 
+def test_recent_trace_shows_a_direct_tool_call_with_its_model_calls(client, tmp_path, monkeypatch):
+    """CF8: calls made over MCP, outside any project run, are visible. The tool line is written by the
+    real service._audit; model lines use llm.jsonl's shape. Bad lines and unrelated model calls are dropped."""
+    from interlock import service
+    monkeypatch.chdir(tmp_path)
+    service._audit("extract_requirements", {"doc": "x"}, {"ok": 1}, "call-a", 0.01, 2.0, None)
+    (tmp_path / "logs/llm.jsonl").write_text("\n".join([
+        json.dumps({"time": "2099-01-01T00:00:01+00:00", "call_id": "call-a", "input_tokens": 10, "cached": False}),
+        "{not json", json.dumps(["list"]),
+        json.dumps({"time": "2099-01-01T00:00:02+00:00", "call_id": "someone-else"}),
+    ]), encoding="utf-8")
+    got = client.get("/api/trace/recent").json()
+    assert got["available"] is True
+    assert [(r["kind"], r.get("run_id") or r.get("call_id")) for r in got["records"]] == [
+        ("tool", "call-a"), ("model", "call-a")]
+
+
+def test_recent_trace_honours_the_limit_and_says_when_nothing_is_logged(client, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert client.get("/api/trace/recent").json() == {"records": [], "available": False}
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/calls.jsonl").write_text("\n".join(
+        json.dumps({"time": f"2026-11-27T00:00:{i:02d}", "run_id": f"r{i}", "tool": "level_bids"}) for i in range(5)),
+        encoding="utf-8")
+    got = client.get("/api/trace/recent?limit=2").json()["records"]
+    assert [r["run_id"] for r in got] == ["r3", "r4"]
+    assert client.get("/api/trace/recent?limit=x").status_code == 400
+    assert len(client.get("/api/trace/recent?limit=9999").json()["records"]) == 5
+
+
 @pytest.mark.parametrize("run", ["..", "missing", "a b"])
 def test_run_trace_refuses_unknown_or_escaping_runs(client, run):
     assert client.get(f"/api/runs/{run}/trace").status_code in (400, 404)

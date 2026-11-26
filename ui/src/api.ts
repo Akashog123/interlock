@@ -154,7 +154,13 @@ export async function startProject(project: string, name: string, manifest: Reco
 const traceRecord = (value: unknown) => object(value) && (value.kind === 'tool' || value.kind === 'model')
   && typeof value.time === 'string' && finite(value.seconds) && finite(value.cost_usd) && (value.error == null || typeof value.error === 'string')
 export async function getTrace(id: string): Promise<Result<{ records: TraceRecord[]; available: boolean }>> {
-  const result = await request<unknown>(`/api/runs/${encodeURIComponent(id)}/trace`)
+  return traceResult(await request<unknown>(`/api/runs/${encodeURIComponent(id)}/trace`))
+}
+/** The latest tool calls on this machine, including those made over MCP outside any project run. */
+export async function getRecentTrace(): Promise<Result<{ records: TraceRecord[]; available: boolean }>> {
+  return traceResult(await request<unknown>('/api/trace/recent?limit=50'))
+}
+function traceResult(result: Result<unknown>): Result<{ records: TraceRecord[]; available: boolean }> {
   if (result.error) return { data: null, error: result.error }
   const data = result.data
   return object(data) && typeof data.available === 'boolean' && Array.isArray(data.records)

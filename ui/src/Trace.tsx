@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { getMcp, getTrace } from './api'
+import { getMcp, getRecentTrace, getTrace } from './api'
 import { number, traceRows, usd } from './derive'
 import type { TraceRow } from './derive'
 import type { McpInfo, RunData, TraceRecord } from './types'
@@ -10,6 +10,7 @@ import { Button } from './components/ui/button'
 import { Card, CardHeader } from './components/ui/card'
 import { cn } from './lib/utils'
 
+const clock = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const short = (hash?: string | null) => hash ? hash.slice(0, 10) : '—'
 const tokens = (records: TraceRecord[]) => records.reduce((sum, r) => [sum[0] + (r.input_tokens ?? 0), sum[1] + (r.output_tokens ?? 0)], [0, 0])
 const live = (records: TraceRecord[]) => records.filter(r => !r.cached)
@@ -29,20 +30,20 @@ function ModelCall({ record, origin }: { record: TraceRecord; origin: number }) 
   </li>
 }
 
-function ToolCall({ row, origin }: { row: TraceRow; origin: number }) {
+function ToolCall({ row, origin, recent }: { row: TraceRow; origin: number; recent?: boolean }) {
   const { record, models } = row
   const [input, output] = tokens(models)
   const cached = models.filter(m => m.cached).length
   return <li className="border-b border-rule last:border-0">
     <details className="group">
       <summary className="grid cursor-pointer list-none grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 py-2.5 text-sm min-[900px]:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1fr)_5rem_9rem_7rem]">
-        <span className="tabular-nums text-muted-foreground">+{number(row.start)} s</span>
+        <span className="tabular-nums text-muted-foreground">{recent ? clock(origin + row.start * 1000) : `+${number(row.start)} s`}</span>
         <span className="flex min-w-0 items-center gap-2" style={{ paddingLeft: `${row.depth}rem` }}>
           <span aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
           <span className="truncate font-mono text-xs">{record.tool}</span>
           {record.error && <Badge tone="negative">error</Badge>}
         </span>
-        <span className="col-start-2 truncate text-xs text-muted-foreground min-[900px]:col-start-auto" title={row.step ?? undefined}>{row.step ? `${row.step}.json` : 'no saved output'}</span>
+        <span className="col-start-2 truncate text-xs text-muted-foreground min-[900px]:col-start-auto" title={row.step ?? undefined}>{row.step ? `${row.step}.json` : recent ? 'returned to the caller' : 'no saved output'}</span>
         <span className="col-start-2 tabular-nums text-xs min-[900px]:col-start-auto min-[900px]:text-right">{number(record.seconds)} s</span>
         <span className="col-start-2 text-xs min-[900px]:col-start-auto min-[900px]:text-right">
           {models.length ? `${models.length} model call${models.length === 1 ? '' : 's'}${cached ? ` (${cached === models.length ? 'all' : cached} replayed)` : ''}` : 'code only'}
@@ -65,26 +66,42 @@ function ToolCall({ row, origin }: { row: TraceRow; origin: number }) {
 
 export function Trace({ run }: { run: RunData }) {
   const trace = useResource(run.id, getTrace)
-  if (!trace.result) return <Card><CardHeader title="Trace" /><Loading rows={3} /></Card>
-  if (!trace.result.data) return <Card><CardHeader title="Trace" /><ErrorState error={trace.result.error} retry={trace.retry} /></Card>
+  return <TraceCard title="Trace" trace={trace} steps={run.steps}
+    empty="This run was saved before tracing existed, or wrote no trace. Run the project again to record one." />
+}
+
+/** Calls made outside a project run (an agent over MCP, the CLI) are otherwise invisible here. */
+export function RecentCalls() {
+  const trace = useResource('recent-calls', getRecentTrace)
+  return <TraceCard title="Recent MCP calls" trace={trace} steps={{}} recent
+    empty="No tool calls logged on this machine yet. Calls from Amber, Claude Desktop or the CLI appear here." />
+}
+
+export function TraceCard({ title, trace, steps, empty, recent }: {
+  title: string; trace: ReturnType<typeof useResource<{ records: TraceRecord[]; available: boolean }>>
+  steps: RunData['steps']; empty: string; recent?: boolean
+}) {
+  if (!trace.result) return <Card><CardHeader title={title} /><Loading rows={3} /></Card>
+  if (!trace.result.data) return <Card><CardHeader title={title} /><ErrorState error={trace.result.error} retry={trace.retry} /></Card>
   const { records, available } = trace.result.data
-  if (!available || !records.length) return <Card><CardHeader title="Trace" />
-    <EmptyState>This run was saved before tracing existed, or wrote no trace. Run the project again to record one.</EmptyState></Card>
-  const { rows, orphans, origin } = traceRows(records, run.steps)
+  if (!available || !records.length) return <Card><CardHeader title={title} /><EmptyState>{empty}</EmptyState></Card>
+  const { rows, orphans, origin } = traceRows(records, steps)
   const models = records.filter(r => r.kind === 'model')
   const [input, output] = tokens(models)
   const cached = models.filter(m => m.cached).length
   return <Card className="grid gap-3">
-    <CardHeader title="Trace" className="mb-0" meta={<span>
+    <CardHeader title={title} className="mb-0" meta={<span>
       {rows.length} tool calls · {models.length} model calls{cached ? ` (${cached} replayed)` : ''}
       {live(models).length ? ` · ${number(input)} → ${number(output)} tokens` : ''} · {cost(models)}
     </span>} />
-    <ul aria-label="Tool calls in order">{rows.map(row => <ToolCall key={row.record.run_id} row={row} origin={origin} />)}</ul>
+    <ul aria-label="Tool calls in order">{(recent ? [...rows].reverse() : rows).map(row =>
+      <ToolCall key={row.record.run_id} row={row} origin={origin} recent={recent} />)}</ul>
     {orphans.length > 0 && <p role="status" className="text-xs text-negative">
       {orphans.length} model call{orphans.length === 1 ? ' is' : 's are'} not linked to a tool call in this trace.
     </p>}
     <p className="text-xs text-muted-foreground">
-      Each call id matches <code>run.log_id</code> in that step's JSON and the line in <code>logs/calls.jsonl</code>. The trace keeps hashes,
+      {recent ? <>The latest {rows.length} tool calls on this machine, newest first, from <code>logs/calls.jsonl</code> and <code>logs/llm.jsonl</code>.</>
+        : <>Each call id matches <code>run.log_id</code> in that step's JSON and the line in <code>logs/calls.jsonl</code>.</>} The trace keeps hashes,
       tokens, time and cost only: no prompts and no document text.
     </p>
   </Card>
