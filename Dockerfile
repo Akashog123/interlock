@@ -20,7 +20,7 @@ RUN useradd --create-home --uid 10001 interlock \
     && chown interlock:interlock /app
 WORKDIR /app
 
-COPY --chown=interlock:interlock pyproject.toml uv.lock README.md DATA.md mock_amber.py ./
+COPY --chown=interlock:interlock pyproject.toml uv.lock README.md DATA.md LICENSE mock_amber.py ./
 COPY --chown=interlock:interlock src/ ./src/
 COPY --chown=interlock:interlock examples/ ./examples/
 COPY --chown=interlock:interlock eval/ ./eval/

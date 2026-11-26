@@ -322,3 +322,13 @@ def test_values_of_different_kinds_joined_by_to_are_two_values():
     assert [(q.value, q.unit, q.reason) for q in parse("relays (24 VDC to 120 VAC) as required")] == [
         (24, "VDC", None), (120, "V", None)]
     assert [(q.low, q.high, q.unit) for q in parse("24 V to 120 V")] == [(24, 120, "V")]
+
+
+@pytest.mark.parametrize("unit, expected", [
+    ("V Wye", "V"), ("V Delta", "V"), ("kV grounded wye", "V"), ("V solidly grounded wye", "V"),
+    ("kVA delta", None), ("kg wye", None), ("Wye", None),
+])
+def test_a_winding_connection_after_a_voltage_unit_is_not_part_of_the_unit(unit, expected):
+    """Live EBMUD run, 27 Nov: a data sheet's "480 / 277 V Wye" came back with unit "V Wye" and the
+    transformer's secondary voltage was rejected, so every interface screen waited on it."""
+    assert canonical_unit(unit) == expected

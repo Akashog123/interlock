@@ -123,7 +123,14 @@ def _unit(unit: str) -> tuple[float, str, str] | None:
     if unit.strip().startswith("m") and re.fullmatch(r"m(?:w|va|var)", unit.strip(), re.IGNORECASE):
         return None
     key = norm(unit)
-    return _UNITS.get(_ALIASES.get(key, key)) or _CANONICAL.get(key)
+    item = _UNITS.get(_ALIASES.get(key, key)) or _CANONICAL.get(key)
+    if item is None:
+        # A data sheet's "480 / 277 V Wye": the winding connection names the voltage, not the unit.
+        bare = re.sub(r"\s+(?:solidly\s+)?(?:grounded\s+)?(?:wye|delta)$", "", key)
+        if bare != key:
+            found = _UNITS.get(_ALIASES.get(bare, bare)) or _CANONICAL.get(bare)
+            item = found if found and found[2] == "voltage" else None
+    return item
 
 
 def canonical_unit(unit: str) -> str | None:

@@ -33,13 +33,17 @@ def test_docker_installs_frozen_and_runs_as_non_root() -> None:
 
 def test_docker_copies_only_allowed_inputs() -> None:
     allowed = {"src/", "examples/", "eval/", "scripts/", "pyproject.toml", "uv.lock",
-               "README.md", "DATA.md", "mock_amber.py",
+               "README.md", "DATA.md", "LICENSE", "mock_amber.py",
                "ui/", "ui/package.json", "ui/package-lock.json"}  # UI build stage only
     sources = set()
     for line in (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines():
         if line.startswith("COPY ") and "--from=" not in line:
             sources.update(word for word in line.split()[1:-1] if not word.startswith("--"))
     assert sources == allowed
+    # `uv sync` in the image fails if a file pyproject.toml names is missing (27 Nov: LICENSE was).
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert set(project.get("license-files", [])) | {"README.md"} <= sources
 
 
 def test_dockerignore_keeps_recording_and_example_workbooks() -> None:

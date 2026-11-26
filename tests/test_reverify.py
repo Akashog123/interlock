@@ -241,6 +241,25 @@ def test_reverify_reads_each_number_in_its_own_printed_unit(tmp_path, value, uni
     assert (verify_citation(raw, {}) is None) is ok
 
 
+@pytest.mark.parametrize("quote, value, unit, ok", [
+    # Live EBMUD run, 27 Nov: the production answer was right and the recheck refused it.
+    ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "kA", True),
+    ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "%", False),
+    ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "kV", False),
+    ("a rating of 480 volts at the service", "0.48", "kV", True),
+    ("Noise: ≤59 dBA @ 3 ft", "≤59", "dBA", True),
+    ("Noise: ≤59 dBA @ 3 ft", "≤58", "dBA", False),
+    ("Noise: ≤59 dBA @ 3 ft", "≤", "dBA", False),
+    ("Control power: 120 VDC", "120", "VAC", False),
+])
+def test_reverify_reads_spelled_units_and_printed_bounds(tmp_path, quote, value, unit, ok):
+    from interlock.reverify import verify_citation
+    doc = tmp_path / "ours_live_shapes.json"
+    doc.write_text(json.dumps([quote + "\nGeneral equipment information for this unit."]), encoding="utf-8")
+    raw = {"doc": str(doc), "page": 1, "quote": quote, "verified": True, "value": value, "unit": unit}
+    assert (verify_citation(raw, {}) is None) is ok
+
+
 @pytest.mark.parametrize("printed", ["Impedance: 15.75 %", "Impedance: -5.75 %"])
 def test_reverify_does_not_find_a_quote_cut_out_of_a_longer_number(tmp_path, printed):
     from interlock.reverify import verify_citation

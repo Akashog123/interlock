@@ -58,6 +58,11 @@ def _fractions(quote: str) -> set[Decimal]:
 _BASES = {"v", "vac", "vdc", "a", "va", "w", "var", "hz"}
 _PREFIXES = {"": Decimal(1), "k": Decimal(1000), "K": Decimal(1000), "M": Decimal(10) ** 6, "G": Decimal(10) ** 9,
              "m": Decimal(1) / Decimal(1000)}
+# Unit names spelled out, as specs print them: "65,000 rms symmetrical amperes".
+_SPELLED = {"ampere": "A", "amperes": "A", "amp": "A", "amps": "A", "volt": "V", "volts": "V",
+            "watt": "W", "watts": "W", "hertz": "Hz"}
+# Words a spec prints between a current and its unit; they qualify the unit, not replace it.
+_QUALIFIER = r"(?:(?:rms|symmetrical|asymmetrical)\s+)*"
 
 
 def _scale(unit: str | None) -> tuple[str, Decimal] | None:
@@ -66,6 +71,7 @@ def _scale(unit: str | None) -> tuple[str, Decimal] | None:
     if not unit:
         return None
     unit = unit.strip().rstrip(".")
+    unit = _SPELLED.get(unit.lower(), unit)
     for prefix, factor in _PREFIXES.items():
         if unit.startswith(prefix) and unit[len(prefix):].lower() in _BASES and (prefix or unit.lower() in _BASES):
             return unit[len(prefix):].lower(), factor
@@ -82,7 +88,9 @@ def _printed(value: Decimal, unit: str | None, printed: list[tuple[Decimal, str 
     for number, after in printed:
         shown = _scale(after)
         if saved and shown:
-            if saved[0] == shown[0] and value * saved[1] == number * shown[1]:
+            # A plain "V" (or "volts AC") prints either kind of voltage; VAC and VDC never match each other.
+            same = saved[0] == shown[0] or (shown[0] == "v" and saved[0] in ("vac", "vdc"))
+            if same and value * saved[1] == number * shown[1]:
                 return True
         elif saved is None and shown is not None:
             continue  # "65 kA" cannot be a saved 65 % or 65 phases
@@ -132,13 +140,14 @@ def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | 
                                    lambda m: str(_NUMBER_WORDS.index(m[1].lower())), numeric_quote, flags=re.IGNORECASE)
             printed_numbers: list[tuple[Decimal, str | None]] = []
             for token in _NUMBER.finditer(numeric_quote):
-                after = re.match(r"\s*([A-Za-z]+)", numeric_quote[token.end():])
+                after = re.match(r"\s*" + _QUALIFIER + r"([A-Za-z]+)", numeric_quote[token.end():], re.IGNORECASE)
                 printed_numbers.append((Decimal(token[0].replace(",", "")), after[1] if after else None))
             printed_numbers += [(fraction, None) for fraction in _fractions(quote)]
             for key in ("value", "value_max"):
                 value = context.get(key)
                 if value is not None:
-                    shown = docs.norm(str(value))
+                    # A supplier's bound is saved as printed ("≤59"); the number is what must be on the page.
+                    shown = re.sub(r"^(?:[<>]=?|[≤≥~])\s*", "", docs.norm(str(value)))
                     if not _NUMBER.fullmatch(shown) or not _printed(Decimal(shown.replace(",", "")),
                                                                     context.get("unit"), printed_numbers):
                         return "quote does not contain the value"
