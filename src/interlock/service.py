@@ -130,6 +130,16 @@ def _audit(tool: str, inputs: dict, output: object, run_id: str,
     trace.write(_json({"kind": "tool", **line}))
 
 
+def _doc_roots() -> list[Path]:
+    """The folders documents may be read from: the data folder, INTERLOCK_ALLOWED_DIRS, the manifest's."""
+    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
+    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
+    folder = _folder.get()
+    if folder is not None:
+        roots.append(folder)
+    return roots
+
+
 def resolve_doc(doc: str | Path) -> str:
     """Allow bare ids or resolved paths inside the configured and manifest roots."""
     if not isinstance(doc, (str, Path)) or not str(doc).strip():
@@ -137,11 +147,7 @@ def resolve_doc(doc: str | Path) -> str:
     if docs.foreign_absolute(doc):
         raise InputError("document outside allowed folders")
     path = docs.doc_path(doc)
-    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
-    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
-    folder = _folder.get()
-    if folder is not None:
-        roots.append(folder)
+    roots = _doc_roots()
     if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
         return str(path)
     # Resolve before checking containment, including symlinks and parent segments.
@@ -1231,3 +1237,107 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
             trace.sink.reset(trace_token)
     project.finish(manifest_path, out_dir, started)
     return summary
+
+
+MAX_LISTED = 200  # ponytail: one folder, no recursion; a project folder rarely holds more PDFs
+
+
+class ListedDocument(TypedDict):
+    name: str
+    path: str
+    pages: int
+    empty_pages: list[int]
+    title: str
+
+
+class DocumentList(TypedDict):
+    folder: str
+    documents: list[ListedDocument]
+    more: int
+    error: str | None
+
+
+def list_documents(folder: str) -> DocumentList:
+    """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
+    Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
+    out: DocumentList = {"folder": str(folder), "documents": [], "more": 0, "error": None}
+    try:
+        if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
+            raise InputError("folder outside allowed folders")
+        path = Path(folder)
+        resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
+        if not any(resolved.is_relative_to(root) for root in _doc_roots()):
+            raise InputError("folder outside allowed folders")
+        if not resolved.is_dir():
+            raise InputError("folder not found")
+        pdfs = sorted(p for p in resolved.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+        out["folder"], out["more"] = str(resolved), max(0, len(pdfs) - MAX_LISTED)
+        for pdf in pdfs[:MAX_LISTED]:
+            try:
+                pages = docs.load(pdf)
+                title = next((line.strip() for line in "\n".join(pages[:1]).splitlines() if line.strip()), "")
+                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": len(pages),
+                                         "empty_pages": docs.empty_pages(pages), "title": title[:120]})
+            except Exception:  # noqa: BLE001 - one bad file must not hide the others
+                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": 0, "empty_pages": [],
+                                         "title": "could not be read as a PDF"})
+    except InputError as exc:
+        out["error"] = str(exc)
+    return out
+
+
+class DocumentPackage(TypedDict):
+    name: str
+    type: str
+    submittal: NotRequired[str]
+    spec_section: NotRequired[str]
+
+
+class PackageLink(TypedDict):
+    from_package: str
+    to_package: str
+
+
+def check_documents(spec: str, packages: list[DocumentPackage], links: list[PackageLink] | None = None,
+                    spec_first_page: int | None = None, spec_last_page: int | None = None,
+                    project: str = "") -> ProjectSummary:
+    """Run a project from PDFs: build and validate the manifest in code (as the UI's New project does),
+    save it beside the run as project.json, and run it. Documents must be in allowed folders."""
+    started = time.perf_counter()
+    failed: ProjectSummary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "cost_known": True,
+                              "seconds": 0.0, "error": None}
+    try:
+        manifest: dict[str, Any] = {"project": str(project or "")[:200] or Path(str(spec)).stem,
+                                    "spec": {"doc": resolve_doc(spec)}}
+        if spec_first_page is not None:
+            manifest["spec"]["first_page"] = spec_first_page
+        if spec_last_page is not None:
+            manifest["spec"]["last_page"] = spec_last_page
+        manifest["packages"] = []
+        for entry in packages or []:
+            if not isinstance(entry, dict):
+                raise InputError("each package must be an object")
+            row = {"name": str(entry.get("name", "")), "type": str(entry.get("type", "")),
+                   "spec_section": str(entry.get("spec_section") or entry.get("type", ""))}
+            if entry.get("submittal"):
+                row["submittal"] = resolve_doc(str(entry["submittal"]))
+            manifest["packages"].append(row)
+        if links:
+            manifest["links"] = [{"from": str(link.get("from_package", "")), "to": str(link.get("to_package", ""))}
+                                 for link in links]
+        validate_manifest(manifest)
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", manifest["project"]).strip("-.")[:40] or "project"
+        runs = Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest, n = runs / f"{slug}-{stamp}", 1
+        while dest.exists():  # two calls in one second get two folders
+            n += 1
+            dest = runs / f"{slug}-{stamp}-{n}"
+        dest.mkdir(parents=True)
+        manifest_path = dest / "project.json"  # kept so the run can be reproduced with run_project
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (InputError, OSError) as exc:
+        failed["error"] = _plain(str(exc)) if isinstance(exc, InputError) else "run folder could not be created"
+        failed["seconds"] = time.perf_counter() - started
+        return failed
+    return run_project(manifest_path, dest)

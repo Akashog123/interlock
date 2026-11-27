@@ -164,6 +164,34 @@ def run_project(manifest_path: str, out_dir: str) -> service.ProjectSummary:
     return service.run_project(manifest_path, out_dir)
 
 
+@mcp.tool()
+def list_documents(folder: str) -> service.DocumentList:
+    """List the PDFs in one folder (only folders Interlock may read): file name, full path, page count,
+    pages with no text layer, and each document's first line. Use it to find which file is the
+    buyer's spec and which is each supplier's submittal or data sheet before calling check_documents.
+    """
+    return service.list_documents(folder)
+
+
+@mcp.tool()
+def check_documents(spec: str, packages: list[service.DocumentPackage],
+                    links: list[service.PackageLink] | None = None, spec_first_page: int | None = None,
+                    spec_last_page: int | None = None, project: str = "") -> service.ProjectSummary:
+    """Check a buyer's PDFs as one project, with no manifest to write: the spec (and the page range
+    of the sections that apply), one entry per package {name, type, submittal (a PDF path, optional:
+    without one the package's values come from the spec)}, and links {from_package, to_package} for
+    packages that connect electrically (e.g. transformer -> switchboard). Pass links only where the
+    user or the documents say the packages connect; a guessed link is a guessed screen.
+
+    Types: transformer, switchboard, switchgear, panelboard, ups, chiller, generator, ats, feeder,
+    utility, other.
+    Reply: the same as run_project, including `results` (screens, compliance per document, items that
+    need a person with both quotes and pages, award, dates). The run and its manifest are saved
+    under the runs folder, so a person can open it in the review UI.
+    """
+    return service.check_documents(spec, packages, links, spec_first_page, spec_last_page, project)
+
+
 def cli(argv: list[str] | None = None) -> int:
     """Run the console entry point; tool errors exit 2 without provider details."""
     parser = argparse.ArgumentParser(prog="interlock")
