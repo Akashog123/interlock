@@ -6,6 +6,7 @@ data/raw/
 data/text/
 data/uploads/
 data/trash/
+data/projects/
 logs/
 tasks/
 .cache/
