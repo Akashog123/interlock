@@ -153,8 +153,13 @@ def run_project(manifest_path: str, out_dir: str) -> service.ProjectSummary:
     """Run a whole project from a JSON manifest: extract, check every submittal, screen interfaces,
     process revisions, level bids, compute dates, and write each step's JSON plus an Excel report.
 
-    out_dir must be inside the runs folder. Output: written paths, counts, cost in USD, seconds
-    and error. Next: a person works the "Needs a person" sheet of the report.
+    out_dir must be inside the runs folder. Output: written paths, counts, cost in USD, seconds,
+    error, and `results`, so you can answer without opening any file: every interface screen (open
+    ones with arithmetic and quoted inputs), the drafted study-update request, compliance counts per
+    document (live submittal, replaced one, or bid), the first 25 items that need a person (each
+    with the supplier's and the spec's quote and page), the award and the order dates. Report states
+    as written (INVESTIGATE, INDETERMINATE, deviates); a person decides. For a buyer's PDFs with no
+    manifest, use check_documents.
     """
     return service.run_project(manifest_path, out_dir)
 

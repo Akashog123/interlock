@@ -39,6 +39,7 @@ from interlock import (
     evidence,
     interfaces,
     leveling,
+    review,
     submittal,
     trace,
     units,
@@ -720,6 +721,17 @@ class ProjectRevision(TypedDict):
     package: str | None
 
 
+class ProjectResults(TypedDict):
+    """What a caller with no file access needs: screens, compliance counts, open items, award, dates."""
+    interfaces: list[dict[str, Any]]
+    study_update_request: str | None
+    compliance: list[dict[str, Any]]
+    open_items: dict[str, Any]
+    award: dict[str, Any] | None
+    dates: list[dict[str, Any]]
+    report: str | None
+
+
 class ProjectSummary(TypedDict):
     paths: list[str]
     steps: list[ProjectStep]
@@ -730,6 +742,7 @@ class ProjectSummary(TypedDict):
     error: str | None
     project: NotRequired[str]
     revisions: NotRequired[list[ProjectRevision]]
+    results: NotRequired[ProjectResults]
 
 
 type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun
@@ -1106,6 +1119,20 @@ class _Project:
             )
         _post_steps(self.dest, self.manifest, self.config, self.summary)
 
+    def digest(self) -> None:
+        """Put the results in the reply, read back from the step files as written (what the UI reads),
+        so an MCP caller without file access can answer from the reply. Never raises."""
+        try:
+            paths = [Path(p) for p in self.summary["paths"]]
+            steps = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in paths if p.suffix == ".json"}
+            results = review.agent_results(steps, self.summary.get("project", ""),
+                                           [dict(r) for r in self.summary.get("revisions", [])])
+            report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths
+            self.summary["results"] = {**results, "report": report}  # type: ignore[typeddict-item]
+        except Exception:  # noqa: BLE001 - a summary problem must not crash a tool caller
+            self.summary["steps"].append({"step": "results", "tool": "run_project",
+                                          "error": "results summary could not be built"})
+
     def prepare(self, manifest_path: str | Path, out_dir: str | Path) -> None:
         """Validate the manifest before any project document is read."""
         self.dest = resolve_out_dir(out_dir)
@@ -1197,6 +1224,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
     finally:
         if project.dest is not None:
             project.proof()
+            project.digest()
         if token is not None:
             _folder.reset(token)
         if trace_token is not None:
