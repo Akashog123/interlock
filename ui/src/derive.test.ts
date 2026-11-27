@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
-import type { RunData, InterfaceResult, ChangeResult, LevelResult } from './types.ts'
+import type { RunData, InterfaceResult, InterfaceRun, ChangeResult, LevelResult } from './types.ts'
 import { href, parseRoute } from './router.ts'
 import { changeClassLabel, problemsFirst } from './derive.ts'
 {
@@ -89,18 +89,20 @@ for (const key of ['changes', 'changes_0', 'changes_1']) delete initialDraft.ste
 Object.assign(initialDraft.steps.interfaces, { study_update_request: 'OURS original server draft',
   results: (initialDraft.steps.interfaces as import('./types.ts').InterfaceRun).results.map(row => ({ ...row, state: 'INVESTIGATE' })) })
 assert.equal(studyRequest(initialDraft), 'OURS original server draft')
-const cleared = structuredClone(run)
+// The chain below is how runs saved before interfaces_current.json read; each case mutates changes_N.
+const chainOnly = (source: RunData): RunData => { const copy = structuredClone(source); delete copy.steps.interfaces_current; return copy }
+const cleared = chainOnly(run)
 Object.assign(cleared.steps.interfaces, { results: (cleared.steps.interfaces as { results: InterfaceResult[] }).results.map(row => ({ ...row, state: 'INVESTIGATE' })), study_update_request: 'Superseded request includes a cleared interface.' })
 ;(cleared.steps.changes_1 as ChangeResult).rerun[0].state = 'PASS'
 assert.doesNotMatch(studyRequest(cleared), /Superseded/)
-const unverified = structuredClone(run)
+const unverified = chainOnly(run)
 ;(unverified.steps.changes_1 as ChangeResult).rerun[0].inputs[0].cite.verified = false
 const screened = latestInterfaces(unverified).find(row => row.rule === 'fault_duty')!
 assert.equal(screened.state, 'INDETERMINATE')
 assert.equal(screened.result, null)
 assert.equal(screened.calc, '')
 assert.equal(studyRequest(unverified), '')
-const zero = structuredClone(run)
+const zero = chainOnly(run)
 ;(zero.steps.changes_1 as ChangeResult).rerun[0].result = 0
 ;(zero.steps.changes_1 as ChangeResult).rerun[0].margin_pct = 0
 assert.equal(latestInterfaces(zero).find(row => row.rule === 'fault_duty')?.result, 0)
@@ -109,7 +111,23 @@ assert.equal(latestReview([
   { key: 'test', decision: 'override', time: '2026-11-19', note: '', reviewer: '' },
   { key: 'test', decision: 'accept', time: '2026-11-18', note: '', reviewer: '' },
 ], 'test')?.decision, 'override')
-console.log('Edge checks passed: revision provenance, unverified inputs and review chronology.')
+// F2: after a package revision the latest view uses the screens taken again on the current packages,
+// so a screen the revision left untouched cites the current submittal, and keeps its "unchanged" label.
+{
+  const latest = latestInterfaces(run)
+  const ground = latest.find(row => row.rule === 'ground_fault')!
+  assert.ok(ground.inputs.every(input => !fileName(input.cite.doc).endsWith('rev0.pdf')), 'no citation of the replaced submittal')
+  assert.match(ground.revision, /unchanged after revision/)
+  assert.equal(latest.find(row => row.rule === 'fault_duty')!.rerun, true)
+  assert.equal(latestInterfaces(chainOnly(run)).find(row => row.rule === 'ground_fault')!.inputs
+    .some(input => fileName(input.cite.doc).endsWith('rev0.pdf')), true, 'older runs still read the chain')
+  const unverifiedCurrent = structuredClone(run)
+  ;(unverifiedCurrent.steps.interfaces_current as InterfaceRun).results.find(row => row.rule === 'fault_duty')!.inputs[0].cite.verified = false
+  assert.equal(latestInterfaces(unverifiedCurrent).find(row => row.rule === 'fault_duty')!.state, 'INDETERMINATE')
+  const historical = latestInterfaces(run, 'changes_0').find(row => row.rule === 'ground_fault')!
+  assert.ok(historical.inputs.some(input => fileName(input.cite.doc).endsWith('rev0.pdf')), 'a past revision shows what it saw')
+}
+console.log('Edge checks passed: revision provenance, current citations, unverified inputs and review chronology.')
 const bidNeeds = structuredClone(run)
 ;(bidNeeds.steps.level as LevelResult).rows[0].cells[0].finding.verdict = 'needs_human'
 assert.equal(openItems(bidNeeds).length, items.length + 1)
@@ -183,13 +201,13 @@ const longDiff = wordDiff({ ...repeated, old: { page: 1, text: 'old '.repeat(100
 assert.equal(longDiff.filter(part => part.kind === 'removed').length, 1001)
 assert.equal(longDiff.filter(part => part.kind === 'added').length, 1001)
 // A substitution on another document gets no text diff, but its package re-run still applies.
-const refused = structuredClone(run)
+const refused = chainOnly(run)
 ;(refused.steps.changes_1 as ChangeResult).same_document = false
 assert.equal(latestInterfaces(refused).find(row => row.rule === 'fault_duty')?.result, revisedFault)
-const failed = structuredClone(run)
+const failed = chainOnly(run)
 ;(failed.steps.changes_1 as ChangeResult).error = 'ours tool unavailable'
 assert.equal(latestInterfaces(failed).find(row => row.rule === 'fault_duty')?.result, 57.7)
-const later = structuredClone(run)
+const later = chainOnly(run)
 later.steps.changes_2 = structuredClone(later.steps.changes_1)
 ;(later.steps.changes_2 as ChangeResult).rerun[0].result = 50
 assert.equal(latestInterfaces(later).find(row => row.rule === 'fault_duty')?.result, 50)

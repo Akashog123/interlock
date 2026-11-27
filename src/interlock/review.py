@@ -36,13 +36,18 @@ def latest_interfaces(steps: dict[str, Step]) -> list[Step]:
     def key(row: Step) -> str:
         return f"{row['rule']}:{row['from_package']}->{row['to_package']}"
 
-    rows = {key(row): row for row in (steps.get("interfaces") or {}).get("results", [])}
-    for name in _change_steps(steps):
-        change = steps.get(name) or {}
-        if change.get("error"):
-            continue
-        for row in change.get("rerun", []):
-            rows[key(row)] = row
+    current = steps.get("interfaces_current") or {}
+    if current.get("results") and not current.get("error"):
+        # Screened again on the current packages after a revision: current citations for every screen.
+        rows = {key(row): row for row in current["results"]}
+    else:  # a run without a package revision, or saved before interfaces_current existed
+        rows = {key(row): row for row in (steps.get("interfaces") or {}).get("results", [])}
+        for name in _change_steps(steps):
+            change = steps.get(name) or {}
+            if change.get("error"):
+                continue
+            for row in change.get("rerun", []):
+                rows[key(row)] = row
     return [row if all(i.get("cite", {}).get("verified") for i in row.get("inputs", []))
             else {**row, "state": "INDETERMINATE"} for row in rows.values()]
 

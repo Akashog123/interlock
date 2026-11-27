@@ -937,6 +937,35 @@ class _Project:
         )
         self.screens = self.interface_run.results
 
+    def current_screens(self, chained: list[InterfaceResult]) -> list[InterfaceResult]:
+        """After a package revision, screen every connection again on the current packages (code only).
+
+        A screen a revision left untouched keeps its old result object, which cites the replaced document.
+        Screening again cites the current documents, and checks the "untouched" claim: a result that differs
+        from the carried-forward chain means a changed input was missed, so it is reported, not hidden.
+        """
+        assert self.interface_run is not None
+        current = self.save(
+            "interfaces_current",
+            check_interfaces(
+                self.screen_records(self.packages),
+                self.links,
+                series_forbidden=self.config.get("series_forbidden", False),
+                iec=self.config.get("iec", False),
+                project=self.config.get("project", ""),
+            ),
+        )
+        if current.error:
+            return chained
+        before = {_key(r): (r.state, r.result) for r in chained}
+        moved = [_key(r) for r in current.results if before.get(_key(r), (r.state, r.result)) != (r.state, r.result)]
+        if moved:
+            self.summary["steps"].append({
+                "step": "interfaces_current", "tool": "check_interfaces",
+                "error": "a revision changed " + ", ".join(moved) + " although its inputs were judged unchanged; "
+                         "review it (the current result is shown)"})
+        return current.results
+
     def replacement(self, entry: dict[str, Any], index: int) -> list[PackageRecord] | None:
         """Check a substitution and retain snapshot order for downstream rules."""
         name = entry["package"]
@@ -976,6 +1005,7 @@ class _Project:
         assert self.interface_run is not None and self.extracted is not None and (self.dest is not None)
         revisions = []
         previous = self.interface_run.results
+        replaced = False
         for index, entry in enumerate(self.config.get("changes", [])):
             after = None
             if entry.get("package"):
@@ -1002,7 +1032,8 @@ class _Project:
             if after and (not revision.error):
                 self.packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
-        self.screens = previous
+                replaced = True
+        self.screens = self.current_screens(previous) if replaced else previous
         self.combined = _change_report(revisions)
         if self.combined is not None:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")

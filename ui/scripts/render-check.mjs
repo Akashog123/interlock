@@ -371,6 +371,7 @@ unverifiedRun.steps.interfaces.results[0].inputs[0].value = 9999
 delete unverifiedRun.steps.changes
 delete unverifiedRun.steps.changes_0
 delete unverifiedRun.steps.changes_1
+delete unverifiedRun.steps.interfaces_current  // a run with no revision has no re-screened set
 const unverifiedHtml = render(Interfaces, {
   run: unverifiedRun, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })

@@ -110,3 +110,28 @@ def test_a_run_that_fails_early_still_replies_without_raising(tmp_path, replay):
     summary = service.run_project(tmp_path / "ours_missing.json", tmp_path / "out")
     assert summary["error"]
     assert summary.get("results", {}).get("interfaces", []) == []
+
+
+def test_screens_cite_the_current_submittal_after_a_substitution(tmp_path, replay):
+    """F2: a screen the revision left untouched no longer cites the replaced submittal."""
+    summary = service.run_project(DEMO / "project.json", tmp_path / "out")
+    assert summary["error"] is None and str(tmp_path / "out" / "interfaces_current.json") in summary["paths"]
+    assert not [s for s in summary["steps"] if s.get("step") == "interfaces_current"]  # nothing moved
+    ground = next(s for s in summary["results"]["interfaces"] if s["rule"] == "ground_fault")
+    assert {i["doc"] for i in ground["inputs"] if i["package"] == "t1"} == {"ours_t1_submittal_rev1_substitution.pdf"}
+    changes = json.loads((tmp_path / "out" / "changes_1.json").read_text(encoding="utf-8"))
+    assert "ground_fault:t1->msb1" in changes["untouched"]  # the revision record keeps its meaning
+
+
+def test_a_screen_wrongly_judged_untouched_is_reported_not_hidden(tmp_path, replay, monkeypatch):
+    """If dependency metadata misses an input, the carried-forward result would be stale. Screening
+    again on the current packages catches it, uses the current result, and says so."""
+    from interlock import interfaces
+    broken = {rule: dict(io) for rule, io in interfaces.RULE_INPUTS.items()}
+    broken["fault_duty"]["from"] = {"kva"}  # forget that impedance feeds fault duty
+    monkeypatch.setattr(interfaces, "RULE_INPUTS", broken)
+    summary = service.run_project(DEMO / "project.json", tmp_path / "out")
+    fault = next(s for s in summary["results"]["interfaces"] if s["rule"] == "fault_duty")
+    assert (fault["state"], fault["result"]) == ("INVESTIGATE", 67.8)  # the current result, not 57.7 PASS
+    note = next(s for s in summary["steps"] if s.get("step") == "interfaces_current")
+    assert "fault_duty:t1->msb1" in note["error"] and "judged unchanged" in note["error"]

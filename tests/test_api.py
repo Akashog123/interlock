@@ -473,7 +473,8 @@ def test_mcp_info_lists_the_live_tools_and_a_config_for_this_checkout(client):
     assert Path(entry["args"][1]) == Path(api.ROOT) and got["http"]["url"].endswith(":8765/mcp")
     tools = {tool["name"]: tool for tool in got["tools"]}
     assert set(tools) == {"extract_requirements", "check_submittal", "build_package", "check_interfaces",
-                          "check_changes", "level_bids", "date_consequence", "run_project"}
+                          "check_changes", "level_bids", "date_consequence", "run_project", "list_documents",
+                          "check_documents"}
     assert all(tool["structured_output"] and tool["summary"] for tool in tools.values())
     assert {"name": "doc", "required": True, "type": "string"} in tools["extract_requirements"]["inputs"]
 
