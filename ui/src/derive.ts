@@ -96,6 +96,15 @@ export function latestInterfaces(run: RunData, throughRevision?: string): MapRes
       rows.set(interfaceKey(row), { ...row, rerun: true, revision: changedDoc ? `re-run after ${fileName(changedDoc)}` : 're-run after revision' })
     }
   }
+  // The latest view uses the screens taken again on the current packages after a revision (current
+  // citations), keeping the chain's "re-run" / "unchanged" labels. Same rule as review.latest_interfaces.
+  const current = run.steps.interfaces_current as InterfaceRun | undefined
+  if (throughRevision === undefined && current?.results?.length && !current.error) {
+    for (const row of current.results) {
+      const chained = rows.get(interfaceKey(row))
+      rows.set(interfaceKey(row), { ...row, revision: chained?.revision ?? '', rerun: chained?.rerun ?? false })
+    }
+  }
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
 export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; step?: string; requirement?: string; pkg?: string; review?: Review }

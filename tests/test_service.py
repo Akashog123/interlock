@@ -413,7 +413,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     expected = {"extract.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
                 "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json",
-                "trace.jsonl"}
+                "trace.jsonl", "interfaces_current.json"}  # screened again on the substitute (FIX_PLAN F2)
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
@@ -425,7 +425,8 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     assert calls[0][3][0].package == calls[0][4][0].package == "source"
     assert calls[0][3][0].doc != calls[0][4][0].doc
     logs = [json.loads(s) for s in Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert len(logs) == 9 and logs[-1]["tool"] == "run_project"  # no spec read for a package with a submittal
+    # no spec read for a package with a submittal; one more check_interfaces screens the substitute (F2)
+    assert len(logs) == 10 and logs[-1]["tool"] == "run_project"
     assert logs[-1]["seconds"] == result["seconds"]
     assert logs[-1]["output_sha256"] == hashlib.sha256(service._json(result).encode("utf-8")).hexdigest()
 

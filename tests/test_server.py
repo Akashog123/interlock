@@ -33,7 +33,7 @@ PYTHON = sys.executable
 OUTPUTS = {"extract_requirements": ExtractResult, "check_submittal": SubmittalResult,
            "build_package": SubmittalResult, "check_interfaces": InterfaceRun,
            "check_changes": ChangeResult, "level_bids": LevelResult, "date_consequence": DateRun,
-           "run_project": dict}
+           "run_project": dict, "list_documents": dict, "check_documents": dict}
 tmp_path = scratch_path
 
 
@@ -95,6 +95,8 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
                 "level_bids": {"requirements": [], "bids": [], "findings_by_bidder": {}},
                 "date_consequence": {"items": []},
                 "run_project": {"manifest_path": "ours_missing_manifest.json", "out_dir": str(tmp_path / "out")},
+                "list_documents": {"folder": "../.."},
+                "check_documents": {"spec": "../x.pdf", "packages": []},
             }
             for name, arguments in inputs.items():
                 reply = await session.call_tool(name, arguments)
@@ -103,6 +105,9 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
                 output = reply.structured_content
                 if name == "run_project":
                     assert output["error"] and output["paths"]
+                elif name in {"list_documents", "check_documents"}:
+                    assert output["error"] == ("folder outside allowed folders" if name == "list_documents"
+                                               else "document outside allowed folders")
                 else:
                     model = OUTPUTS[name].model_validate(output)
                     assert model.run.log_id

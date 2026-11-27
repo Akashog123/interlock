@@ -151,7 +151,7 @@ def test_damaged_output_is_a_failure_row(saved, monkeypatch, unreadable):
 
 def test_saved_reports_and_suffixes_are_excluded(saved):
     pred, _ = saved
-    for name in ("reverify.json", "reverify_2.json", "scorecard.json", "scorecard_2.json"):
+    for name in ("reverify.json", "reverify_2.json", "scorecard.json", "scorecard_2.json", "summary.json"):
         (pred / name).write_text("{invalid old report", encoding="utf-8")
     assert reverify.reverify(pred)["summary"] == "1 of 1 quotes re-found"
     assert reverify.reverify(pred)["failures"] == []

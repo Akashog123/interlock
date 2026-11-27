@@ -81,11 +81,13 @@ Only `spec` is required. Package types: transformer, switchboard, switchgear, pa
 
 Or over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/mcp`).
 
+From Claude Desktop, a buyer can name a folder of PDFs and ask in plain words ("the supplier sent their data sheet as an alternative; can I accept it?"): the client lists the folder, calls `check_documents` and answers from `results`, with pages from both documents. To read a folder of your own, add it to `INTERLOCK_ALLOWED_DIRS` in the server's `env`.
+
 `python mock_amber.py examples/demo/project.json` starts the server as a subprocess, then plays Amber: it lists the tools, calls them in order over MCP, and narrates the result.
 
 The review UI's **Runs** page shows the same config with this checkout's path filled in (in Docker it leads with `docker compose up interlock` and the HTTP URL instead, since the container's own path is no use on your machine) (with a Copy button), the HTTP endpoint, and the server's live tool list with each tool's inputs.
 
-**How MCP is tested** (`tests/test_server.py`, run in CI): an official MCP client connects in memory, over stdio and over streamable HTTP; it lists the 8 tools, checks each publishes an output schema, calls each one and validates the structured reply against `schema.py`. A failing tool returns a structured error and the session continues. The JSON above is read from this README, checked against what the UI shows, and launched exactly as written (`uv --directory … run interlock serve`) to list the tools and call one. HTTP keeps the SDK's DNS-rebinding protection.
+**How MCP is tested** (`tests/test_server.py`, run in CI): an official MCP client connects in memory, over stdio and over streamable HTTP; it lists the 10 tools, checks each publishes an output schema, calls each one and validates the structured reply against `schema.py`. A failing tool returns a structured error and the session continues. The JSON above is read from this README, checked against what the UI shows, and launched exactly as written (`uv --directory … run interlock serve`) to list the tools and call one. HTTP keeps the SDK's DNS-rebinding protection.
 
 **Tracing.** Every tool call gets an id, which is `run.log_id` in its output. Every model call made during it, live or replayed from a recorded answer, carries that id as `call_id`, including calls made on worker threads. A tool called inside another records its parent. `logs/calls.jsonl` and `logs/llm.jsonl` keep these lines for every call on the machine; `interlock run` and the UI also write `trace.jsonl` into the run's folder, and the Runs page shows it as a timeline: each tool call with its output file, seconds, model calls, tokens and cost. Below it, **Recent MCP calls** lists the latest 50 tool calls on the machine, newest first, with their model calls: the calls Amber, Claude Desktop or the CLI made outside any project run. Traces hold ids, hashes, tokens, time, cost and errors only, never prompts or document text, and API keys are redacted.
 
@@ -106,10 +108,12 @@ The `interlock` service serves MCP over HTTP on 127.0.0.1:8765.
 | `check_submittal` | Requirements, a supplier document, the package | One finding per requirement: complies, deviates, missing or needs_human, with the supplier's quote and page. Plus the package's cited ratings |
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
 | `check_interfaces` | Package ratings and which feeds which | Seven cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
-| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run (also when a substitution comes on another manufacturer's data sheet). The rest are listed as untouched |
+| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run (also when a substitution comes on another manufacturer's data sheet). The rest are listed as untouched. In a project run, every connection is then screened again on the current packages (`interfaces_current.json`), so each screen cites the current documents; a result that differs from the untouched claim is reported |
 | `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder, optional required-on-site date, optional spec gaps | A requirement × bidder table, gaps no bidder meets, a delivery row per bidder, and either a recommended award with cited reasons or the open items that block one. When the cheapest eligible bid would be late and a dearer one would not, both options go to a person. Supplied findings are decided again in code. While any part of the spec could not be checked, the award waits for a person, with the lowest eligible bid named |
 | `date_consequence` | Required-on-site date, cited lead time and the event it counts from, review period, the package's open findings | Each item ranked by urgency: submit-by and approve-by dates, spare days, on_track, at_risk or past_order_by, the drivers with their days, and one action. Each open finding costs a revise-and-resubmit round |
-| `run_project` | A JSON project manifest | All of the above in order, saved as JSON plus an Excel report |
+| `run_project` | A JSON project manifest | All of the above in order, saved as JSON plus an Excel report. The reply also carries `results`, so a client with no file access can answer from it: every interface screen (open ones with the arithmetic and quoted inputs), the drafted study-update request, compliance counts per document (live submittal, replaced one, or bid), the first 25 items that need a person, each with the supplier's and the spec's quote and page, the award and the order dates |
+| `list_documents` | A folder | The PDFs in it (allowed folders only): name, path, pages, pages with no text layer, first line. So an agent can find which file is the spec and which is a supplier's data sheet |
+| `check_documents` | A spec PDF and page range, packages with their submittal PDFs, which feeds which | The same as `run_project`, with no manifest to write: it builds and validates one in code, as the UI's New project page does, and saves it beside the run as `project.json`. Links are never guessed |
 
 All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), so one tool's output feeds the next tool's input.
 
@@ -148,7 +152,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 475 of 475 | all |
+| Quotes re-found on their page | 496 of 496 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Recorded live on 25 Nov after the adversarial-review fixes. Every demo scorecard row passes except T2 (confidence): "under-confident: 100% correct where it states 70%"; on this set, findings scored 0.70 were right every time. On 26 Nov the label for the original transformer gained the construction input its page 2 prints ("Provide natural ester insulating fluid"), which code now reads; its result is unchanged at 57.7 kA.
@@ -192,7 +196,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live (recorded 25 Nov) | $0.148 | 173 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 173 seconds covers.** Re-recorded live on 25 Nov for USD 0.148 with 26 recorded answers, the demo replays offline with no key. The live demo run read 8 documents (30 pages): it extracted 62 requirements from the spec, checked 6 supplier documents against them (210 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 475 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
+**What 173 seconds covers.** Re-recorded live on 25 Nov for USD 0.148 with 26 recorded answers, the demo replays offline with no key. The live demo run read 8 documents (30 pages): it extracted 62 requirements from the spec, checked 6 supplier documents against them (210 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. A replay today writes 496 quotes (475 in the recorded run; since 27 Nov the screens are taken again on the substitute transformer, so they cite it, adding 21), and every one is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far (cloud, and a local open-weight model: see Private deployment).
 
@@ -253,7 +257,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py (folder-local Ollama)
-tests/           2170 tests, one file per module
+tests/           2187 tests, one file per module
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.

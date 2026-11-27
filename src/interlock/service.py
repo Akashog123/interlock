@@ -39,6 +39,7 @@ from interlock import (
     evidence,
     interfaces,
     leveling,
+    review,
     submittal,
     trace,
     units,
@@ -129,6 +130,16 @@ def _audit(tool: str, inputs: dict, output: object, run_id: str,
     trace.write(_json({"kind": "tool", **line}))
 
 
+def _doc_roots() -> list[Path]:
+    """The folders documents may be read from: the data folder, INTERLOCK_ALLOWED_DIRS, the manifest's."""
+    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
+    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
+    folder = _folder.get()
+    if folder is not None:
+        roots.append(folder)
+    return roots
+
+
 def resolve_doc(doc: str | Path) -> str:
     """Allow bare ids or resolved paths inside the configured and manifest roots."""
     if not isinstance(doc, (str, Path)) or not str(doc).strip():
@@ -136,11 +147,7 @@ def resolve_doc(doc: str | Path) -> str:
     if docs.foreign_absolute(doc):
         raise InputError("document outside allowed folders")
     path = docs.doc_path(doc)
-    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
-    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
-    folder = _folder.get()
-    if folder is not None:
-        roots.append(folder)
+    roots = _doc_roots()
     if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
         return str(path)
     # Resolve before checking containment, including symlinks and parent segments.
@@ -720,6 +727,17 @@ class ProjectRevision(TypedDict):
     package: str | None
 
 
+class ProjectResults(TypedDict):
+    """What a caller with no file access needs: screens, compliance counts, open items, award, dates."""
+    interfaces: list[dict[str, Any]]
+    study_update_request: str | None
+    compliance: list[dict[str, Any]]
+    open_items: dict[str, Any]
+    award: dict[str, Any] | None
+    dates: list[dict[str, Any]]
+    report: str | None
+
+
 class ProjectSummary(TypedDict):
     paths: list[str]
     steps: list[ProjectStep]
@@ -730,6 +748,7 @@ class ProjectSummary(TypedDict):
     error: str | None
     project: NotRequired[str]
     revisions: NotRequired[list[ProjectRevision]]
+    results: NotRequired[ProjectResults]
 
 
 type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun
@@ -918,6 +937,35 @@ class _Project:
         )
         self.screens = self.interface_run.results
 
+    def current_screens(self, chained: list[InterfaceResult]) -> list[InterfaceResult]:
+        """After a package revision, screen every connection again on the current packages (code only).
+
+        A screen a revision left untouched keeps its old result object, which cites the replaced document.
+        Screening again cites the current documents, and checks the "untouched" claim: a result that differs
+        from the carried-forward chain means a changed input was missed, so it is reported, not hidden.
+        """
+        assert self.interface_run is not None
+        current = self.save(
+            "interfaces_current",
+            check_interfaces(
+                self.screen_records(self.packages),
+                self.links,
+                series_forbidden=self.config.get("series_forbidden", False),
+                iec=self.config.get("iec", False),
+                project=self.config.get("project", ""),
+            ),
+        )
+        if current.error:
+            return chained
+        before = {_key(r): (r.state, r.result) for r in chained}
+        moved = [_key(r) for r in current.results if before.get(_key(r), (r.state, r.result)) != (r.state, r.result)]
+        if moved:
+            self.summary["steps"].append({
+                "step": "interfaces_current", "tool": "check_interfaces",
+                "error": "a revision changed " + ", ".join(moved) + " although its inputs were judged unchanged; "
+                         "review it (the current result is shown)"})
+        return current.results
+
     def replacement(self, entry: dict[str, Any], index: int) -> list[PackageRecord] | None:
         """Check a substitution and retain snapshot order for downstream rules."""
         name = entry["package"]
@@ -957,6 +1005,7 @@ class _Project:
         assert self.interface_run is not None and self.extracted is not None and (self.dest is not None)
         revisions = []
         previous = self.interface_run.results
+        replaced = False
         for index, entry in enumerate(self.config.get("changes", [])):
             after = None
             if entry.get("package"):
@@ -983,7 +1032,8 @@ class _Project:
             if after and (not revision.error):
                 self.packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
-        self.screens = previous
+                replaced = True
+        self.screens = self.current_screens(previous) if replaced else previous
         self.combined = _change_report(revisions)
         if self.combined is not None:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")
@@ -1106,6 +1156,20 @@ class _Project:
             )
         _post_steps(self.dest, self.manifest, self.config, self.summary)
 
+    def digest(self) -> None:
+        """Put the results in the reply, read back from the step files as written (what the UI reads),
+        so an MCP caller without file access can answer from the reply. Never raises."""
+        try:
+            paths = [Path(p) for p in self.summary["paths"]]
+            steps = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in paths if p.suffix == ".json"}
+            results = review.agent_results(steps, self.summary.get("project", ""),
+                                           [dict(r) for r in self.summary.get("revisions", [])])
+            report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths
+            self.summary["results"] = {**results, "report": report}  # type: ignore[typeddict-item]
+        except Exception:  # noqa: BLE001 - a summary problem must not crash a tool caller
+            self.summary["steps"].append({"step": "results", "tool": "run_project",
+                                          "error": "results summary could not be built"})
+
     def prepare(self, manifest_path: str | Path, out_dir: str | Path) -> None:
         """Validate the manifest before any project document is read."""
         self.dest = resolve_out_dir(out_dir)
@@ -1197,9 +1261,114 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
     finally:
         if project.dest is not None:
             project.proof()
+            project.digest()
         if token is not None:
             _folder.reset(token)
         if trace_token is not None:
             trace.sink.reset(trace_token)
     project.finish(manifest_path, out_dir, started)
     return summary
+
+
+MAX_LISTED = 200  # ponytail: one folder, no recursion; a project folder rarely holds more PDFs
+
+
+class ListedDocument(TypedDict):
+    name: str
+    path: str
+    pages: int
+    empty_pages: list[int]
+    title: str
+
+
+class DocumentList(TypedDict):
+    folder: str
+    documents: list[ListedDocument]
+    more: int
+    error: str | None
+
+
+def list_documents(folder: str) -> DocumentList:
+    """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
+    Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
+    out: DocumentList = {"folder": str(folder), "documents": [], "more": 0, "error": None}
+    try:
+        if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
+            raise InputError("folder outside allowed folders")
+        path = Path(folder)
+        resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
+        if not any(resolved.is_relative_to(root) for root in _doc_roots()):
+            raise InputError("folder outside allowed folders")
+        if not resolved.is_dir():
+            raise InputError("folder not found")
+        pdfs = sorted(p for p in resolved.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+        out["folder"], out["more"] = str(resolved), max(0, len(pdfs) - MAX_LISTED)
+        for pdf in pdfs[:MAX_LISTED]:
+            try:
+                pages = docs.load(pdf)
+                title = next((line.strip() for line in "\n".join(pages[:1]).splitlines() if line.strip()), "")
+                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": len(pages),
+                                         "empty_pages": docs.empty_pages(pages), "title": title[:120]})
+            except Exception:  # noqa: BLE001 - one bad file must not hide the others
+                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": 0, "empty_pages": [],
+                                         "title": "could not be read as a PDF"})
+    except InputError as exc:
+        out["error"] = str(exc)
+    return out
+
+
+class DocumentPackage(TypedDict):
+    name: str
+    type: str
+    submittal: NotRequired[str]
+    spec_section: NotRequired[str]
+
+
+class PackageLink(TypedDict):
+    from_package: str
+    to_package: str
+
+
+def check_documents(spec: str, packages: list[DocumentPackage], links: list[PackageLink] | None = None,
+                    spec_first_page: int | None = None, spec_last_page: int | None = None,
+                    project: str = "") -> ProjectSummary:
+    """Run a project from PDFs: build and validate the manifest in code (as the UI's New project does),
+    save it beside the run as project.json, and run it. Documents must be in allowed folders."""
+    started = time.perf_counter()
+    failed: ProjectSummary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "cost_known": True,
+                              "seconds": 0.0, "error": None}
+    try:
+        manifest: dict[str, Any] = {"project": str(project or "")[:200] or Path(str(spec)).stem,
+                                    "spec": {"doc": resolve_doc(spec)}}
+        if spec_first_page is not None:
+            manifest["spec"]["first_page"] = spec_first_page
+        if spec_last_page is not None:
+            manifest["spec"]["last_page"] = spec_last_page
+        manifest["packages"] = []
+        for entry in packages or []:
+            if not isinstance(entry, dict):
+                raise InputError("each package must be an object")
+            row = {"name": str(entry.get("name", "")), "type": str(entry.get("type", "")),
+                   "spec_section": str(entry.get("spec_section") or entry.get("type", ""))}
+            if entry.get("submittal"):
+                row["submittal"] = resolve_doc(str(entry["submittal"]))
+            manifest["packages"].append(row)
+        if links:
+            manifest["links"] = [{"from": str(link.get("from_package", "")), "to": str(link.get("to_package", ""))}
+                                 for link in links]
+        validate_manifest(manifest)
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", manifest["project"]).strip("-.")[:40] or "project"
+        runs = Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest, n = runs / f"{slug}-{stamp}", 1
+        while dest.exists():  # two calls in one second get two folders
+            n += 1
+            dest = runs / f"{slug}-{stamp}-{n}"
+        dest.mkdir(parents=True)
+        manifest_path = dest / "project.json"  # kept so the run can be reproduced with run_project
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (InputError, OSError) as exc:
+        failed["error"] = _plain(str(exc)) if isinstance(exc, InputError) else "run folder could not be created"
+        failed["seconds"] = time.perf_counter() - started
+        return failed
+    return run_project(manifest_path, dest)

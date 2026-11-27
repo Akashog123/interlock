@@ -1,0 +1,137 @@
+"""An MCP caller with no file access can act on a run from run_project's reply alone (FIX_PLAN F1)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from mcp import ClientSession
+from mcp.client._memory import InMemoryTransport
+from test_server import run_async
+from test_service import tmp_path as scratch_path
+
+from interlock import review, server, service
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMO = ROOT / "examples" / "demo"
+tmp_path = scratch_path
+
+
+@pytest.fixture
+def replay(monkeypatch, tmp_path):
+    """The real model class, answering only from the recorded demo cache."""
+    monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path))
+    meta = json.loads((DEMO / "recorded_cache" / "RECORDING.json").read_text(encoding="utf-8"))
+    for key, value in {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(DEMO / "recorded_cache"),
+                       "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"],
+                       "INTERLOCK_EFFORT": meta["effort"], "INTERLOCK_REASONING_EFFORT": ""}.items():
+        monkeypatch.setenv(key, value)
+
+
+def call_run_project(out: Path) -> dict:
+    async def go() -> dict:
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            reply = await session.call_tool("run_project", {"manifest_path": str(DEMO / "project.json"),
+                                                            "out_dir": str(out)})
+            assert not reply.is_error and isinstance(reply.structured_content, dict)
+            return reply.structured_content
+    return run_async(go())
+
+
+def saved_steps(summary: dict) -> dict:
+    return {Path(p).stem: json.loads(Path(p).read_text(encoding="utf-8"))
+            for p in summary["paths"] if p.endswith(".json") and not p.endswith("summary.json")}
+
+
+def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, replay):
+    summary = call_run_project(tmp_path / "out")
+    assert summary["error"] is None
+    screens = {s["rule"]: s for s in summary["results"]["interfaces"]}
+    fault = screens["fault_duty"]
+    assert (fault["state"], fault["result"], fault["limit"]) == ("INVESTIGATE", 67.8, 65.0)
+    assert "5.75 x 0.925" in fault["calc"] and fault["action"]
+    quoted = {(i["name"], i["doc"], i["page"]) for i in fault["inputs"]}
+    assert ("sccr_ka", "ours_msb1_submittal.pdf", 1) in quoted
+    assert ("impedance_pct", "ours_t1_submittal_rev1_substitution.pdf", 1) in quoted
+    assert all(i["quote"] for i in fault["inputs"])
+    assert screens["ground_fault"]["state"] == "INDETERMINATE" and screens["ground_fault"]["needs"]
+    assert "inputs" not in screens["voltage_match"]  # a PASS screen stays one line
+    assert "67.8" in summary["results"]["study_update_request"]
+    roles = {c["doc"]: (c["role"], c["bidder"], c["replaced_by"]) for c in summary["results"]["compliance"]}
+    assert roles["ours_t1_submittal_rev0.pdf"] == ("replaced", None, "ours_t1_submittal_rev1_substitution.pdf")
+    assert roles["ours_bid_b.pdf"] == ("bid", "B", None)
+    assert summary["results"]["award"]["bidder"] == "A"
+    assert summary["results"]["report"] == "interlock_report.xlsx"
+
+
+def test_open_items_are_the_review_screens_items_with_both_sides_quoted(tmp_path, replay):
+    summary = call_run_project(tmp_path / "out")
+    everything = review.review_items(saved_steps(summary))
+    shown = summary["results"]["open_items"]
+    assert shown["total"] == len(everything)
+    assert {i["key"] for i in shown["items"]} <= {i["key"] for i in everything}
+    assert sum(shown["by_tool"].values()) == len(everything)
+    assert [i["tool"] for i in shown["items"][:2]] == ["Interfaces", "Interfaces"]
+    r013 = next(i for i in shown["items"] if i["key"].endswith(":R013"))
+    assert (r013["spec_doc"], r013["spec_page"], r013["spec_quote"]) == ("ours_spec.pdf", 2, "Windings shall be copper.")
+    assert r013["quote"] == "Windings are aluminum instead of copper."
+
+
+def finding(n: int, verdict: str = "deviates") -> dict:
+    return {"requirement_id": f"R{n:03d}", "doc": "ours_sheet.pdf", "verdict": verdict, "reason": "x" * 400,
+            "evidence": {"doc": "ours_sheet.pdf", "page": 1, "quote": "q", "verified": True}}
+
+
+def test_open_items_are_capped_and_counted_and_long_text_is_cut():
+    steps = {"submittal_ours_sheet": {"doc": "ours_sheet.pdf", "findings": [finding(n) for n in range(30)]
+                                      + [finding(99, "needs_human")]}}
+    shown = review.agent_results(steps)["open_items"]
+    assert shown["total"] == 31 and shown["by_tool"] == {"Compliance": 31} and len(shown["items"]) == review.MAX_ITEMS
+    assert all(i["item"].endswith("deviates") for i in shown["items"])  # deviations before items to read
+    assert all(len(i["reason"]) == review.MAX_TEXT for i in shown["items"])
+
+
+def screen(state: str, result: float) -> dict:
+    cite = {"doc": "ours_a.pdf", "page": 1, "quote": "q", "verified": True}
+    return {"rule": "fault_duty", "from_package": "t1", "to_package": "msb1", "state": state, "result": result,
+            "limit": 65.0, "margin_pct": 1.0, "calc": "c", "confidence": 0.9, "inputs": [{"package": "t1", "name": "kva", "value": 1.0,
+                                                                           "unit": "kVA", "cite": cite}]}
+
+
+def test_the_study_request_follows_the_latest_screens_not_an_earlier_draft():
+    steps = {"interfaces": {"results": [screen("INVESTIGATE", 70.0)], "study_update_request": "old draft"},
+             "changes_0": {"rerun": [screen("PASS", 50.0)], "untouched": []}}
+    results = review.agent_results(steps)
+    assert results["interfaces"][0]["state"] == "PASS" and results["study_update_request"] is None
+
+
+def test_a_run_that_fails_early_still_replies_without_raising(tmp_path, replay):
+    summary = service.run_project(tmp_path / "ours_missing.json", tmp_path / "out")
+    assert summary["error"]
+    assert summary.get("results", {}).get("interfaces", []) == []
+
+
+def test_screens_cite_the_current_submittal_after_a_substitution(tmp_path, replay):
+    """F2: a screen the revision left untouched no longer cites the replaced submittal."""
+    summary = service.run_project(DEMO / "project.json", tmp_path / "out")
+    assert summary["error"] is None and str(tmp_path / "out" / "interfaces_current.json") in summary["paths"]
+    assert not [s for s in summary["steps"] if s.get("step") == "interfaces_current"]  # nothing moved
+    ground = next(s for s in summary["results"]["interfaces"] if s["rule"] == "ground_fault")
+    assert {i["doc"] for i in ground["inputs"] if i["package"] == "t1"} == {"ours_t1_submittal_rev1_substitution.pdf"}
+    changes = json.loads((tmp_path / "out" / "changes_1.json").read_text(encoding="utf-8"))
+    assert "ground_fault:t1->msb1" in changes["untouched"]  # the revision record keeps its meaning
+
+
+def test_a_screen_wrongly_judged_untouched_is_reported_not_hidden(tmp_path, replay, monkeypatch):
+    """If dependency metadata misses an input, the carried-forward result would be stale. Screening
+    again on the current packages catches it, uses the current result, and says so."""
+    from interlock import interfaces
+    broken = {rule: dict(io) for rule, io in interfaces.RULE_INPUTS.items()}
+    broken["fault_duty"]["from"] = {"kva"}  # forget that impedance feeds fault duty
+    monkeypatch.setattr(interfaces, "RULE_INPUTS", broken)
+    summary = service.run_project(DEMO / "project.json", tmp_path / "out")
+    fault = next(s for s in summary["results"]["interfaces"] if s["rule"] == "fault_duty")
+    assert (fault["state"], fault["result"]) == ("INVESTIGATE", 67.8)  # the current result, not 57.7 PASS
+    note = next(s for s in summary["steps"] if s.get("step") == "interfaces_current")
+    assert "fault_duty:t1->msb1" in note["error"] and "judged unchanged" in note["error"]

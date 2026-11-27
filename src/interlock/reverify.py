@@ -164,7 +164,9 @@ def reverify(pred: Path, gold: Path | None = None, *, files: Iterable[Path] | No
     total, found = 0, 0
     problems = []
     for path in files:
-        if path.suffix.lower() != ".json" or re.fullmatch(r"(?:reverify|scorecard)(?:_\d+)?\.json", path.name):
+        # Proof files and the run summary repeat quotes checked in the step outputs; counting them twice
+        # would make a re-check after the run disagree with the one made during it.
+        if path.suffix.lower() != ".json" or re.fullmatch(r"(?:reverify|scorecard|summary)(?:_\d+)?\.json", path.name):
             continue
         try:
             payload = read_json(path)
