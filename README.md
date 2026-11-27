@@ -108,7 +108,7 @@ The `interlock` service serves MCP over HTTP on 127.0.0.1:8765.
 | `check_submittal` | Requirements, a supplier document, the package | One finding per requirement: complies, deviates, missing or needs_human, with the supplier's quote and page. Plus the package's cited ratings |
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
 | `check_interfaces` | Package ratings and which feeds which | Seven cross-package screens: PASS, INVESTIGATE or INDETERMINATE, with both quotes, the arithmetic and the assumptions. A draft study-update request when anything needs investigating |
-| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run (also when a substitution comes on another manufacturer's data sheet). The rest are listed as untouched |
+| `check_changes` | Two versions of a document; earlier findings and screens | What changed (layout, value, wording), which findings moved or went stale, and only the screens touched by a changed value re-run (also when a substitution comes on another manufacturer's data sheet). The rest are listed as untouched. In a project run, every connection is then screened again on the current packages (`interfaces_current.json`), so each screen cites the current documents; a result that differs from the untouched claim is reported |
 | `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder, optional required-on-site date, optional spec gaps | A requirement × bidder table, gaps no bidder meets, a delivery row per bidder, and either a recommended award with cited reasons or the open items that block one. When the cheapest eligible bid would be late and a dearer one would not, both options go to a person. Supplied findings are decided again in code. While any part of the spec could not be checked, the award waits for a person, with the lowest eligible bid named |
 | `date_consequence` | Required-on-site date, cited lead time and the event it counts from, review period, the package's open findings | Each item ranked by urgency: submit-by and approve-by dates, spare days, on_track, at_risk or past_order_by, the drivers with their days, and one action. Each open finding costs a revise-and-resubmit round |
 | `run_project` | A JSON project manifest | All of the above in order, saved as JSON plus an Excel report. The reply also carries `results`, so a client with no file access can answer from it: every interface screen (open ones with the arithmetic and quoted inputs), the drafted study-update request, compliance counts per document (live submittal, replaced one, or bid), the first 25 items that need a person, each with the supplier's and the spec's quote and page, the award and the order dates |
@@ -152,7 +152,7 @@ All outputs are pydantic models with JSON schemas (`src/interlock/schema.py`), s
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Earlier findings a revision makes out of date, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| Quotes re-found on their page | 475 of 475 | all |
+| Quotes re-found on their page | 496 of 496 | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 
 These numbers show the pipeline works as designed on documents we wrote. They are not accuracy on real documents. Recorded live on 25 Nov after the adversarial-review fixes. Every demo scorecard row passes except T2 (confidence): "under-confident: 100% correct where it states 70%"; on this set, findings scored 0.70 were right every time. On 26 Nov the label for the original transformer gained the construction input its page 2 prints ("Provide natural ester insulating fluid"), which code now reads; its result is unchanged at 57.7 kA.
@@ -196,7 +196,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live (recorded 25 Nov) | $0.148 | 173 s |
 | Whole demo project, replayed | $0 | about 7 s |
 
-**What 173 seconds covers.** Re-recorded live on 25 Nov for USD 0.148 with 26 recorded answers, the demo replays offline with no key. The live demo run read 8 documents (30 pages): it extracted 62 requirements from the spec, checked 6 supplier documents against them (210 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. Every one of the 475 quotes in that output is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
+**What 173 seconds covers.** Re-recorded live on 25 Nov for USD 0.148 with 26 recorded answers, the demo replays offline with no key. The live demo run read 8 documents (30 pages): it extracted 62 requirements from the spec, checked 6 supplier documents against them (210 findings, each with its quote), screened the transformer–switchboard connection (fault duty, voltage, breaker sizing, ground-fault protection), worked out what 2 revisions changed and which checks they broke, levelled 3 bids on price and delivery, and ranked the schedule risk. A replay today writes 496 quotes (475 in the recorded run; since 27 Nov the screens are taken again on the substitute transformer, so they cite it, adding 21), and every one is re-found on its page by a separate check that uses no model and none of the code that accepted the quote. We have not timed a person doing the same check.
 
 Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are cached by request, so re-running unchanged documents is free. Native clients for OpenAI, Anthropic and Gemini are included; only the OpenAI-compatible path has been measured so far (cloud, and a local open-weight model: see Private deployment).
 
@@ -257,7 +257,7 @@ src/interlock/   schema (shared data contract), docs, units, evidence, extract, 
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py (folder-local Ollama)
-tests/           2170 tests, one file per module
+tests/           2187 tests, one file per module
 ```
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
