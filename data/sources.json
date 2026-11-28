@@ -95,5 +95,37 @@
     "publisher": "CWS Engineering",
     "what": "Data sheet, 750 kVA three-phase pad-mounted transformer, 12470 V delta to 480Y/277 V (1 page, Aug-25)",
     "used_for": "stand-in supplier submittal against the Burlington spec (BLIND set)"
+  },
+  {
+    "id": "osu_263600_transfer_switches",
+    "sha256": "93a0f40a28735e52a0b608f50fabd2267801d1044ab73da5441b12d928c825a0",
+    "url": "https://bid.oregonstate.edu/opportunity/viewFile/49194/Exhibit%2011-Transfer%20Switches.pdf",
+    "publisher": "Oregon State University",
+    "what": "Bid exhibit 11, Section 26 36 00 Transfer Switches (V015.22, 4 pages): contactor ATS, 480 V, 4-pole, closed transition, bypass/isolation, sequence, controller",
+    "used_for": "spec of blind set 2 (BLIND: never run before its labels are checked)"
+  },
+  {
+    "id": "cummins_nas6613_bseries_bypass",
+    "sha256": "7f669cb9bb30ee23cbb5ebf8492823ec4b9f69dd6db63637503ad8354ae6e6b0",
+    "url": "https://www.cummins.com/sites/default/files/2023-02/NAS-6613-B-Series-FGH.pdf",
+    "publisher": "Cummins Inc.",
+    "what": "Specification sheet NAS-6613 (2/2023), PowerCommand B-Series bypass-isolation transfer switch, PowerCommand 80 control, open/closed transition, 1200-3000 A (12 pages)",
+    "used_for": "supplier submittal 1 of blind set 2 (BLIND)"
+  },
+  {
+    "id": "generac_psts_1600_5000a_ct",
+    "sha256": "fcb474ae4c8b48728b1813e35a62a4e467edade83c571a396a09d46fc5fe6bf0",
+    "url": "https://generac.com/globalassets/products/business/energy-solutions/transfer-switches--controllers/industrial-transfer-switches/spec-sheets/psts-1600-5000a-closed-transition-industrial-transfer-switch-specsheet.pdf",
+    "publisher": "Generac Power Systems",
+    "what": "Spec sheet, Power Series transfer switch 1,600-5,000 A, power frame type, closed transition (5 pages)",
+    "used_for": "supplier submittal 2 of blind set 2 (BLIND)"
+  },
+  {
+    "id": "cummins_otpc_s1270",
+    "sha256": "326b994f99a2a5d4efabb17f95887c3e75ee4f8a83f9109a3b22951c7cff981a",
+    "url": "https://shop.cummins.com/SC/sfsites/c/cms/delivery/media/MCK4HQFWVPYZBBFFKGMNZKRNLKU4",
+    "publisher": "Cummins Inc.",
+    "what": "Specification sheet S-1270 (06/18), OTPC transfer switch, open and closed transition, 40-4000 A (12 pages)",
+    "used_for": "supplier submittal 3 of blind set 2 (BLIND)"
   }
 ]
