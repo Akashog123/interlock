@@ -94,8 +94,12 @@ def numeric_match(gold: dict, pred: dict) -> bool:
             if key == "value":
                 return False
             continue
-        wanted = units.parse(f"{a} {gold.get('unit') or ''}")
-        actual = units.parse(f"{b} {pred.get('unit') or ''}")
+        # Only complete structured unit fields admit ambiguous symbols; never rewrite prose.
+        time_aliases = {"s": "second", "min": "minute", "h": "hour"}
+        gold_unit = gold.get("unit") or ""
+        pred_unit = pred.get("unit") or ""
+        wanted = units.parse(f"{a} {time_aliases.get(docs.norm(gold_unit), gold_unit)}")
+        actual = units.parse(f"{b} {time_aliases.get(docs.norm(pred_unit), pred_unit)}")
         if len(wanted) != 1 or len(actual) != 1:
             return False
         target, source = wanted[0], actual[0]
@@ -107,12 +111,17 @@ def numeric_match(gold: dict, pred: dict) -> bool:
     return True
 
 
-def greedy(gold: list[dict], pred: list[dict], score: Callable[[dict, dict], float]
+def greedy(gold: list[dict], pred: list[dict], score: Callable[[dict, dict], float],
+           preference: Callable[[dict, dict], tuple[bool, ...]] | None = None,
            ) -> list[tuple[int, int]]:
-    """Match each item once, best overlap first, with stable input-order ties."""
+    """Match once, best score then optional semantic preference, with stable ties."""
     candidates = [(score(g, p), i, j) for i, g in enumerate(gold) for j, p in enumerate(pred)]
     used_gold, used_pred, matches = set(), set(), []
-    for value, i, j in sorted(candidates, key=lambda item: (-item[0], item[1], item[2])):
+    def order(item: tuple[float, int, int]) -> tuple:
+        value, i, j = item
+        return (-value, i, preference(gold[i], pred[j]) if preference else (), j)
+
+    for value, i, j in sorted(candidates, key=order):
         if value > 0 and i not in used_gold and j not in used_pred:
             matches.append((i, j))
             used_gold.add(i)
@@ -133,7 +142,18 @@ def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = No
             return 0
         return value
 
-    matches = greedy(gold, pred, score)
+    def preference(g: dict, p: dict) -> tuple[bool, ...]:
+        # A words value naming another atom in the same sentence cannot establish a kind tie.
+        same_kind = g.get("kind") == p.get("kind") and not (
+            g.get("kind") == "words" and p.get("value")
+            and overlap(g["quote"], str(p["value"])) < 0.6)
+        same_value = g.get("value") is not None and (
+            numeric_match(g, p) or all(g.get(key) == p.get(key) for key in ("value", "value_max", "unit")))
+        return (not same_kind,
+                bool(g.get("parameter")) and g["parameter"] != p.get("parameter"),
+                not same_value)
+
+    matches = greedy(gold, pred, score, preference)
     matched_gold = {i for i, _ in matches}
     for i, g in enumerate(gold):
         if i in matched_gold:
@@ -143,7 +163,7 @@ def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = No
         for j, p in enumerate(pred):
             compound = docs.norm(p["quote"])
             if quote and len(quote) < len(compound) and quote in compound and score(g, p) > 0:
-                candidates.append((g.get("kind") != p.get("kind"), len(compound), j))
+                candidates.append((preference(g, p), len(compound), j))
         if candidates:
             matches.append((i, min(candidates)[2]))
     return matches

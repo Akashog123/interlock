@@ -187,6 +187,24 @@ def test_hours_minutes_seconds(text, days):
     assert q.dim == "time" and abs(q.value - days) < 1e-12
 
 
+@pytest.mark.parametrize("text", ["5 s in prose", "5 h insulation", "5 secondsuffix", "5 hoursuffix"])
+def test_bare_time_symbols_in_prose_stay_unresolved(text):
+    q = units.parse(text)[0]
+    assert q.value is None and q.dim is None and q.reason
+
+
+def test_current_followed_by_s_is_not_seconds():
+    q = units.parse("65 kA s")[0]
+    assert (q.value, q.unit, q.dim) == (65, "kA", "current")
+
+
+@pytest.mark.parametrize("source,target,value", [("seconds", "minutes", 1 / 60),
+                                               ("minutes", "hours", 1 / 60),
+                                               ("hours", "seconds", 3600)])
+def test_existing_time_units_convert(source, target, value):
+    assert units.convert(1, source, target) == pytest.approx(value)
+
+
 @pytest.mark.parametrize("text, value, unit, dim", [
     ("1207 kPa", 1207, "kPa", "pressure"), ("175 psig", 175 * 6.894757293168, "kPa", "pressure"),
     ("50,000 pounds per square inch", 50000 * 6.894757293168, "kPa", "pressure"), ("30 MPa", 30000, "kPa", "pressure"),
