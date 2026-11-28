@@ -1,5 +1,7 @@
 <div align="center">
 
+<img alt="Interlock: packages pass alone, Interlock checks them together. A transformer and a switchboard from two suppliers, joined by a cable arcing at the fault duty of 67.8 kA into a 65 kA board." src="docs/img/00-cover.jpg" width="100%">
+
 # Interlock
 
 **Evidence-bound procurement agents for Amber.**
