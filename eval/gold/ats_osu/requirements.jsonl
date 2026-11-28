@@ -21,10 +21,10 @@
 {"id": "G021", "doc": "osu_263600_transfer_switches", "page": 1, "quote": "Load Inrush Rating: Combination, Tungsten lamp, Electric discharge lamp, inductive and resistive load.", "kind": "words", "scope": "equipment", "parameter": "inrush_rating_inductive"}
 {"id": "G022", "doc": "osu_263600_transfer_switches", "page": 1, "quote": "Load Inrush Rating: Combination, Tungsten lamp, Electric discharge lamp, inductive and resistive load.", "kind": "words", "scope": "equipment", "parameter": "inrush_rating_resistive"}
 {"id": "G023", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "480 Volts, three-phase, 60 Hz.", "kind": "numeric", "scope": "equipment", "parameter": "system_voltage", "operator": "=", "value": "480", "unit": "V"}
-{"id": "G024", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "480 Volts, three-phase, 60 Hz.", "kind": "words", "scope": "equipment", "parameter": "phases"}
+{"id": "G024", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "480 Volts, three-phase, 60 Hz.", "kind": "numeric", "scope": "equipment", "parameter": "phases", "operator": "=", "value": "3", "unit": "count"}
 {"id": "G025", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "480 Volts, three-phase, 60 Hz.", "kind": "numeric", "scope": "equipment", "parameter": "frequency", "operator": "=", "value": "60", "unit": "Hz"}
 {"id": "G026", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "Interrupting Capacity: 600 percent of continuous rating", "kind": "numeric", "scope": "equipment", "parameter": "interrupting_capacity", "operator": ">=", "value": "600", "unit": "%"}
-{"id": "G027", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "4-pole.", "kind": "numeric", "scope": "equipment", "parameter": "poles", "operator": "=", "value": "4", "unit": "poles"}
+{"id": "G027", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "4-pole.", "kind": "numeric", "scope": "equipment", "parameter": "poles", "operator": "=", "value": "4", "unit": "count"}
 {"id": "G028", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "Closed transition.", "kind": "words", "scope": "equipment", "parameter": "closed_transition"}
 {"id": "G029", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "Comply with UL, NEMA, ANSI AND NFPA", "kind": "words", "scope": "equipment", "parameter": "ul_compliance"}
 {"id": "G030", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "Comply with UL, NEMA, ANSI AND NFPA", "kind": "words", "scope": "equipment", "parameter": "nema_compliance"}
@@ -100,3 +100,5 @@
 {"id": "G100", "doc": "osu_263600_transfer_switches", "page": 3, "quote": "The following outputs shall be integrated into the electrical metering system", "kind": "words", "scope": "execution", "parameter": "metering_ats_on_emergency"}
 {"id": "G101", "doc": "osu_263600_transfer_switches", "page": 3, "quote": "Demonstrate operation of transfer switch in the presence of the facilities electrical", "kind": "words", "scope": "execution", "parameter": "system_demonstration"}
 {"id": "G102", "doc": "osu_263600_transfer_switches", "page": 4, "quote": "manufacturer shall provide factory start-up", "kind": "words", "scope": "execution", "parameter": "factory_startup"}
+{"id": "G103", "doc": "osu_263600_transfer_switches", "page": 1, "quote": "Continuous Rating: as indicated on the Drawings", "kind": "words", "scope": "equipment", "parameter": "continuous_rating"}
+{"id": "G104", "doc": "osu_263600_transfer_switches", "page": 2, "quote": "3-Cycle Withstand Current Rating (3-cycle WCR) of transfer switch shall be at least equal", "kind": "words", "scope": "equipment", "parameter": "wcr_3cycle_vs_available_fault"}
