@@ -477,7 +477,7 @@ def test_invalid_delivery_inputs_are_blocked_without_raising(problem):
 
 
 def test_no_automatic_award_while_part_of_the_spec_went_unchecked():
-    # Codex review C2: bids were only checked against the spec text the tool could read.
+    # Bids must account for spec text the tool cannot read too.
     bids = [bid("a", 100), bid("b", 200)]
     findings = {"a": [finding("a")], "b": [finding("b")]}
     gaps = ["Pages 7-9: model reply was truncated"]

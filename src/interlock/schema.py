@@ -27,7 +27,7 @@ Operator = Literal["=", ">=", "<=", "range", "standard", "text"]
 DecidedBy = Literal["code", "model", "none"]
 
 # Confidence policy. Starting points, replaced by the reliability table from
-# hand labels once eval/scorecard.py has enough labels (target 100+). Set 24 Nov from
+# hand labels once eval/scorecard.py has enough labels (target 100+). Set from
 # checked practice-set labels, four live runs, rounded to 0.05: words read by the model were
 # right 71% of the time (52/73), "not found" 82-86% (1233/1496), hand-offs 27% (29/109).
 # The blind set is the check that these were not fitted to one document.

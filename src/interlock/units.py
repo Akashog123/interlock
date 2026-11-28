@@ -154,7 +154,7 @@ def convert(value: float, unit_from: str, unit_to: str) -> float | None:
     source, target = _unit(unit_from), _unit(unit_to)
     if source is None or target is None or source[2] != target[2]:
         return None
-    # ponytail: no F<->C conversion (absolute vs rise is ambiguous); add when a caller can say which
+    # Limit: no F<->C conversion (absolute vs rise is ambiguous); add when a caller can say which
     if source[2] == "temperature" and source[1] != target[1]:
         return None
     result = value * source[0] / target[0]

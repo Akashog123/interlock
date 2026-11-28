@@ -19,7 +19,7 @@ tasks/
 **/*.xlsx
 !examples/*.xlsx
 !examples/**/*.xlsx
-# Keep the planner's offline recording in the image.
+# Keep the offline demo recording in the image.
 !examples/demo/recorded_cache/
 !examples/demo/recorded_cache/**
 ui/node_modules/

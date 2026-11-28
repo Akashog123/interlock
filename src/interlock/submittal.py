@@ -36,8 +36,8 @@ MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_
 EQUALITY_TOLERANCE = 0.005
 # Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so it
 # carries even odds, not certainty that a person is needed (that read made the 0.95 band 26-42%
-# right on the practice set, 23 Nov). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
-HANDOFF_CONFIDENCE = 0.30  # checked practice labels, 24 Nov: hand-offs matched 27% (29/109)
+# right on the practice set). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
+HANDOFF_CONFIDENCE = 0.30  # checked practice labels: hand-offs matched 27% (29/109)
 # Evidence policy: generic procurement wording does not identify a requirement.
 _STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
                "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
@@ -59,7 +59,7 @@ def _key_terms(text: str, min_len: int = 4) -> set[str]:
 
 
 _UNIT_WORDS = _key_terms("percent volt volts amps amperes hertz")
-# ponytail: a fixed list of words that turn one rating into another ("main breaker" vs "main
+# Limit: a fixed list of words that turn one rating into another ("main breaker" vs "main
 # breaker interrupting rating"); a missing role word gives a false hand-off, never a wrong verdict.
 _ROLE_WORDS = _key_terms("primary secondary interrupting withstand momentary continuous frame trip sensor "
                          "plug neutral ground closing peak forced cooled")
@@ -93,7 +93,7 @@ def _unreported_conflict(req: Requirement, doc: str, pages: list[str],
             if re.match(r"^(?:\d+[.)]\s*)?(?:exceptions?|deviations?)\b", normalized):
                 exceptions = not any(q.dim for q in quantities)
                 continue
-            # ponytail: short bare headings end an exceptions block; use layout when PDFs retain it.
+            # Limit: short bare headings end an exceptions block; use layout when PDFs retain it.
             if exceptions and re.fullmatch(r"[a-z][a-z /-]*:?", normalized) and len(normalized.split()) <= 6:
                 exceptions = False
             line_terms = _key_terms(line)
@@ -181,7 +181,7 @@ def _page_groups(pages: list[str], section: tuple[int, int] | None = None) -> li
     """Keep original page numbers when a long document (or one section of it) is searched."""
     first, last = section or (1, len(pages))
     numbered = [{"page": n, "text": pages[n - 1]} for n in range(first, last + 1)]
-    # ponytail: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
+    # Limit: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
     size = 12 if len(numbered) < 12 else 10
     return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
@@ -433,7 +433,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         return _human(req, doc, str(exc))
 
 
-# ponytail: a fixed abbreviation list for the words relevance gate only. Prefix matching was
+# Limit: a fixed abbreviation list for the words relevance gate only. Prefix matching was
 # rejected: it lets "copper" support "Copperplate" and "main" support "maintenance". Add an entry
 # when a real supplier abbreviation causes a false hand-off.
 _ABBREVIATIONS = {"auto": "automatic", "temp": "temperature", "genset": "generator",

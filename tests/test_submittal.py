@@ -214,7 +214,7 @@ def test_equivalent_candidate_units_are_not_conflicting(monkeypatch) -> None:
 
 
 def test_candidates_with_different_answers_go_to_a_person_with_both_values() -> None:
-    # Codex review C8: nominal 5.75 % complies with "= 5.75 %", tested 5.50 % does not. Which one is
+    # Nominal 5.75 % complies with "= 5.75 %", tested 5.50 % does not. Which one is
     # supplied decides the answer, so a person gets both; the fault screen keeps using the lower one.
     req = requirement(parameter="impedance_pct", value="5.75", unit="%")
     model = FakeLLM(numeric=[located(**candidate("5.75", "%", "Nominal impedance: 5.75 %.", 2),
@@ -235,7 +235,7 @@ def test_candidates_with_the_same_answer_are_decided_citing_the_one_closest_to_t
 @pytest.mark.parametrize("text", ["UL 891 certification is not provided.", "UL 891 label: optional, at extra cost.",
                                   "Testing to UL 891 available upon request."])
 def test_a_standard_denied_or_conditioned_after_its_name_goes_to_a_person(monkeypatch, text) -> None:
-    # Codex review C4: negation was only checked before the designation.
+    # Negation after the designation counts too, not only before it.
     req = requirement(kind="words", operator="standard", standard="UL 891")
     assert screen(monkeypatch, [text + PADDING], req).findings[0].verdict == "needs_human"
 
@@ -677,7 +677,7 @@ def test_real_client_backoff_then_next_batch_continues(monkeypatch, kind) -> Non
 
 
 def test_words_missing_everywhere_is_missing_not_needs_human() -> None:
-    """Planner review: an absent words requirement has no quote to verify; report it missing."""
+    """An absent words requirement has no quote to verify; report it missing."""
     req = requirement(kind="words", operator="text", value=None, unit=None)
     item = {"id": "R1", "judgment": "missing", "page": None, "quote": "",
             "confidence": 0.9, "reason": "Not stated in the document."}
@@ -687,7 +687,7 @@ def test_words_missing_everywhere_is_missing_not_needs_human() -> None:
 
 
 def test_long_submittal_is_searched_in_page_groups() -> None:
-    """Planner review: 25 pages -> 3 calls per batch, not 25."""
+    """25 pages -> 3 calls per batch, not 25."""
     pages = [f"Page {n} text of a long supplier submittal volume." for n in range(1, 26)]
     groups = submittal._page_groups(pages)
     assert [len(g) for g in groups] == [10, 10, 5]
@@ -771,7 +771,7 @@ def test_parallel_calls_preserve_sequential_results(monkeypatch, tool, batch_err
 
 
 def test_blank_page_hands_off_only_what_was_not_found(monkeypatch) -> None:
-    """Planner review (demo run): one blank page turned all 23 switchboard findings into hand-offs."""
+    """Demo run: one blank page must not turn all 23 switchboard findings into hand-offs."""
     pages = ["Capacity Rating: 500 kVA" + PADDING, ""]
     found = screen(monkeypatch, pages, model=FakeLLM(numeric=[located(**candidate("500"))])).findings[0]
     assert found.verdict == "complies"
@@ -1186,7 +1186,7 @@ def test_a_single_rating_with_a_tolerance_is_still_a_rating():
 
 
 def test_a_number_the_model_would_judge_goes_to_a_person(monkeypatch) -> None:
-    # Codex review C3: "10 psia" is kept as words (code cannot read psia); the model must not decide 5 < 10.
+    # "10 psia" is kept as words (code cannot read psia); the model must not decide 5 < 10.
     req = requirement(kind="words", operator="text", value="10", quote="Pressure must be 10 psia minimum.")
     model = FakeLLM(words=[{"id": "R1", "judgment": "complies", "confidence": 0.9, "reason": "ok", "page": 1,
                             "quote": "Pressure supplied: 5 psia."}])
@@ -1195,7 +1195,7 @@ def test_a_number_the_model_would_judge_goes_to_a_person(monkeypatch) -> None:
 
 
 def test_a_supplied_numeric_verdict_is_decided_again_in_code() -> None:
-    # Codex review C5: over MCP a caller can send "complies" with a quote that says 1500 kVA against >= 3000.
+    # Over MCP a caller can send "complies" with a quote that says 1500 kVA against >= 3000.
     req = requirement(operator=">=", value="3000")
     pages = ["Capacity Rating: 1500 kVA" + PADDING]
     forged = submittal.Finding(requirement_id="R1", doc="ours_supplier", verdict="complies", confidence=0.95,
@@ -1211,7 +1211,7 @@ def test_a_supplied_numeric_verdict_is_decided_again_in_code() -> None:
 # --- CF1: yes/no ratings are read by code from the pages, not only where the model points ---------------------
 
 def test_construction_is_read_from_the_page_when_the_model_returns_nothing(monkeypatch) -> None:
-    # 25 Nov recording: same request as 24 Nov, but the model returned no construction line.
+    # A recorded run repeated the same request, but the model returned no construction line.
     page = "Capacity Rating: 3000 kVA\nProvide natural ester insulating fluid." + PADDING
     monkeypatch.setattr(docs, "load", lambda doc: [page])
     record, notes = submittal.build_package("ours", "ours_package", "transformer", FakeLLM(ratings=[]))

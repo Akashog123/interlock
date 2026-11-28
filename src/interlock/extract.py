@@ -325,7 +325,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         return reject("quote does not contain the proposed standard")
     # A table cell repeated on its page (identical schedule rows) cannot say which row it is.
     repeats = docs.norm(page_text).count(docs.norm(proposal.quote))
-    # ponytail: 40 characters marks a table cell; a repeated sentence applies the same everywhere.
+    # Limit: 40 characters marks a table cell; a repeated sentence applies the same everywhere.
     if repeats > 1 and len(docs.norm(proposal.quote)) <= 40:
         result.needs_human.append(f"{item.id} on page {item.page}: quote appears {repeats} times on the page; "
                                   "confirm which row or item it belongs to")

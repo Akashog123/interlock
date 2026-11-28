@@ -24,7 +24,7 @@ jobs:
           INTERLOCK_OFFLINE: "1"
 
   # The README's Docker path, as a judge runs it: build the image and replay the demo inside it.
-  # Catches build-only breaks the Python job cannot see (27 Nov: LICENSE was not copied in).
+  # Catches build-only breaks the Python job cannot see (a missing LICENSE once broke only the image build).
   docker:
     runs-on: ubuntu-latest
     steps:

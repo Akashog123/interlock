@@ -275,7 +275,7 @@ assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
 assert.doesNotMatch(unreadableHtml, new RegExp(`${quoteCount}|0 of 0|Not re-verified|No labelled set`))
 assert.match(render(Overview, { run: unreadableProof, onRetry() {} }), /not checked/)
-console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
+console.log('Render checks passed: proof placement, all value formats, status tones, reliability, ' +
   'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
 
 // New interface names must survive transport validation and the actual screen render.
@@ -317,9 +317,9 @@ globalThis.matchMedia = () => ({ matches: true })
 assert.match(render(ConnectionMap, { rows: latestInterfaces(newRules),
   records: [newRules.steps.submittal_transfer.package], onSelect() {} }), /transfer switch/)
 globalThis.matchMedia = () => ({ matches: false })
-console.log('T22 checks passed: both new rules validate and render; transfer switch and all five parameter labels render.')
+console.log('Checks passed: both new rules validate and render; transfer switch and all five parameter labels render.')
 
-// T23: one CSS-responsive DOM, one package pair, and all four selectable rules.
+// One CSS-responsive DOM, one package pair, and all four selectable rules.
 const mapRows = latestInterfaces(decoded.data)
 const records = Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : [])
 const mapProps = { rows: mapRows, records, selected: 'fault_duty:t1->msb1', onSelect() {} }
@@ -392,7 +392,7 @@ for (const Component of [Overview, Interfaces]) {
 }
 assert.match(overview, /title="Needs a person">Needs person/)
 assert.equal((overview.match(/<h1>/g) ?? []).length, 1)
-console.log('T23 render checks passed: grouped directions, CSS map, selection, compact notes, revisions and evidence gates.')
+console.log('Render checks passed: grouped directions, CSS map, selection, compact notes, revisions and evidence gates.')
 
 // The shell owns one theme state; controlled Radix triggers keep dialog focus restoration.
 const { default: App } = await import('../src/app/app.tsx')
@@ -409,9 +409,9 @@ globalThis.matchMedia = () => ({ matches: true })
 assert.match(render(App, {}), /Switch to light theme/)
 globalThis.matchMedia = () => ({ matches: false })
 assert.match(render(ShowPage, { cite: quote }), /aria-haspopup="dialog"/)
-console.log('T23 shell checks passed: page heading, loading card, menu/page triggers and OS theme defaults.')
+console.log('Shell checks passed: page heading, loading card, menu/page triggers and OS theme defaults.')
 
-// T24: the port keeps evidence gates, route selections and clear action placement.
+// The port keeps evidence gates, route selections and clear action placement.
 const complianceProps = { run: decoded.data, onRetry() {}, onReviewed() {}, query: new URLSearchParams({
   step: 'submittal_ours_t1_submittal_rev1_substitution', req: 'R013',
 }) }
@@ -552,10 +552,10 @@ assert.match(switcher, new RegExp(`>${longProject} · 18 Nov 2026, 14:02</`))
 const createdSwitcher = render(RunSwitcher, { selected: 'ours-created', created: { id: 'ours-created', project: longProject },
   onClose() {}, resource: { result: { data: [] }, retry() {} } })
 assert.match(createdSwitcher, new RegExp(`title="${longProject}"`))
-console.log('T24 render checks passed: selectors, evidence order, filters, evidence gates, ' +
+console.log('Render checks passed: selectors, evidence order, filters, evidence gates, ' +
   'queue actions, change cap, bid sources and boolean inputs.')
 
-// T33: the request is server text, confidence is visible, and an unset price is not free.
+// The request is server text, confidence is visible, and an unset price is not free.
 assert.ok(interfaceHtml.includes(serverDraft))
 const legacyDraft = structuredClone(decoded.data)
 delete legacyDraft.steps.changes_1.study_update_request
@@ -581,7 +581,7 @@ disclosed.steps.extract.requirements.forEach(requirement => { requirement.confid
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence 0</)
 disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = null })
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence not recorded/)
-console.log('T33 render checks passed: server drafts, revision selection, confidence and unknown prices.')
+console.log('Render checks passed: server drafts, revision selection, confidence and unknown prices.')
 
 // Synthetic fields cover cases the tracked recording does not contain.
 const Schedule = (await import('../src/screens/schedule.tsx')).default
@@ -654,7 +654,7 @@ for (const [step, corrupt] of [
   assert.ok((await getRun('reference')).data.steps[step].error)
 }
 globalThis.fetch = originalFetch
-console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
+console.log('Render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
 
 // CF3: every decision carries a person's name.
 {

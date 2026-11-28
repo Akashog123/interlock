@@ -120,7 +120,7 @@ def test_nonfinite():
 @pytest.mark.parametrize("text", ["65,000 rms symmetrical amperes", "65,000 symmetrical amperes",
                                   "65,000 rms amperes", "65 kA rms symmetrical", "65,000 amperes rms symmetrical"])
 def test_short_circuit_qualifier_between_number_and_unit(text):
-    """Planner review (EBMUD p98): 'fully rated for a short circuit current of 65,000 rms
+    """EBMUD p98: 'fully rated for a short circuit current of 65,000 rms
     symmetrical amperes' must parse as 65 kA; it is the input of the fault-duty screen."""
     q = parse_value(text, "current")
     assert q is not None and q.value == 65 and q.unit == "kA"
@@ -329,6 +329,6 @@ def test_values_of_different_kinds_joined_by_to_are_two_values():
     ("kVA delta", None), ("kg wye", None), ("Wye", None),
 ])
 def test_a_winding_connection_after_a_voltage_unit_is_not_part_of_the_unit(unit, expected):
-    """Live EBMUD run, 27 Nov: a data sheet's "480 / 277 V Wye" came back with unit "V Wye" and the
+    """Found on a live EBMUD run: a data sheet's "480 / 277 V Wye" came back with unit "V Wye" and the
     transformer's secondary voltage was rejected, so every interface screen waited on it."""
     assert canonical_unit(unit) == expected

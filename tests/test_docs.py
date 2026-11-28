@@ -203,7 +203,7 @@ def test_docs_self_check_moved_from_module():
 
 
 def test_repeated_ratings_are_not_mistaken_for_page_headers():
-    # Codex review C15: digit masking made "SCCR: 65 kA" / "50 kA" / "42 kA" one header and removed all three.
+    # Digit masking must keep "SCCR: 65 kA" / "50 kA" / "42 kA" as distinct ratings, not headers.
     pages = [f"Section 26 24 13 - {i}\nSCCR: {v} kA\nThe board shall be rated {v} kA.\nPage {i} of 3"
              for i, v in enumerate((65, 50, 42), 1)]
     kept = docs.strip_running(pages, docs.running_keys(pages))

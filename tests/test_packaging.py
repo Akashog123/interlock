@@ -47,7 +47,8 @@ def test_docker_copies_only_allowed_inputs() -> None:
         if line.startswith("COPY ") and "--from=" not in line:
             sources.update(word for word in line.split()[1:-1] if not word.startswith("--"))
     assert sources == allowed
-    # `uv sync` in the image fails if a file pyproject.toml names is missing (27 Nov: LICENSE was).
+    # `uv sync` in the image requires every file pyproject.toml names.
+    # A missing LICENSE once broke the image build.
     import tomllib
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert set(project.get("license-files", [])) | {"README.md"} <= sources

@@ -697,7 +697,7 @@ def test_recorded_real_document(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_parallel_batches_account_every_unit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Planner review: batches run concurrently; every unit is still accounted exactly once."""
+    """Batches run concurrently; every unit is still accounted exactly once."""
     import threading
 
     monkeypatch.setenv("INTERLOCK_CONCURRENCY", "4")
@@ -716,7 +716,7 @@ def test_parallel_batches_account_every_unit(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_list_markers_are_not_text_units() -> None:
-    """Planner review: 'A.', '1.' and '1.2' attach to the text after them."""
+    """'A.', '1.' and '1.2' attach to the text after them."""
     fake = FakeClient(lambda items: classified(items))
     text = "1.2 GENERAL\nA.\nThe transformer shall be rated 500 kVA.\nB.\n1.\nProvide a nameplate on the enclosure door."
     result = extract.extract_requirements(document(text), llm=llm.LLM(client=fake))
@@ -731,7 +731,7 @@ def test_list_markers_are_not_text_units() -> None:
     ("primary_bil", "45", [("primary_bil", "45")]),
 ])
 def test_same_dimension_values_are_not_split_into_one_parameter(parameter, value, expected) -> None:
-    """Planner review (real run on EBMUD p88): 'Primary: 45 kV b) Secondary: 30 kV' must not
+    """EBMUD p88: 'Primary: 45 kV b) Secondary: 30 kV' must not
     produce secondary_bil = 45 kV. Only the proposed value is kept for its parameter."""
     quote = "Basic Impulse Insulation Level (BIL): a) Primary: 45 kV b) Secondary: 30 kV"
     result = run(proposed(quote, parameter=parameter, value=value, unit="kV"))
@@ -739,8 +739,8 @@ def test_same_dimension_values_are_not_split_into_one_parameter(parameter, value
 
 
 def test_standard_qualifying_a_value_is_attached_not_separate() -> None:
-    """Planner review (demo run): 'tolerance per IEEE C57.12.00' qualifies the 5.75 percent value.
-    As its own requirement it made every bid 'missing' and blocked the award."""
+    """Demo run: 'tolerance per IEEE C57.12.00' qualifies the 5.75 percent value.
+    Keeping it with the value avoids marking every bid 'missing' and blocking the award."""
     quote = "Impedance shall be 5.75 percent minimum, tolerance per IEEE C57.12.00."
     proposals = [proposed(quote, parameter="impedance_pct", value="5.75", unit="%", operator=">="),
                  proposed(quote, parameter="impedance_tolerance_standard", kind="words", operator="standard",
@@ -767,7 +767,7 @@ def test_standalone_standard_stays_a_requirement() -> None:
     ("Capacity Rating: 500 kVA", "500", "kVA", "="),
 ])
 def test_withstand_ratings_are_minimums(quote, value, unit, expected) -> None:
-    """Planner review (EBMUD p98): a 100 kA board meets a 65 kA requirement; '=' would flag it."""
+    """EBMUD p98: a 100 kA board meets a 65 kA requirement; '=' would flag it."""
     result = run(proposed(quote, value=value, unit=unit))
     assert [(r.kind, r.operator) for r in result.requirements] == [("numeric", expected)]
 
@@ -931,7 +931,7 @@ class DownClient:
 
 
 def test_an_unreachable_model_is_a_run_error_not_a_page_of_hand_offs() -> None:
-    # 26 Nov live run: the proxy was down, every request failed, and the run still finished "done" with
+    # Found on a live run: the proxy was down, every request failed, and the run still finished "done" with
     # 417 hand-offs and no error. A person must be told the model could not be reached, and what to check.
     pages = [f"Section text {n}: the transformer shall be rated as scheduled for this project." for n in range(3)]
     down = DownClient()

@@ -225,7 +225,7 @@ export function wordDiff(change: Change): DiffWord[] {
   const split = (text: string) => text.match(/\S+/g) ?? []
   const old = split(change.old?.text ?? change.removed_words)
   const next = split(change.new?.text ?? change.added_words)
-  // ponytail: one million LCS cells, use linear-space diff if long clauses need finer marks.
+  // Limit: one million LCS cells, use linear-space diff if long clauses need finer marks.
   if (old.length * next.length > 1_000_000) return [...old.map(text => ({ kind: 'removed' as const, text })), ...next.map(text => ({ kind: 'added' as const, text }))]
   const lengths = Array.from({ length: old.length + 1 }, () => new Uint32Array(next.length + 1))
   for (let i = old.length - 1; i >= 0; i--) for (let j = next.length - 1; j >= 0; j--) lengths[i][j] = old[i] === next[j] ? lengths[i + 1][j + 1] + 1 : Math.max(lengths[i + 1][j], lengths[i][j + 1])

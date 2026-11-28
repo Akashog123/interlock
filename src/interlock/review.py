@@ -133,7 +133,7 @@ def open_decisions(steps: dict[str, Step], reviews: list[Step]) -> list[dict[str
     return out
 
 
-MAX_ITEMS = 25  # ponytail: first 25 open items in the MCP reply; the workbook and UI hold the rest
+MAX_ITEMS = 25  # Limit: first 25 open items in the MCP reply; the workbook and UI hold the rest
 MAX_TEXT = 300
 
 

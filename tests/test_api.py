@@ -611,7 +611,7 @@ def test_mcp_card_on_a_local_checkout_uses_its_own_path(client, monkeypatch):
 
 
 def test_a_run_in_progress_says_so_instead_of_not_found(client, tmp_path, monkeypatch):
-    # Live check 27 Nov: opening a running project gave "HTTP 404" until its summary was written.
+    # Found on a live run: opening a running project gave "HTTP 404" until its summary was written.
     (tmp_path / "runs" / "busy").mkdir()
     monkeypatch.setattr(api, "_jobs", {"busy": {"state": "running", "manifest": "m.json", "error": None}})
     got = client.get("/api/runs/busy")

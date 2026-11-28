@@ -111,7 +111,7 @@ assert.equal(latestReview([
   { key: 'test', decision: 'override', time: '2026-11-19', note: '', reviewer: '' },
   { key: 'test', decision: 'accept', time: '2026-11-18', note: '', reviewer: '' },
 ], 'test')?.decision, 'override')
-// F2: after a package revision the latest view uses the screens taken again on the current packages,
+// After a package revision the latest view uses the screens taken again on the current packages,
 // so a screen the revision left untouched cites the current submittal, and keeps its "unchanged" label.
 {
   const latest = latestInterfaces(run)
@@ -187,7 +187,7 @@ assert.equal(runIssues({ ...empty, summary: { steps: [{ step: 'extract', tool: '
 assert.equal(updatedWords('2026-11-18T14:02:00'), '18 Nov 2026, 14:02')
 assert.equal(updatedWords(undefined), '—')
 assert.equal(demoName(new Date('2026-11-18T14:02:00')), 'demo-20261118-1402')
-console.log('T18 checks passed: word diff, revisions, inbox order and reviews, bid matrix, prices, citations and run usage.')
+console.log('Checks passed: word diff, revisions, inbox order and reviews, bid matrix, prices, citations and run usage.')
 
 for (const change of [...steps.changes_0.changes, ...steps.changes_1.changes]) {
   const parts = wordDiff(change)
@@ -249,7 +249,7 @@ assert.equal(openItems(outOfOrder).length, all.length - 1)
 const eight = structuredClone(levelOnly)
 for (const row of (eight.steps.level as LevelResult).rows) row.cells = Array.from({ length: 8 }, (_, index) => ({ ...row.cells[index % row.cells.length], bidder: String(index) }))
 assert.equal(bidMatrix(eight).bidders.length, 8)
-console.log('T18 edge checks passed: repeated/added/removed words, refused revisions, level-only links, shared gaps, absent cells, unknown units, zero prices and skipped steps.')
+console.log('Edge checks passed: repeated/added/removed words, refused revisions, level-only links, shared gaps, absent cells, unknown units, zero prices and skipped steps.')
 
 assert.deepEqual(rows.map(row => row.name), ['msb1', 't1'])
 const currentT1 = rows.find(row => row.name === 't1')!
@@ -310,7 +310,7 @@ assert.equal(runCost({ cost_usd: 0, cost_known: true }), 'USD 0.000')
 assert.equal(toolUsage(unknownCost).find(row => row.tool === 'extract_requirements')?.costKnown, false)
 assert.equal(runCost({}, {}), '—')
 assert.equal(runCost(run.summary, run.steps), 'Replayed from recorded answers')
-console.log('T19 checks passed: decision-only queue and priority, run notes, current packages, bid separation, human labels, project/date and replay accounting.')
+console.log('Checks passed: decision-only queue and priority, run notes, current packages, bid separation, human labels, project/date and replay accounting.')
 
 const legacy = structuredClone(run)
 delete legacy.steps.reverify
@@ -331,10 +331,10 @@ assert.deepEqual(runNotes(proofDiagnostics), runNotes(legacy))
 assert.deepEqual(runIssues(proofDiagnostics), runIssues(legacy))
 assert.equal(errorCount(proofDiagnostics.summary, proofDiagnostics.steps), errorCount(legacy.summary, legacy.steps))
 assert.equal(runCost(proofDiagnostics.summary, proofDiagnostics.steps), runCost(legacy.summary, legacy.steps), 'Proof metadata cannot change the cost cell')
-console.log('T21 accounting checks passed: tool usage, error counts, notes, submittals, changes and replay costs ignore proof files.')
+console.log('Accounting checks passed: tool usage, error counts, notes, submittals, changes and replay costs ignore proof files.')
 
 
-// T23: formatting preserves zero, missing values and rule-specific units.
+// Formatting preserves zero, missing values and rule-specific units.
 const { interfaceUnit, interfaceValue } = await import('./derive.ts')
 const displayRow = latestInterfaces(run)[0]
 assert.equal(interfaceValue({ ...displayRow, result: 67.8, limit: 65 }), '67.8 / 65 kA')
@@ -344,13 +344,13 @@ assert.equal(interfaceValue({ ...displayRow, result: 0, limit: 0 }), '0 / 0 kA')
 assert.equal(interfaceValue({ ...displayRow, state: 'INDETERMINATE', result: null }), 'inputs missing')
 assert.equal(interfaceValue({ ...displayRow, state: 'PASS', result: null, limit: null }), 'no numeric limit')
 assert.equal(interfaceValue({ ...displayRow, state: 'PASS', limit: null }), 'no numeric limit')
-console.log('T23 formatting checks passed: units, numeric limits, zero and missing inputs.')
+console.log('Formatting checks passed: units, numeric limits, zero and missing inputs.')
 for (const rule of ['fault_duty', 'generator_ats'] as const) assert.equal(interfaceUnit(rule), 'kA')
 for (const rule of ['secondary_protection', 'voltage_match', 'ups_bypass', 'chiller_feeder', 'ground_fault'] as const) {
   assert.equal(interfaceUnit(rule), '')
 }
 
-// T24: boolean inputs are answers, and screening summaries never call them UI screens.
+// Boolean inputs are answers, and screening summaries never call them UI screens.
 const { inputValue, interfaceFinding } = await import('./derive.ts')
 assert.equal(inputValue(0, 'bool'), 'No')
 assert.equal(inputValue(1, 'bool'), 'Yes')
@@ -365,12 +365,12 @@ assert.match(interfaceFinding(0, 4), /0 of 4 interface screenings need/)
 assert.match(interfaceFinding(2, 4), /2 of 4 interface screenings need/)
 assert.match(interfaceFinding(1, 1), /1 of 1 interface screening needs/)
 assert.match(interfaceFinding(0, 0), /0 of 0 interface screenings need/)
-console.log('T24 formatting checks passed: boolean answers, units, zero and screening plurals.')
+console.log('Formatting checks passed: boolean answers, units, zero and screening plurals.')
 const { runLabel } = await import('./derive.ts')
 assert.equal(runLabel({ project: 'Example', updated: '2026-11-18T14:02:00' }), 'Example · 18 Nov 2026, 14:02')
 assert.equal(runLabel({ project: 'Example' }), 'Example')
 
-// T39: urgency, delivery trade-offs and recordings before the schedule extension.
+// Urgency, delivery trade-offs and recordings before the schedule extension.
 const dateRow = (item: string, state: DateResult['state'], rank?: number): DateResult => ({
   item, state, rank, order_by_earliest: '2026-11-01', order_by_latest: '2026-11-21',
   spare_days_min: state === 'on_track' ? 2 : -10, spare_days_max: state === 'past_order_by' ? -2 : 10,
@@ -414,7 +414,7 @@ assert.deepEqual(scheduleFindings(run, { ...findingDate, drivers: ['Review unkno
 assert.deepEqual(scheduleScreens(run, { ...findingDate, drivers: ['1 resubmittal(s) for open findings R013, fault duty screen t1->msb1 (21 days)'] }).map(row => row.rule), ['fault_duty'])
 assert.deepEqual(scheduleScreens(run, findingDate), [])
 assert.equal(parseRoute(href('ours', 'schedule'))?.screen, 'schedule')
-console.log('T39 derive checks passed: three states, rank, action, stated dates, finding links, trade-off and old runs.')
+console.log('Derive checks passed: three states, rank, action, stated dates, finding links, trade-off and old runs.')
 
 // Batch B: extracted display rules preserve their boundary and empty-input cases.
 import { awardText, percent, scoreValue, savedCost, mergeDiffRun, interfaceLabel, stripPrefix,

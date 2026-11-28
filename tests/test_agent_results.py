@@ -1,4 +1,4 @@
-"""An MCP caller with no file access can act on a run from run_project's reply alone (FIX_PLAN F1)."""
+"""An MCP caller with no file access can act on a run from run_project's reply alone."""
 from __future__ import annotations
 
 import json
@@ -113,7 +113,7 @@ def test_a_run_that_fails_early_still_replies_without_raising(tmp_path, replay):
 
 
 def test_screens_cite_the_current_submittal_after_a_substitution(tmp_path, replay):
-    """F2: a screen the revision left untouched no longer cites the replaced submittal."""
+    """A screen the revision left untouched no longer cites the replaced submittal."""
     summary = service.run_project(DEMO / "project.json", tmp_path / "out")
     assert summary["error"] is None and str(tmp_path / "out" / "interfaces_current.json") in summary["paths"]
     assert not [s for s in summary["steps"] if s.get("step") == "interfaces_current"]  # nothing moved
