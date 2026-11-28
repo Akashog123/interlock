@@ -1302,7 +1302,7 @@ def test_words_property_support(monkeypatch, required, parameter, quote, verdict
                 finding.reason == f"the cited text does not state {parameter.replace('_', ' ') or required}; check it")
 
 
-@pytest.mark.parametrize("marker", ["option", "optional", "available", "kit", "at extra cost", "upon request"])
+@pytest.mark.parametrize("marker", ["option", "optional", "available as an option", "kit", "at extra cost", "upon request"])
 @pytest.mark.parametrize("supplied", [False, True])
 def test_words_option_scope(monkeypatch, marker, supplied) -> None:
     req = requirement(kind="words", operator="text", quote="Permanent magnet excitation", parameter="pmg_excitation")
@@ -1394,3 +1394,217 @@ def test_scope_words_do_not_deny_a_standard():
     assert not submittal._DENIED.search("listed, available in three frame sizes")
     assert submittal._OPTIONAL.search("pmg excitation available as an option")
     assert submittal._DENIED.search("ul 891 label optional")
+
+@pytest.mark.parametrize("parameter,quote", [
+    ("ethernet_connectivity", "Ethernet connectivity is a configurable option"),
+    ("lonworks_communication", "LonWorks communication via optional module"),
+    ("maintenance_selector_switch", "Maintenance selector switch (configurable option)"),
+])
+def test_missing_optional_property(monkeypatch, parameter, quote) -> None:
+    req = requirement(kind="words", parameter=parameter, quote=parameter.replace("_", " "))
+    model = FakeLLM(words=[{"id": "R1", "judgment": "missing", "confidence": .9,
+                           "reason": "absent", "quote": ""}])
+    finding = screen(monkeypatch, [quote + PADDING], req, model).findings[0]
+    assert finding.verdict == "needs_human"
+    assert finding.reason == "offered as an option; confirm it is in the quoted scope"
+    assert finding.decided_by == "code" and finding.confidence == submittal.HANDOFF_CONFIDENCE
+    assert finding.evidence.quote == quote and finding.evidence.verified
+
+
+@pytest.mark.parametrize("quote", ["Ethernet connectivity is standard", "Optional copper winding",
+                                  "Ethernetology connectivity option"])
+def test_missing_optional_near_misses(monkeypatch, quote) -> None:
+    req = requirement(kind="words", parameter="ethernet", quote="Ethernet shall be provided")
+    model = FakeLLM(words=[{"id": "R1", "judgment": "missing", "confidence": .9,
+                           "reason": "absent", "quote": ""}])
+    assert screen(monkeypatch, [quote + PADDING], req, model).findings[0].verdict == "missing"
+
+
+@pytest.mark.parametrize("quote", [
+    "Continuous Rating: as indicated on the Drawings",
+    "at least equal to available fault current shown at the transfer switch on the one-line drawing",
+    "Rating as scheduled", "Rating as shown on the plans", "Rating where specified in the schedule",
+])
+def test_drawings_deferral_preserves_search(monkeypatch, quote) -> None:
+    model = FakeLLM()
+    finding = screen(monkeypatch, ["Capacity Rating: 1500 kVA" + PADDING],
+                     requirement(quote=quote), model).findings[0]
+    assert finding.verdict == "needs_human"
+    assert finding.reason == ("the required value is on the drawings, which are not in this document set; "
+                              "confirm against them")
+    assert finding.decided_by == "code" and finding.confidence == submittal.HANDOFF_CONFIDENCE
+    assert any(c["shape"] == "Locations" for c in model.calls)
+
+
+@pytest.mark.parametrize("quote", ["drawings shall be submitted", "shop drawings",
+                                  "Rating indicated on the nameplate", "As specified: 500 kVA"])
+def test_drawings_deferral_near_misses(monkeypatch, quote) -> None:
+    finding = screen(monkeypatch, ["Capacity Rating: 1500 kVA" + PADDING],
+                     requirement(quote=quote)).findings[0]
+    assert finding.verdict == "deviates"
+
+
+@pytest.mark.parametrize("prefix", ["Up to", "maximum", "max.", "not exceeding", "<=", "\u2264"])
+@pytest.mark.parametrize("unit,required,operator,expected", [
+    ("VAC", "480", "=", "complies"), ("VAC", "601", "=", "deviates"),
+    ("VAC", "480", ">=", "complies"), ("kVA", "480", "=", "needs_human"),
+    ("kVA", "480", ">=", "needs_human"), ("kVA", "600", "<=", "complies"),
+    ("kVA", "480", "<=", "deviates"), ("kVA", "480", "range", "needs_human"),
+])
+def test_ceiling_comparison_and_bare_evidence(monkeypatch, prefix, unit, required, operator, expected) -> None:
+    quote = f"Rating: {prefix} 600 {unit}"
+    req = requirement(value=required, value_max="700", unit=unit, operator=operator,
+                      parameter="voltage" if unit == "VAC" else "capacity")
+    model = FakeLLM(numeric=[located(value=f"{prefix} 600", unit=unit, quote=quote)])
+    finding = screen(monkeypatch, [quote + PADDING], req, model).findings[0]
+    assert finding.verdict == expected
+    assert finding.evidence.value == "600"
+    assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING], "600", unit).ok
+
+
+def test_ceiling_package_is_not_system_voltage(monkeypatch) -> None:
+    quote = "1,600 - 5,000 A, Up to 600 VAC, 50/60 Hz"
+    model = FakeLLM(ratings=[{"name": "voltage_v", **candidate("Up to 600", "VAC", quote)}])
+    monkeypatch.setattr(docs, "load", lambda doc: [quote + PADDING])
+    record, notes = submittal.build_package("ours_supplier", "ours", "ats", model)
+    assert record.values["voltage_v"] is None
+    assert any("maximum" in note and "voltage_v" in note for note in notes)
+
+
+@pytest.mark.parametrize("kind,decided_by", [("words", "model"), ("numeric", "code"), ("words", "none")])
+def test_optional_scan_all_missing_and_best_line(kind, decided_by) -> None:
+    req = requirement(kind=kind, parameter="maintenance_selector_switch", quote="Maintenance selector switch")
+    pages = ["Maintenance selector option\nMaintenance selector switch kit" + PADDING,
+             "Maintenance selector switch optional" + PADDING]
+    missing = submittal._missing(req, "ours", decided_by)
+    finding = submittal._missing_option(req, missing, pages)
+    assert finding.verdict == "needs_human" and finding.decided_by == "code"
+    assert finding.evidence.page == 1 and finding.evidence.quote == "Maintenance selector switch kit"
+    assert submittal._missing_option(req, missing, ["Optional unrelated property" + PADDING]) is missing
+    positive = missing.model_copy(update={"verdict": "deviates"})
+    assert submittal._missing_option(req, positive, pages) is positive
+
+
+def test_ceiling_bare_model_value_converted_and_independently_verified(monkeypatch) -> None:
+    from interlock import reverify
+    quote = "Voltage rating up to 0.6 kV"
+    pages = [quote + PADDING]
+    model = FakeLLM(numeric=[located(value="0.6", unit="kV", quote=quote)])
+    finding = screen(monkeypatch, pages, requirement(value="480", unit="V", parameter="voltage"), model).findings[0]
+    assert finding.verdict == "complies" and finding.evidence.value == "0.6"
+    monkeypatch.setattr(reverify, "pages_for", lambda doc, gold: pages)
+    assert reverify.verify_citation(finding.evidence.model_dump(), {}) is None
+
+
+def test_optional_missing_with_blank_page_stays_handoff(monkeypatch) -> None:
+    req = requirement(kind="words", parameter="ethernet", quote="Ethernet connectivity")
+    model = FakeLLM(words=[{"id": "R1", "judgment": "missing", "confidence": .9,
+                           "reason": "absent", "quote": ""}])
+    finding = screen(monkeypatch, ["Ethernet option" + PADDING, ""], req, model).findings[0]
+    assert finding.verdict == "needs_human" and "no text layer" in finding.reason
+
+
+@pytest.mark.parametrize("quote", [
+    "Suitable for use in emergency, legally required and optional standby applications",
+    "Power when transferring between available sources",
+    "Switches are available in closed transition operations",
+    "Available fault current: 65 kA", "Install as shown on the drawings",
+])
+def test_revision_option_near_misses(quote) -> None:
+    req = requirement(parameter="emergency_transfer_adjustable_time_delay",
+                      quote="After adjustable time delay period of 0 to 60 seconds")
+    missing = submittal._missing(req, "ours")
+    assert submittal._missing_option(req, missing, [quote + PADDING]) is missing
+    assert not submittal._OPTIONAL.search(docs.norm(quote))
+
+
+@pytest.mark.parametrize("phrase", ["option", "options", "optional", "kit", "kits", "extra cost",
+    "additional cost", "upon request", "on request", "configurable option", "available as an option",
+    "available with option", "available optionally"])
+def test_revision_option_terms(phrase) -> None:
+    assert submittal._OPTIONAL.search(phrase)
+
+
+def test_revision_option_stronger_support() -> None:
+    req = requirement(parameter="emergency_transfer_time_delay", quote="Adjustable emergency transfer time delay")
+    missing = submittal._missing(req, "ours")
+    assert submittal._missing_option(req, missing, ["Emergency transfer option" + PADDING]) is missing
+    assert submittal._property_support(req, "Emergency transfer option")[0]
+
+
+@pytest.mark.parametrize("quote", ["Verify field measurements are as shown on Drawings",
+    "Install as shown on the drawings", "Rating is 600 V. Install as shown on the drawings"])
+def test_revision_drawings_instruction(monkeypatch, quote) -> None:
+    result = screen(monkeypatch, ["Capacity Rating: 1500 kVA" + PADDING], requirement(quote=quote))
+    assert result.findings[0].verdict == "deviates"
+
+
+@pytest.mark.parametrize("unit", ["V", "VAC", "Vac", "Vdc"])
+def test_revision_ceiling_voltage_parser(monkeypatch, unit) -> None:
+    quote = f"Up to 600 {unit}, 50 or 60 Hz"
+    result = screen(monkeypatch, [quote + PADDING], requirement(value="480", unit="V"),
+                    FakeLLM(numeric=[located(value="600", unit=unit, quote=quote)]))
+    assert result.findings[0].verdict == ("needs_human" if unit == "Vdc" else "complies")
+
+
+@pytest.mark.parametrize("quote,value", [("50/60 Hz", "50/60"), ("50 or 60 Hz", "50 or 60"),
+    ("50 & 60 Hz", "50 & 60"), ("50 Hz or 60 Hz", "60"), ("50/60 Hz", "50")])
+@pytest.mark.parametrize("required", ["50", "60"])
+def test_revision_dual_frequency(monkeypatch, quote, value, required) -> None:
+    req = requirement(parameter="frequency", value=required, unit="Hz")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+        FakeLLM(numeric=[located(value=value, unit="Hz", quote=quote)])).findings[0]
+    assert finding.verdict == "complies" and finding.decided_by == "code"
+    assert finding.reason == "rated for 50 and 60 Hz"
+    assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING],
+                                        finding.evidence.value, finding.evidence.unit).ok
+
+
+def test_revision_single_frequency(monkeypatch) -> None:
+    finding = screen(monkeypatch, ["Frequency: 50 Hz" + PADDING], requirement(value="60", unit="Hz"),
+        FakeLLM(numeric=[located(value="50", unit="Hz", quote="Frequency: 50 Hz")])).findings[0]
+    assert finding.verdict == "deviates"
+
+
+@pytest.mark.parametrize("quote,value,unit,upper,expected", [
+    ("Transfer normal to emergency: 0 to 120 sec", "0 to 120", "sec", "60", "complies"),
+    ("Delay: 0 to 30 min", "0 to 30", "min", "1,800", "complies"),
+    ("Delay: 0 to 30 s", "0", "s", "60", "deviates"),
+    ("Delay: 1 to 120 seconds", "1 to 120", "seconds", "60", "deviates"),
+    ("Adjustment: 0 to 120 percent", "0 to 120", "percent", "60", "complies"),
+])
+def test_revision_adjustable_range(monkeypatch, quote, value, unit, upper, expected) -> None:
+    target = "percent" if unit == "percent" else "seconds"
+    req = requirement(operator="range", value="0", value_max=upper, unit=target)
+    finding = screen(monkeypatch, [quote + PADDING], req,
+        FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == expected and finding.decided_by == "code"
+    assert "adjustable range" in finding.reason
+    assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING],
+                                        finding.evidence.value, finding.evidence.unit).ok
+
+
+@pytest.mark.parametrize("quote,expected", [
+    ("Voltage rating\n600 VAC, 50 or 60 Hz", "complies"),
+    ("Frequency: 50 or\n60 Hz", "needs_human"),
+    ("Frequency: 50/\n60 Hz", "needs_human"),
+    ("Capacity: 50 or 60 kVA", "needs_human"),
+])
+def test_revision_alternatives_line_scope(monkeypatch, quote, expected) -> None:
+    unit = "kVA" if "kVA" in quote else "Hz"
+    req = requirement(value="60", unit=unit)
+    value = "50/60" if "/" in quote else "50 or 60"
+    finding = screen(monkeypatch, [quote + PADDING], req,
+        FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == expected
+
+
+@pytest.mark.parametrize("other,expected", [("60", "complies"), ("50", "needs_human")])
+def test_revision_dual_frequency_with_separate_candidate(monkeypatch, other, expected) -> None:
+    quote = "Frequency rating: 50/60 Hz"
+    alternate = f"Selected frequency: {other} Hz"
+    item = located(value="50/60", unit="Hz", quote=quote,
+                   candidates=[candidate(other, "Hz", alternate)])
+    finding = screen(monkeypatch, [quote + "\n" + alternate + PADDING],
+        requirement(value="60", unit="Hz"), FakeLLM(numeric=[item])).findings[0]
+    assert finding.verdict == expected

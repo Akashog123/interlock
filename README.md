@@ -241,6 +241,8 @@ The labels were drafted from the PDFs before any Interlock run and checked by ou
 
 We report these as scored. Fixes made after this point are reported beside them, never in their place.
 
+**After fixes (29 Nov, the same recorded model answers; the set is no longer blind):** verdicts **62.7%**, 0 dangerous errors, **142 of 142** quotes re-found. Five general rules, each checked first on the practice sets, where none changed a result: a property offered only as an option goes to a person instead of being called missing; a value deferred to the drawings goes to a person; "up to 600 VAC" is a maximum rating; a 50/60 Hz rating meets 60 Hz; an adjustable range that covers the required range complies. 9 blind findings now match the labels and none stopped matching. Most of the remaining gap is items a careful reviewer called `unclear` that Interlock calls `missing` ("TCP/IP communications" for an Ethernet requirement): a buyer asks the supplier either way.
+
 A dangerous error is a requirement the labels say is not met that Interlock marks "complies". Before the 28 Nov changes there were 2 on the practice set and 1 on the blind set. The practice errors were model readings of a related property ("LCD ALARM INDICATION" read as a low-battery alarm), which the property rule above now refers to a person. The blind error was a scoring mistake: our grader had paired the label "self-cooled" with Interlock's correct "mineral oil" finding from the same sentence. The trade-off is measured: on the live run, 9 findings that were right now go to a person instead.
 
 The transformer set was the first blind set; it has been scored more than once, so it is now a second practice set. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
@@ -322,7 +324,6 @@ The local model finds roughly 20–35 points fewer requirements than the cloud m
 - It does not convert Fahrenheit. Those comparisons go to a person.
 - On real specs, recall and precision are below target. A property stated in other words is still often reported missing.
 - Confidence is calibrated on the practice set but not on the blind set: hand-offs and model readings on transfer switches were right at different rates than on generators.
-- "Up to 600 VAC" is read as a 600 V rating instead of a maximum (found by the blind set's quote re-check).
 - The rules have been checked against public sources only. No engineer has reviewed them.
 
 ## Repository

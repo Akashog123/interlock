@@ -5,6 +5,17 @@ from interlock import units
 from interlock.units import canonical_unit, convert, parse, parse_value, to_canonical
 
 
+@pytest.mark.parametrize("prefix", ["up to", "maximum", "max.", "not exceeding", "<=", "\u2264"])
+def test_ceiling_metadata(prefix):
+    quantity = parse_value(f"{prefix} 0.6 kV")
+    assert quantity.value == 600 and quantity.extra["maximum"]
+
+
+@pytest.mark.parametrize("text", ["maximum current; voltage 600 V", "up to date: 600 V", "600 V maximum"])
+def test_ceiling_must_immediately_precede_number(text):
+    assert not parse_value(text).extra.get("maximum")
+
+
 @pytest.mark.parametrize("text", ["500 kVA", "500kVA", "500 KVA", "0.5 MVA", "500,000 VA"])
 def test_apparent_power(text):
     q = parse_value(text)
