@@ -1,78 +1,88 @@
-/* Achromatic ledger: ink on a quiet ground. The one hue (--accent / --chart-3) marks focus and
-   the screened value; status colour appears only on status pills. */
+/* Linear-style shell: a quiet tinted ground, a content panel and hairline cards. Ink does the work:
+   the primary action is near-black (near-white on dark). The one hue (--accent / --chart-3, a
+   working blue) marks data, focus and selection only. Status colour appears only on status pills.
+   Cards take a border or a shadow, never both: here a border. */
 :root {
-  --ground: #f2f4f7;
+  --ground: #f3f4f6;
+  --panel: #fcfcfd;
   --surface: #fff;
-  --raised: #eef0f3;
-  --active: #e7e9ed;
-  --border: #e3e6ea;
-  --rule: #eef0f2;
-  --control: #d0d4da;
+  --raised: #f2f3f5;
+  --active: #eceef1;
+  --border: #e4e5e9;
+  --rule: #eeeff2;
+  --control: #d8dae0;
 
-  --text: #0a0a0a;
-  --muted: #5f6368;
-  --faint: #6b6b6b;
-  --primary: #141414;
+  --text: #16171a;
+  --muted: #5d6168;
+  --faint: #6c7078;
+  --primary: #16171a;
   --primary-ink: #fff;
   --accent: #1d5fbf;
 
-  --positive: #247b50;
-  --negative: #c4242a;
-  --warning: #92400e;
-  --pill-positive-bg: #dcfae5;
-  --pill-positive-ink: #04250e;
-  --pill-negative-bg: #ffedea;
-  --pill-negative-ink: #831c1e;
-  --pill-warning-bg: #fffbeb;
-  --pill-warning-ink: #92400e;
-  --pill-neutral-bg: #eceef1;
-  --pill-neutral-ink: #3d3d3d;
+  --positive: #1f8a4c;
+  --negative: #d1343b;
+  --warning: #9a5b00;
+  --pill-positive-bg: #e6f5ec;
+  --pill-positive-ink: #17683a;
+  --pill-negative-bg: #fdecec;
+  --pill-negative-ink: #b42329;
+  --pill-warning-bg: #fdf3d8;
+  --pill-warning-ink: #805000;
+  --pill-neutral-bg: #eff0f3;
+  --pill-neutral-ink: #474b52;
+
+  --elev-card: none;
+  --elev-pop: 0 0 0 1px rgb(16 18 24 / .06), 0 4px 12px rgb(16 18 24 / .08), 0 16px 40px -8px rgb(16 18 24 / .14);
 
   /* charts.js reads these */
-  --chart-1: #141414;
-  --chart-2: #8a8a8a;
+  --chart-1: #2a2c33;
+  --chart-2: #9a9ea6;
   --chart-3: #1d5fbf;
-  --chart-muted: #cfd3d6;
-  --grid: #e5e5e5;
+  --chart-muted: #d3d6dc;
+  --grid: #e9eaee;
   --axis-ink: var(--muted);
   --ink: var(--text);
 
-  --font: "Geist", Inter, system-ui, sans-serif;
+  --font: "Inter", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
   --sidebar-width: 232px;
 }
 
 :root[data-theme="dark"] {
-  --ground: #000;
-  --surface: #111;
-  --raised: #1a1a1a;
-  --active: #222;
-  --border: #2e2e2e;
-  --rule: #1a1a1a;
-  --control: #444;
+  --ground: #08090a;
+  --panel: #0f1011;
+  --surface: #141516;
+  --raised: #1b1c1e;
+  --active: #232427;
+  --border: #25272c;
+  --rule: #1e1f23;
+  --control: #363840;
 
-  --text: #fff;
-  --muted: #b4b4b4;
-  --faint: #949494;
-  --primary: #fff;
-  --primary-ink: #000;
+  --text: #f7f8f8;
+  --muted: #9a9fa8;
+  --faint: #868b94;
+  --primary: #f0f1f2;
+  --primary-ink: #111214;
   --accent: #5b8fe0;
 
-  --positive: #3fc07a;
-  --negative: #e5566f;
-  --warning: #e0a345;
-  --pill-positive-bg: #172a1d;
-  --pill-positive-ink: #3fc07a;
-  --pill-negative-bg: #2c1a20;
-  --pill-negative-ink: #e5566f;
-  --pill-warning-bg: #2a2214;
-  --pill-warning-ink: #e0a345;
-  --pill-neutral-bg: #222;
-  --pill-neutral-ink: #ccc;
+  --positive: #4cb782;
+  --negative: #f06a6a;
+  --warning: #e2b444;
+  --pill-positive-bg: #14271d;
+  --pill-positive-ink: #5cc890;
+  --pill-negative-bg: #2e1719;
+  --pill-negative-ink: #f58585;
+  --pill-warning-bg: #2a2412;
+  --pill-warning-ink: #e6bb52;
+  --pill-neutral-bg: #212226;
+  --pill-neutral-ink: #c8cbd1;
 
-  --chart-1: #fff;
-  --chart-2: #777;
+  --elev-card: none;
+  --elev-pop: 0 0 0 1px #2c2e34, 0 16px 48px -8px rgb(0 0 0 / .7);
+
+  --chart-1: #e6e8ea;
+  --chart-2: #7a7f88;
   --chart-3: #5b8fe0;
-  --chart-muted: #3a3a3a;
-  --grid: #2b2b2b;
+  --chart-muted: #3a3c42;
+  --grid: #24262b;
 }

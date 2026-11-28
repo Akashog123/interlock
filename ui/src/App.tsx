@@ -8,6 +8,7 @@ import { PageHeader } from './components/page-header'
 import { Button } from './components/ui/button'
 import { Card } from './components/ui/card'
 import { Dialog } from './components/ui/dialog'
+import { Tooltip } from './components/ui/tooltip'
 import { NativeSelect } from './components/ui/form'
 import { useResource } from './useResource'
 import Compliance from './Compliance'
@@ -26,11 +27,13 @@ import type { Config, Review, RunData, SavedRun } from './types'
 import { cn } from './lib/utils'
 
 function Brand() {
-  return <span className="inline-flex items-center gap-2 text-base font-semibold">
-    <svg className="size-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+  return <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight">
+    <span className="grid size-6 place-items-center rounded-md bg-primary text-primary-foreground">
+    <svg className="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
       <rect x="1.5" y="3" width="10" height="14" rx="5" transform="rotate(-25 6.5 10)" />
       <rect x="8.5" y="3" width="10" height="14" rx="5" transform="rotate(25 13.5 10)" />
     </svg>
+    </span>
     Interlock
   </span>
 }
@@ -47,7 +50,7 @@ export function WorkspaceNav({ run, screen, runId, close }: {
   close: () => void
 }) {
   const count = run ? openItems(run).length : 0
-  return <nav aria-label="Workspace" className="grid gap-1">
+  return <nav aria-label="Workspace" className="grid gap-0.5">
     {screens.map(item => {
       const Icon = icons[item]
       return <a
@@ -55,11 +58,14 @@ export function WorkspaceNav({ run, screen, runId, close }: {
         href={href(runId, item)}
         onClick={close}
         aria-current={screen === item ? 'page' : undefined}
-        className={cn('flex h-[34px] items-center gap-2 rounded-md px-2 text-sm hover:bg-accent max-[1100px]:h-11', screen === item && 'bg-active')}
+        className={cn(
+          'group flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-foreground/75 transition-colors hover:bg-foreground/5 hover:text-foreground max-[1100px]:h-11',
+          screen === item && 'bg-card font-medium text-foreground shadow-card ring-1 ring-border hover:bg-card',
+        )}
       >
-        <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+        <Icon className={cn('size-4 shrink-0', screen === item ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground')} strokeWidth={1.75} aria-hidden="true" />
         <span>{screenNames[item]}</span>
-        {item === 'needs' && count > 0 && <span data-open-count className="ml-auto text-xs text-muted-foreground">{count}</span>}
+        {item === 'needs' && count > 0 && <span data-open-count className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-pill-warning px-1.5 text-[11px] font-medium text-pill-warning-ink">{count}</span>}
       </a>
     })}
   </nav>
@@ -95,10 +101,12 @@ function useTheme() {
 
 function ThemeToggle({ theme, toggle }: { theme: string; toggle: () => void }) {
   const Icon = theme === 'light' ? Moon : Sun
-  const next = theme === 'light' ? 'Dark' : 'Light'
-  return <Button variant="ghost" className="w-full justify-start" onClick={toggle} aria-label={`Switch to ${next.toLowerCase()} theme`}>
-    <Icon aria-hidden="true" />{next} theme
-  </Button>
+  const next = theme === 'light' ? 'dark' : 'light'
+  return <Tooltip content={`Switch to ${next} theme`}>
+    <Button variant="ghost" size="icon" className="size-8 max-[1100px]:size-11" onClick={toggle} aria-label={`Switch to ${next} theme`}>
+      <Icon aria-hidden="true" />
+    </Button>
+  </Tooltip>
 }
 
 type Resource<T> = ReturnType<typeof useResource<T>>
@@ -128,15 +136,20 @@ export function RunSwitcher({ resource, selected, created, close }: {
   </NativeSelect>
 }
 
+/** Model status as a dot and a short label: grey while checking or replaying, green when a key is set. */
 function ModelLine({ resource }: { resource: Resource<Config> }) {
-  if (!resource.result) return <p>Checking model…</p>
+  const status = (label: string, live = false) => <p className="flex min-w-0 items-center gap-2">
+    <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', live ? 'bg-positive' : 'bg-faint')} />
+    <span className="truncate" title={label}>{label}</span>
+  </p>
+  if (!resource.result) return status('Checking model…')
   const config = resource.result.data
   if (!config) return <div className="grid gap-1">
-    <p>Replay — no model</p>
-    <Button variant="link" size="sm" onClick={resource.retry}>Retry configuration</Button>
+    {status('Replay · no model')}
+    <Button variant="link" size="sm" className="justify-self-start" onClick={resource.retry}>Retry configuration</Button>
   </div>
-  if (config.offline || !config.key_set) return <p>Replay — no model</p>
-  return <p>{config.model ?? 'Model unavailable'} · key set</p>
+  if (config.offline || !config.key_set) return status('Replay · no model')
+  return status(`${config.model ?? 'Model unavailable'} · key set`, true)
 }
 
 function RunScreen({ run, screen, query, retry, reviewed, opened }: {
@@ -222,20 +235,17 @@ export default function App() {
     if (latest && (!route || !known)) window.location.replace(href(latest.id, 'overview'))
   }, [runs.result, route, createdRun, creating])
   const navigation = <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-    <Brand />
+    <div className="flex items-center justify-between gap-2 pl-1"><Brand /><ThemeToggle theme={theme} toggle={toggle} /></div>
     <RunSwitcher resource={runs} selected={creating ? undefined : selected?.id} created={createdRun} close={() => setMenu(false)} />
     <a href={newProjectHref} onClick={() => setMenu(false)} aria-current={creating ? 'page' : undefined}
-      className={cn('flex h-[34px] items-center gap-2 rounded-md border border-input px-2 text-sm hover:bg-accent max-[1100px]:h-11', creating && 'bg-active')}>
+      className={cn('flex h-8 items-center gap-2.5 rounded-md border border-border bg-card px-2 text-sm font-medium shadow-card transition-colors hover:border-input max-[1100px]:h-11', creating && 'bg-active ring-1 ring-foreground')}>
       <FilePlus2 className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
       <span>New project</span>
     </a>
     <WorkspaceNav
       run={resource.result?.data} screen={creating ? undefined : screen} runId={selected?.id ?? route?.run ?? runs.result?.data?.[0]?.id ?? ''} close={() => setMenu(false)}
     />
-    <div className="mt-auto grid gap-3 pt-6">
-      <div className="text-xs text-muted-foreground"><ModelLine resource={config} /></div>
-      <ThemeToggle theme={theme} toggle={toggle} />
-    </div>
+    <div className="mt-auto px-2 pt-6 text-xs text-muted-foreground"><ModelLine resource={config} /></div>
   </div>
   return <>
     <a
@@ -251,10 +261,12 @@ export default function App() {
       >{navigation}</Dialog>
     </div>
     <div className="min-h-svh min-[1101px]:grid min-[1101px]:grid-cols-[232px_minmax(0,1fr)]">
-      <aside aria-label="Project navigation" className="sticky top-0 hidden h-svh flex-col overflow-y-auto border-r p-5 min-[1101px]:flex">
+      <aside aria-label="Project navigation" className="sticky top-0 hidden h-svh flex-col overflow-y-auto px-3 py-4 min-[1101px]:flex">
         {navigation}
       </aside>
-      <main id="main" tabIndex={-1} className="mx-auto focus:outline-none w-full min-w-0 max-w-[1600px] p-4 sm:p-6">
+      <div className="min-w-0 min-[1101px]:py-2 min-[1101px]:pr-2">
+      <div className="min-w-0 min-[1101px]:min-h-[calc(100svh-16px)] min-[1101px]:rounded-xl min-[1101px]:border min-[1101px]:bg-panel">
+      <main id="main" tabIndex={-1} className="mx-auto focus:outline-none w-full min-w-0 max-w-[1600px] p-4 min-[640px]:p-6 min-[1101px]:px-8 min-[1101px]:py-7">
         {creating ? <NewProject opened={openedNew} /> : selected ? <RunContent
           key={selected.id} resource={resource} screen={screen} query={route?.query ?? new URLSearchParams()} opened={opened}
         /> : <>
@@ -262,6 +274,8 @@ export default function App() {
           <Card><InitialState runs={runs} /></Card>
         </>}
       </main>
+      </div>
+      </div>
     </div>
   </>
 }

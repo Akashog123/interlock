@@ -224,7 +224,7 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
   let model = 'Checking model…'
   if (config.result && !config.result.data) model = 'Model configuration unavailable.'
   if (config.result?.data) {
-    model = 'Replay — no model'
+    model = 'Replay · no model'
     if (!config.result.data.offline && config.result.data.key_set) model = `${config.result.data.model ?? 'Model unavailable'} · key set`
   }
   const extract = run.steps.extract as ExtractResult | undefined
@@ -248,7 +248,7 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
         <CardHeader className="mb-0" title={<span className="[overflow-wrap:anywhere]">
           Open run · {projectName(run.summary, extract?.doc)} · <span className="font-mono">{run.id}</span>
         </span>} />
-        <div className="grid gap-3 rounded-md bg-muted p-3 sm:grid-cols-2 min-[1100px]:grid-cols-4">
+        <div className="grid gap-3 rounded-md bg-muted p-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
           <Fact label="Cost">{runCost(run.summary, run.steps)}</Fact>
           <Fact label="Time">{run.summary.seconds == null ? 'not recorded' : `${number(run.summary.seconds)} seconds`}</Fact>
           <Fact label="Coverage">{extract?.coverage

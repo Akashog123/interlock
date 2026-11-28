@@ -66,7 +66,7 @@ function PackageRow({ run, row, interfaces, retry }: {
     <TableCell data-label="Type">{row.type === 'ats' ? label(row.type) : row.type}</TableCell>
     <TableCell data-label="Supplier document" className="max-w-64 [overflow-wrap:anywhere]">
       {/* Break long file names only after underscores, never mid-word. */}
-      <span className="font-mono text-xs">{fileName(row.doc).split('_').map((part, index) => <span key={index}>{index > 0 && <>_<wbr /></>}{part}</span>)}</span>
+      <span className="text-xs">{fileName(row.doc).split('_').map((part, index) => <span key={index}>{index > 0 && <>_<wbr /></>}{part}</span>)}</span>
       {row.replaces && <p className="text-xs text-muted-foreground">replaces {row.replaces}</p>}
     </TableCell>
     <TableCell className="text-right" data-label="Requirements">{row.requirements}</TableCell>
@@ -117,7 +117,7 @@ function RunFacts({ run, retry }: { run: RunData; retry: () => void }) {
   const dates = run.steps.dates as DateRun | undefined
   const auditError = stepError(run.steps.reverify)
   const audit = !auditError ? run.steps.reverify as Reverify | undefined : undefined
-  return <Card aria-label="Run accounting" className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[1100px]:grid-cols-5">
+  return <Card aria-label="Run accounting" className="grid h-full grid-cols-1 gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5 min-[1100px]:gap-y-1 min-[1100px]:[&>*]:row-span-2 min-[1100px]:[&>*]:grid-rows-subgrid">
     <Fact label="Requirements extracted">
       {extract?.error ? <ErrorState error={extract.error} retry={retry} /> : <p>
         {extract?.coverage ? `${extract.coverage.accounted} of ${extract.coverage.units} text units accounted for` : '—'}
@@ -159,18 +159,16 @@ export default function Overview({ run, retry }: { run: RunData; retry: () => vo
         <a href={href(run.id, 'interfaces', { interface: interfaceKey(investigate) })}>Open study-update request</a>
       </Button>}
     />
-    <div className="grid gap-3">
-      <div className="grid items-stretch gap-3 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card>
-          <CardHeader title="Interface map" meta={<Button asChild variant="link" size="sm">
-            <a href={href(run.id, 'interfaces')}>View interfaces</a>
-          </Button>} />
-          {error ? <ErrorState error={error} retry={retry} /> : <OverviewMap run={run} rows={interfaces} records={records} />}
-        </Card>
-        <NeedsPreview run={run} />
-      </div>
-      <Packages run={run} retry={retry} />
-      <RunFacts run={run} retry={retry} />
+    <div className="grid gap-3 min-[1100px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <Card className="min-[1100px]:col-start-1 min-[1100px]:row-start-1">
+        <CardHeader title="Interface map" meta={<Button asChild variant="link" size="sm">
+          <a href={href(run.id, 'interfaces')}>View interfaces</a>
+        </Button>} />
+        {error ? <ErrorState error={error} retry={retry} /> : <OverviewMap run={run} rows={interfaces} records={records} />}
+      </Card>
+      <div className="grid min-w-0 min-[1100px]:col-start-2 min-[1100px]:row-span-2 min-[1100px]:row-start-1"><NeedsPreview run={run} /></div>
+      <div className="min-w-0 min-[1100px]:col-span-2 min-[1100px]:row-start-3"><Packages run={run} retry={retry} /></div>
+      <div className="min-w-0 min-[1100px]:col-start-1 min-[1100px]:row-start-2"><RunFacts run={run} retry={retry} /></div>
     </div>
   </>
 }

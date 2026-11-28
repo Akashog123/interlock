@@ -67,7 +67,7 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
         <StatusBadge value={finding.verdict} />
         <span className="font-mono text-xs text-muted-foreground">{finding.requirement_id}</span>
         {requirement && label(requirement.parameter)}
-      </span>} meta={<><Confidence value={finding.confidence} /><span>· decided by {finding.decided_by === 'none'
+      </span>} meta={<><Confidence value={finding.confidence} /><span>Decided by {finding.decided_by === 'none'
         ? 'none (needs a person)' : finding.decided_by}</span></>} className="mb-0" />
       {/* decided_by already says the model judged it; drop the repeated machine prefix. */}
       <p>{finding.reason.replace(/^model reading: \w+;\s*/, '')}</p>

@@ -67,7 +67,7 @@ function PackageCard({ value, index, folder, changed, remove }: {
       <h3>{value.name.trim() || `Package ${index + 1}`}</h3>
       {remove && <Button variant="ghost" size="sm" onClick={remove} aria-label={`Remove ${value.name || `package ${index + 1}`}`}><Trash2 />Remove</Button>}
     </div>
-    <div className="grid gap-4 sm:grid-cols-2 min-[1100px]:grid-cols-4">
+    <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
       <Field label="Name" hint="Short tag, such as t1 or msb1.">{id =>
         <Input id={id} value={value.name} maxLength={40} onChange={event => set({ name: event.target.value })} />}</Field>
       <Field label="Equipment">{id =>
@@ -81,7 +81,7 @@ function PackageCard({ value, index, folder, changed, remove }: {
     </div>
     <details className="group">
       <summary className="cursor-pointer text-sm text-muted-foreground">Revision and delivery dates (optional)</summary>
-      <div className="grid gap-4 pt-4 sm:grid-cols-2 min-[1100px]:grid-cols-5">
+      <div className="grid gap-4 pt-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
         <PdfPicker label="Revised submittal or substitution" folder={folder} value={value.revised} changed={revised => set({ revised })}
           hint="Shows what changed and re-runs only the checks it touches." />
         <Field label="Required on site">{id => <Input id={id} type="date" value={value.site} onChange={event => set({ site: event.target.value })} />}</Field>
@@ -136,7 +136,7 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
     <div className="grid gap-3">
       <Card className="grid gap-4">
         <CardHeader title="Project and spec" className="mb-0" />
-        <div className="grid gap-4 sm:grid-cols-2 min-[1100px]:grid-cols-4">
+        <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
           <Field label="Project name">{id =>
             <Input id={id} value={draft.title} maxLength={120} placeholder="Building A electrical room" onChange={event => update({ title: event.target.value })} />}</Field>
           <PdfPicker label="Spec" folder={folder} value={draft.spec}

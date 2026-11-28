@@ -81,11 +81,11 @@ function Revision({ run, revision, retry }: {
           className="grid gap-2 border-b border-rule py-3 first:pt-0 last:border-0">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Badge>{changeClassLabel(change)}</Badge>
-            <span className="text-xs text-muted-foreground">{!change.old ? `Added · page ${change.new?.page ?? '—'}`
-              : !change.new ? `Removed · page ${change.old.page}` : `page ${change.old.page} → ${change.new.page}`}</span>
+            <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{!change.old ? `Added · page ${change.new?.page ?? '—'}`
+              : !change.new ? `Removed · page ${change.old.page}` : `page ${change.old.page} → ${change.new.page}`}
+              <Confidence value={change.confidence} /></span>
           </div>
           <ChangeWords change={change} />
-          <Confidence value={change.confidence} />
         </li>)}
       </ul>}
       {data.changes.length > 6 && <Button variant="link" size="sm" className="justify-self-start"
@@ -122,8 +122,8 @@ function Revision({ run, revision, retry }: {
   if (data.error) content = <ErrorState error={data.error} retry={retry} />
   return <Card aria-label="Revision" className="grid gap-3">
     <CardHeader title={<span className="[overflow-wrap:anywhere]">
-      <span className="font-mono">{revision.old ?? 'Old document unavailable'}</span> →{' '}
-      <span className="font-mono">{revision.new ?? 'New document unavailable'}</span>
+      <span>{revision.old ?? 'Old document unavailable'}</span> →{' '}
+      <span>{revision.new ?? 'New document unavailable'}</span>
     </span>} className="mb-0" />
     {!handoff && !data.error && <p className="text-xs text-muted-foreground">{revision.counts}</p>}
     {content}
@@ -137,12 +137,12 @@ function Dates({ dates, retry }: { dates?: DateRun; retry: () => void }) {
     {error ? <ErrorState error={error} retry={retry} /> : <>
       {!dates?.results.length ? <EmptyState>No date consequences recorded.</EmptyState> : dates.results.map(row =>
         <article className="grid gap-2 border-b border-rule py-3 last:border-0" key={row.item}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h3>{row.item}</h3><StatusBadge value={row.state} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h3>{row.item}</h3>
+            <span className="flex items-center gap-2"><Confidence value={row.confidence} /><StatusBadge value={row.state} /></span></div>
           <p>Order between <time dateTime={row.order_by_earliest}>{row.order_by_earliest}</time>
             {' and '}<time dateTime={row.order_by_latest}>{row.order_by_latest}</time></p>
           <p>{signed(row.spare_days_min)} to {signed(row.spare_days_max)} spare days</p>
-          <p className="text-xs text-muted-foreground">{row.calc}</p>
-          <Confidence value={row.confidence} />
+          <details className="text-xs text-muted-foreground"><summary>Calculation</summary><p className="pt-2 [overflow-wrap:anywhere]">{row.calc}</p></details>
         </article>)}
       <StatusLegend values={['on_track', 'at_risk', 'past_order_by']} />
     </>}

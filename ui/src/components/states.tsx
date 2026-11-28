@@ -21,7 +21,7 @@ export function ErrorState({ error, retry }: { error: string; retry: () => void 
 
 /** The frame stays; one sentence says what is absent and, where possible, what to do. */
 export function EmptyState({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex min-h-24 items-center rounded-md border border-dashed border-input px-4 py-3 text-muted-foreground', className)}>
+  return <div className={cn('flex min-h-24 items-center rounded-lg border border-dashed border-input bg-raised/40 px-4 py-3 text-muted-foreground', className)}>
     <p>{children}</p>
   </div>
 }

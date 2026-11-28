@@ -34,7 +34,7 @@ export function TabBar({ label, items }: {
 }) {
   const tab = (active: boolean) => cn(
     'inline-flex h-9 shrink-0 items-center whitespace-nowrap border-b-2 text-sm transition-colors focus-visible:-outline-offset-2',
-    active ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+    active ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
   )
   // Route tabs are navigation; local filters are a group of toggle buttons.
   const Wrapper = items.some(item => item.href) ? 'nav' : 'div'
@@ -55,11 +55,11 @@ export function StatFilter({ label, value, pressed, ...props }: ComponentProps<'
   pressed: boolean
 }) {
   return <button type="button" aria-pressed={pressed} className={cn(
-    'grid h-[61px] content-center rounded-lg border bg-card px-3 text-left transition-colors hover:bg-accent',
-    pressed && 'border-foreground bg-active ring-[0.5px] ring-foreground hover:bg-active',
+    'grid h-[68px] content-center gap-0.5 rounded-xl border bg-card px-3.5 text-left shadow-card transition-colors hover:bg-accent',
+    pressed && 'border-primary bg-active ring-1 ring-primary hover:bg-active',
   )} {...props}>
     <span className="text-[13px] text-muted-foreground">{label}</span>
-    <strong className="text-base font-semibold">{value}</strong>
+    <strong className="text-xl leading-7 font-semibold tracking-tight tabular-nums">{value}</strong>
   </button>
 }
 

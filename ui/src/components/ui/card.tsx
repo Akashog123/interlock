@@ -1,9 +1,9 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
-// Flat card: 1px border, radius 8, padding 20, no shadow at rest.
+// Hairline card: 1px border, radius 12, padding 20, a near-invisible lift in light mode.
 export function Card({ className, ...props }: ComponentProps<'section'>) {
-  return <section className={cn('min-w-0 rounded-lg border bg-card p-5 text-card-foreground', className)} {...props} />
+  return <section className={cn('min-w-0 rounded-xl border bg-card p-5 text-card-foreground shadow-card', className)} {...props} />
 }
 
 /** Title on the left, a count or one action on the right, both on one baseline. */
