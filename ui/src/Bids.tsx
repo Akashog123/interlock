@@ -25,7 +25,7 @@ function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recomm
     ref.current.querySelectorAll('li').forEach((row, index) => {
       const bar = row.firstElementChild?.firstElementChild as HTMLElement | null
       if (bar) bar.style.background = bids[index].bidder === recommended
-        ? 'color-mix(in srgb, var(--chart-1) 30%, transparent)' : 'color-mix(in srgb, var(--chart-2) 18%, transparent)'
+        ? 'color-mix(in srgb, var(--chart-3) 26%, transparent)' : 'color-mix(in srgb, var(--chart-2) 14%, transparent)'
     })
   }, [bids, unit, recommended])
   const description = bids.map(bid => `Bidder ${bid.bidder}: ${unit} ${number(bid.price!.value)}`).join('; ')
