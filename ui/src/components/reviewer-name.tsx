@@ -18,11 +18,11 @@ export function ReviewerName() {
   const save = () => { if (validName(draft)) { setReviewer(draft); setEditing(false) } }
   return <form className="grid gap-1.5" data-reviewer="needed" onSubmit={event => { event.preventDefault(); save() }}>
     <Label htmlFor={id}>Your name</Label>
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Input id={id} className="w-56 max-w-full" maxLength={80} value={draft} autoComplete="name"
         onChange={event => setDraft(event.target.value)} />
       <Button type="submit" disabled={!validName(draft)}>Save name</Button>
     </div>
-    <p className="text-xs text-muted-foreground">Add your name to record decisions. It is saved with each one.</p>
+    <p className="text-xs text-muted-foreground">Saved with each decision you record.</p>
   </form>
 }

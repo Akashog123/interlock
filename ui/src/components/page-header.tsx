@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { History } from 'lucide-react'
 import type { RunData } from '../types'
 import { replayed, runCost } from '../derive'
 
@@ -10,13 +11,17 @@ export function PageHeader({ title, finding, note, action, run }: {
   action?: ReactNode
   run?: RunData
 }) {
-  const replay = run && replayed(run.summary, run.steps) && runCost(run.summary, run.steps)
-  const detail = note ?? replay
-  return <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
-    <div className="grid min-w-0 flex-1 basis-64 gap-1">
-      <h1>{title}</h1>
+  const replay = !note && run && replayed(run.summary, run.steps) && runCost(run.summary, run.steps)
+  return <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="grid min-w-0 flex-1 basis-64 gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+        <h1>{title}</h1>
+        {replay && <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground">
+          <History className="size-3.5 shrink-0" aria-hidden="true" />{replay}
+        </span>}
+      </div>
       {finding && <p className="text-muted-foreground">{finding}</p>}
-      {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
     {action}
   </header>

@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, Loading } from './states'
 /** A document is always named by its file name, never its path. */
 export function FileRef({ doc, page }: { doc: string; page?: number }) {
   return <span className="min-w-0 max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
-    <span className="font-mono">{fileName(doc)}</span>{page != null && ` · page ${page}`}
+    <span className="text-foreground/80">{fileName(doc)}</span>{page != null && ` · page ${page}`}
   </span>
 }
 
@@ -57,7 +57,7 @@ export function ShowPage({ cite, label = 'Show page' }: { cite: Cite; label?: st
   return <Dialog
     side="right" open={open} onOpenChange={setOpen} title={fileName(cite.doc)}
     description={`Page ${cite.page} of ${fileName(cite.doc)}.`}
-    trigger={<Button size="sm"><FileText />{label}</Button>}
+    trigger={<Button size="sm" variant="ghost" className="px-2"><FileText />{label}</Button>}
   >
     <Quote cite={cite} page={false} />
     {open && <PageImage cite={cite} />}

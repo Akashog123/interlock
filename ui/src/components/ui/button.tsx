@@ -5,13 +5,13 @@ import { cn } from '../../lib/utils'
 
 // One filled primary per screen; everything else is secondary (outlined) or a quiet link.
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,box-shadow] disabled:pointer-events-none disabled:opacity-60 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         primary: 'bg-primary text-primary-foreground hover:bg-primary/85',
-        secondary: 'border border-input bg-card hover:bg-accent',
-        ghost: 'hover:bg-accent',
+        secondary: 'border border-border bg-card shadow-card hover:bg-accent hover:border-input',
+        ghost: 'text-muted-foreground hover:bg-accent hover:text-foreground',
         link: 'underline underline-offset-4 decoration-input hover:decoration-current',
       },
       size: {
