@@ -10,7 +10,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,230](https://img.shields.io/badge/tests-2%2C230-2ea44f)
+![Tests: 2,340](https://img.shields.io/badge/tests-2%2C340-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division
@@ -35,7 +35,7 @@ Akash O G, Riddhi Kumari, Kashmira Mathale (IIT Madras)
 | **What it catches** | A substitute transformer that meets its own spec but pushes 67.8 kA into a 65 kA switchboard. |
 | **How it decides** | The model reads the documents and proposes values. **Code makes every numeric decision**, and an independent check re-finds every quote on its page. |
 | **When it doubts** | It stops and refers the item to a person, with what to check. It never guesses a number. |
-| **Proof** | Demo scorecard: **0 deviations marked "complies"**, **496 of 496 quotes re-found** on their pages, 100% interface arithmetic vs hand calculation. Also measured on 4 real public specs (below). |
+| **Proof** | Live on a real public generator spec and two real supplier data sheets: **0 dangerous errors** (nothing unmet marked "complies"), **339 of 339 quotes re-found** on their pages, 79.1% of verdicts match checked labels. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. Also measured on 4 other public specs (below). |
 | **Try it** | `uv sync && uv run python scripts/replay_demo.py`. No API key, about 30 s. |
 
 ## The problem
@@ -135,9 +135,10 @@ flowchart LR
    - a standard denied after its name ("UL 891 certification is not provided");
    - a "shall" sentence the model did not extract;
    - an instruction-style addendum.
-5. **Every output states its confidence.** Confidence is 0.95 when code computed the value from verified inputs, 0.70 for words read by the model, and 0.30 for hand-offs. These levels were set from the practice labels, before the blind set was scored.
+5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
+8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature offered only as an option ("PMG available as an option") is never read as standard, and the model never decides a number.
 
 <table>
 <tr>
@@ -217,20 +218,22 @@ The demo uses eight sample PDFs that we wrote, with every page marked as a sampl
 | Award state and bidder | 100% | 100% |
 | **Quotes re-found on their page** | **496 of 496** | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
-| Confidence reliability | **FAIL:** under-confident (100% correct where it states 70%) | within 10 points |
+| Confidence reliability | not scored: findings stated at 0.70 were right 100% of the time | within 10 points, on real labels only |
 
-These numbers show that the pipeline works as designed on documents we wrote. They are not accuracy on real documents. For that, see the next section.
+These numbers show that the pipeline works as designed on documents we wrote. They are not accuracy on real documents. For that, see the next section. Calibration is scored only on real labels: documents we wrote are clean by construction, so their reliability table says nothing about real data sheets.
 
 ### Real public documents
 
-The labels were checked by our team on 24 Nov (`eval/LABELS.md`). Figures were re-counted on 27 Nov after a round of fixes. The fixes made the tool stricter, so more items now go to a person.
+The labels were drafted from the PDFs before any Interlock run and checked by our team on 24 Nov. The check was tool-assisted: a script found every quote on its page and scanned the supplier PDFs for contradictions, and a person decided every disputed row (27 practice, 10 blind). On 28 Nov a written rule settled what a silent data sheet means: if it says nothing about the property, the verdict is `missing` (`eval/LABELS.md`, applied from each label's own reason, never from Interlock's output). `DATA.md` records both steps.
 
-| Set | Recall | Precision | Verdicts | Dangerous errors | Quotes re-found |
-|---|---|---|---|---|---|
-| Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70 | 93.1% | 80.5% | 76.2% | 2 | 346 of 346 |
-| **Blind**: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA (no changes made from its labels) | 78.3% | 64.8% | 89.2% | 1 | 142 of 142 |
+| Set | Recall | Precision | Verdicts | **Dangerous errors** | Quotes re-found | Confidence |
+|---|---|---|---|---|---|---|
+| Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70. Live run, 28 Nov, fresh model answers: USD 0.58, 245 s | 93.5% | 80.5% | 79.1% | **0** | 339 of 339 | calibrated |
+| Blind: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA. Model answers from 27 Nov, checked with the current code and labels | 78.3% | 64.8% | 89.2% | **0** | 142 of 142 | 83 findings: too few to call |
 
-All three dangerous errors are requirements in words that the model judged at 0.70 confidence (for example, "Mineral Oil Cooled" read as "self-cooled"). Each one is marked `decided_by: model` and can be filtered for review. **On real specs, recall and precision are below target.** This is the main open work.
+A dangerous error is a requirement the labels say is not met that Interlock marks "complies". Before the 28 Nov changes there were 2 on the practice set and 1 on the blind set. The practice errors were model readings of a related property ("LCD ALARM INDICATION" read as a low-battery alarm), which the property rule above now refers to a person. The blind error was a scoring mistake: our grader had paired the label "self-cooled" with Interlock's correct "mineral oil" finding from the same sentence. The trade-off is measured: on the live run, 9 findings that were right now go to a person instead.
+
+The blind set has now been scored more than once, and its labels follow the silence rule, so it is a second practice set rather than a blind one. A fresh blind set is next. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
 
 **Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. Fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the spec's 65 kA, a PASS. That run found two gaps in our code, and both were fixed with tests the same day.
 
@@ -248,7 +251,7 @@ All three dangerous errors are requirements in words that the model judged at 0.
 - **Tracing.** Every tool call gets an id, and every model call made under it carries that id, worker threads included. The Runs page shows each run as a timeline: tool, output file, seconds, model calls, tokens and cost. Traces hold ids, hashes, tokens, time, cost and errors only. They never hold prompts or document text, and API keys are redacted.
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
 - **File boundaries.** The server reads only folders listed in `INTERLOCK_ALLOWED_DIRS`. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,230 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,340 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -259,6 +262,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live (8 documents, 30 pages, 210 findings) | $0.148 | 173 s |
 | Whole demo project, replayed | $0 | about 7 s |
 | New project in the UI: EBMUD pp. 85–103 + one data sheet, live | $0.258 | 237 s |
+| Practice set, live: VRE spec pp. 1–10 + two data sheets (460 findings) | $0.58 | 245 s |
 | `extract_requirements`, 19 pages / 401 text units | $0.171 | 149 s |
 | `check_submittal`, one supplier document | about $0.020 | about 56 s |
 | `build_package`, one document | about $0.004 | about 13 s |
@@ -305,7 +309,8 @@ The local model finds roughly 20–35 points fewer requirements than the cloud m
 - It does not apply addenda written as instructions ("change 5.75% to 5.5%"). It flags them.
 - It does not predict lead times or find alternative products.
 - It does not convert Fahrenheit. Those comparisons go to a person.
-- On real specs, recall and precision are below target, and confidence is not yet calibrated: the blind set has fewer than 100 labelled findings.
+- On real specs, recall and precision are below target. A property stated in other words is still often reported missing.
+- Confidence is calibrated on the practice set; the second set has fewer than 100 labelled findings, too few to call.
 - The rules have been checked against public sources only. No engineer has reviewed them.
 
 ## Repository
@@ -320,7 +325,7 @@ ui/src/          React + TypeScript review UI
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,230 tests, one file per module
+tests/           2,340 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.
