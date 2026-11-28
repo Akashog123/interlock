@@ -1,21 +1,16 @@
-import { useCallback, useRef, useState } from 'react'
-import { getMcp, getRecentTrace, getTrace } from './api'
-import { number, traceRows, usd } from './derive'
-import type { TraceRow } from './derive'
-import type { McpInfo, RunData, TraceRecord } from './types'
-import { useResource } from './useResource'
-import { EmptyState, ErrorState, Loading } from './components/states'
-import { Badge } from './components/ui/badge'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { cn } from './lib/utils'
-
-const clock = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-const short = (hash?: string | null) => hash ? hash.slice(0, 10) : '—'
-const tokens = (records: TraceRecord[]) => records.reduce((sum, r) => [sum[0] + (r.input_tokens ?? 0), sum[1] + (r.output_tokens ?? 0)], [0, 0])
-const live = (records: TraceRecord[]) => records.filter(r => !r.cached)
-const cost = (records: TraceRecord[]) => !live(records).length ? 'replayed, no cost'
-  : live(records).some(r => r.cost_known === false) ? 'unknown (price not set)' : usd(records.reduce((s, r) => s + r.cost_usd, 0))
+// Owns trace presentation.
+import { useCopy } from '../hooks/use-copy.ts'
+import { getMcp, getRecentTrace, getTrace } from '../api/client.ts'
+import { clock, short, tokens, live, cost, number, traceRows, usd } from '../domain/derive.ts'
+import type { TraceRow } from '../domain/derive.ts'
+import type { McpInfo, RunData, TraceRecord } from '../domain/types.ts'
+import type { Resource } from '../state/use-resource.ts'
+import { useResource } from '../state/use-resource.ts'
+import { EmptyState, ErrorState, Loading } from './states.tsx'
+import { Badge } from './ui/badge.tsx'
+import { Button } from './ui/button.tsx'
+import { Card, CardHeader } from './ui/card.tsx'
+import { cn } from '../lib/utils.ts'
 
 function ModelCall({ record, origin }: { record: TraceRecord; origin: number }) {
   const at = (Date.parse(record.time) - origin) / 1000 - record.seconds
@@ -78,11 +73,11 @@ export function RecentCalls() {
 }
 
 export function TraceCard({ title, trace, steps, empty, recent }: {
-  title: string; trace: ReturnType<typeof useResource<{ records: TraceRecord[]; available: boolean }>>
+  title: string; trace: Resource<{ records: TraceRecord[]; available: boolean }>
   steps: RunData['steps']; empty: string; recent?: boolean
 }) {
   if (!trace.result) return <Card><CardHeader title={title} /><Loading rows={3} /></Card>
-  if (!trace.result.data) return <Card><CardHeader title={title} /><ErrorState error={trace.result.error} retry={trace.retry} /></Card>
+  if (!trace.result.data) return <Card><CardHeader title={title} /><ErrorState error={trace.result.error} onRetry={trace.retry} /></Card>
   const { records, available } = trace.result.data
   if (!available || !records.length) return <Card><CardHeader title={title} /><EmptyState>{empty}</EmptyState></Card>
   const { rows, orphans, origin } = traceRows(records, steps)
@@ -108,16 +103,7 @@ export function TraceCard({ title, trace, steps, empty, recent }: {
 }
 
 function CopyBlock({ label, text }: { label: string; text: string }) {
-  const [state, setState] = useState('')
-  const block = useRef<HTMLPreElement>(null)
-  const copy = useCallback(async () => {
-    try { await navigator.clipboard.writeText(text); setState('Copied') } catch {
-      // Clipboard blocked (embedded browser, no permission): select it so Ctrl+C is all that is left.
-      const selection = window.getSelection()
-      if (block.current && selection) { selection.selectAllChildren(block.current); setState('Selected: press Ctrl+C') }
-      else setState('Select the text and copy it')
-    }
-  }, [text])
+  const { block, copy, message: state } = useCopy(text)
   return <div className="grid gap-1.5">
     <div className="flex items-center justify-between gap-3">
       <h3>{label}</h3>
@@ -147,7 +133,7 @@ export function McpBlocks({ info }: { info: McpInfo }) {
 export function McpConnect() {
   const mcp = useResource('mcp', getMcp)
   if (!mcp.result) return <Card><CardHeader title="Connect over MCP" /><Loading rows={3} /></Card>
-  if (!mcp.result.data) return <Card><CardHeader title="Connect over MCP" /><ErrorState error={mcp.result.error} retry={mcp.retry} /></Card>
+  if (!mcp.result.data) return <Card><CardHeader title="Connect over MCP" /><ErrorState error={mcp.result.error} onRetry={mcp.retry} /></Card>
   const info = mcp.result.data
   return <Card className="grid gap-4">
     <CardHeader title="Connect over MCP" className="mb-0" meta={<span>{info.tools.length} tools, each returns structured JSON</span>} />

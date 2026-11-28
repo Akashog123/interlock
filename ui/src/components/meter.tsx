@@ -1,5 +1,5 @@
 // The 90% line is Interlock's screening margin, not a standard requirement.
-export const PASS_FRACTION = 0.9
+const PASS_FRACTION = 0.9
 
 /** Screened value as a bar against its rating (ink tick) and the PASS line (dashed tick). */
 export function Meter({ value, limit }: { value: number; limit: number }) {

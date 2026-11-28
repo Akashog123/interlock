@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
-import ConnectionMap from './ConnectionMap'
+// Owns interfaces presentation.
+import { useCopy } from '../hooks/use-copy.ts'
+import { useListDetailFocus } from '../hooks/use-list-detail-focus.ts'
+import { useRef } from 'react'
+import ConnectionMap from '../components/connection-map.tsx'
 import {
-  inputValue, interfaceFinding, interfaceKey, interfaceValue, label, latestInterfaces,
+  selectInterface, packageRecords, inputValue, interfaceFinding, interfaceKey, interfaceValue, label, latestInterfaces,
   signed, stepError, studyRequest, toolSteps,
-} from './derive'
-import type { MapResult } from './derive'
-import { href } from './router'
-import type { InterfaceInput, RunData } from './types'
-import { Quote } from './components/evidence'
-import { Fact, ListDetail } from './components/layout'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge } from './components/status'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
+} from '../domain/derive.ts'
+import type { MapResult } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import type { InterfaceInput, RunData } from '../domain/types.ts'
+import { Quote } from '../components/evidence.tsx'
+import { Fact, ListDetail } from '../components/layout.tsx'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Confidence, StatusBadge } from '../components/status.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
 
 const descriptions = {
   fault_duty: 'Transformer let-through current vs switchboard short-circuit rating',
@@ -77,31 +80,18 @@ function Calculation({ row }: { row?: MapResult }) {
 }
 
 function StudyRequest({ request }: { request: string }) {
-  const [copy, setCopy] = useState({ request: '', message: '' })
-  useEffect(() => {
-    if (copy.message !== 'Copied') return
-    const timer = setTimeout(() => setCopy({ request: '', message: '' }), 2000)
-    return () => clearTimeout(timer)
-  }, [copy])
+  const { copy: copyRequest, message } = useCopy(request, 'Copy unavailable. Download the request instead.', 2000)
   const download = () => {
     const url = URL.createObjectURL(new Blob([request], { type: 'text/plain;charset=utf-8' }))
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = 'study-update-request.txt'
     anchor.click()
-    URL.revokeObjectURL(url)
-  }
-  const copyRequest = async () => {
-    try {
-      await navigator.clipboard.writeText(request)
-      setCopy({ request, message: 'Copied' })
-    } catch {
-      setCopy({ request, message: 'Copy unavailable. Download the request instead.' })
-    }
+    setTimeout(() => URL.revokeObjectURL(url), 0)
   }
   return <Card id="study-request">
     <CardHeader title="Study-update request" meta={request && <div className="flex flex-wrap items-center gap-3">
-      <span role="status">{copy.request === request && copy.message}</span>
+      <span role="status">{message}</span>
       <Button variant="primary" onClick={() => { void copyRequest() }}>Copy request</Button>
       <Button onClick={download}>Download .txt</Button>
     </div>} />
@@ -110,34 +100,21 @@ function StudyRequest({ request }: { request: string }) {
   </Card>
 }
 
-export default function Interfaces({ run, query, retry }: { run: RunData; query: URLSearchParams; retry: () => void }) {
+export default function Interfaces({ run, query, onRetry }: { run: RunData; query: URLSearchParams; onRetry: () => void }) {
   const revision = query.get('revision') ?? undefined
   const requested = query.get('interface')
   const rows = latestInterfaces(run, revision)
   const lastSelection = useRef(requested)
-  const selected = rows.find(row => interfaceKey(row) === requested)
-    ?? rows.find(row => interfaceKey(row) === lastSelection.current)
-    ?? rows.find(row => row.state === 'INVESTIGATE') ?? rows[0]
-  const records = toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : [])
+  const selected = selectInterface(rows, requested, lastSelection.current)
+  const records = packageRecords(run)
   const error = stepError(run.steps.interfaces)
-  const layout = useRef<HTMLDivElement>(null)
-  const listScroll = useRef(0)
-  const previous = useRef(requested)
-  const choose = (key: string) => {
-    listScroll.current = window.scrollY
+  const { workspace: layout, rememberScroll } = useListDetailFocus(requested, '[data-interface-rule][aria-pressed=true]')
+  const onChoose = (key: string) => {
+    rememberScroll()
     lastSelection.current = key
     window.location.hash = href(run.id, 'interfaces', { ...(revision ? { revision } : {}), interface: key })
   }
-  useEffect(() => {
-    if (previous.current === requested) return
-    const back = layout.current?.querySelector<HTMLElement>('[data-back]')
-    if (requested && back?.getClientRects().length) back.focus()
-    if (!requested) {
-      layout.current?.querySelector<HTMLElement>('[data-interface-rule][aria-pressed=true]')?.focus({ preventScroll: true })
-      window.scrollTo({ top: listScroll.current })
-    }
-    previous.current = requested
-  }, [requested])
+
   const count = rows.filter(row => row.state === 'INVESTIGATE').length
   return <>
     <PageHeader
@@ -160,11 +137,11 @@ export default function Interfaces({ run, query, retry }: { run: RunData; query:
         className="min-[781px]:grid-cols-1 min-[1300px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
         list={<Card>
           <CardHeader title="Interface map" meta={revision ? 'Selected revision' : 'Latest screening'} />
-          {error ? <ErrorState error={error} retry={retry} /> : <MapContent
-            rows={rows} records={records} selected={selected && interfaceKey(selected)} select={choose}
+          {error ? <ErrorState error={error} onRetry={onRetry} /> : <MapContent
+            rows={rows} records={records} selected={selected && interfaceKey(selected)} onSelect={onChoose}
           />}
           {toolSteps(run.steps).filter(([key, data]) => key.startsWith('changes') && stepError(data)).map(([key, data]) =>
-            <ErrorState key={key} error={stepError(data)!} retry={retry} />)}
+            <ErrorState key={key} error={stepError(data)!} onRetry={onRetry} />)}
         </Card>}
         detail={<Calculation row={selected} />}
       />

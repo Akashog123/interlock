@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { getConfig, getRun, getRuns, getPage, request, saveReview, startDemo, getRunStatus, pollRun } from './api.ts'
-import { stepError } from './derive.ts'
+import { getConfig, getRun, getRuns, getPage, saveReview, startDemo, getRunStatus, pollRun } from './client.ts'
+import { request } from './http.ts'
+import { stepError } from '../domain/derive.ts'
 
 const original = globalThis.fetch
 try {
   globalThis.fetch = async () => { throw new Error('offline') }
-  assert.equal((await request('/api/runs')).data, null)
+  assert.deepEqual(await request('/api/runs'), { data: null, error: 'Could not load this information. Please retry.', status: null })
   globalThis.fetch = async () => new Response('unavailable', { status: 503 })
   assert.match((await request('/api/runs')).error ?? '', /503/)
   globalThis.fetch = async () => new Response('not json')
-  assert.ok((await request('/api/runs')).error)
+  assert.deepEqual(await request('/api/runs'), { data: null, error: 'Could not load this information. Please retry.', status: 200 })
   globalThis.fetch = async () => Response.json({})
   assert.ok((await getRuns()).error)
   assert.ok((await getRun('test')).error)
@@ -36,6 +37,8 @@ try {
   assert.ok((await getPage('ours_spec.pdf', 1, 'quote')).error)
   globalThis.fetch = async () => Response.json({ state: 'surprise' })
   assert.ok((await getRunStatus('ours')).error)
+  globalThis.fetch = async () => Response.json({ state: 'unknown', error: null })
+  assert.equal((await getRunStatus('ours')).data?.state, 'unknown')
   globalThis.fetch = async () => Response.json({ state: 'running', error: null })
   assert.equal((await getRunStatus('ours')).data?.state, 'running')
   globalThis.fetch = async () => Response.json({ state: 'done', error: null })
@@ -51,9 +54,12 @@ try {
   }
   assert.ok((await startDemo('demo-20261118-1402')).data)
   let posts = 0
-  globalThis.fetch = async (_url, init) => { if (init?.method === 'POST') posts++; return Response.json([{ id: 'ours', project: 'ours' }]) }
-  assert.match((await startDemo('ours')).error ?? '', /already exists/)
-  assert.equal(posts, 0, 'A saved run must not be overwritten on a same-minute rerun')
+  globalThis.fetch = async (_url, init) => { assert.equal(init?.method, 'POST'); posts++; return Response.json({ error: 'a run with this name already exists' }, { status: 409 }) }
+  assert.equal((await startDemo('ours')).error, 'A run with this name already exists. Wait until the next minute before running the demo again.')
+  assert.equal(posts, 1, 'The server atomically owns collision detection; no pre-check request')
+  globalThis.fetch = async () => Response.json({ error: 'reviewer name is required' }, { status: 400 })
+  assert.equal((await saveReview('ours', { key: 'finding:ours', decision: 'accept', note: '', reviewer: '' })).error, 'Reviewer name is required.')
+  assert.equal((await request('/api/runs')).status, 400)
   globalThis.fetch = async (url, init) => {
     assert.equal(url, '/api/runs/our%20run/reviews')
     const record = JSON.parse(String(init?.body))
@@ -79,7 +85,7 @@ try {
   assert.ok((await getRuns()).error)
   globalThis.fetch = async (_url, init) => Response.json(init ? { id: 'some-other-run', state: 'running' } : [])
   assert.ok((await startDemo('ours')).error)
-  const proof = Object.fromEntries(['reverify', 'scorecard'].map(key => [key, JSON.parse(readFileSync(new URL(`../fixtures/demo_run/${key}.json`, import.meta.url), 'utf8'))]))
+  const proof = Object.fromEntries(['reverify', 'scorecard'].map(key => [key, JSON.parse(readFileSync(new URL(`../../fixtures/demo_run/${key}.json`, import.meta.url), 'utf8'))]))
   globalThis.fetch = async () => Response.json({ summary: {}, steps: proof, reviews: [] })
   assert.deepEqual((await getRun('ours')).data?.steps, proof, 'Both proof fixtures are accepted unchanged')
   const invalidProof: [string, (value: typeof proof[string]) => void][] = [
@@ -168,8 +174,9 @@ try {
 const originalTimer = globalThis.setTimeout, originalClear = globalThis.clearTimeout
 const timers = new Map<number, () => Promise<void>>()
 let timerId = 0
+const delays: number[] = []
 try {
-  globalThis.setTimeout = ((callback: () => Promise<void>, delay: number) => { assert.equal(delay, 3000); timers.set(++timerId, callback); return timerId }) as unknown as typeof setTimeout
+  globalThis.setTimeout = ((callback: () => Promise<void>, delay: number) => { delays.push(delay); timers.set(++timerId, callback); return timerId }) as unknown as typeof setTimeout
   globalThis.clearTimeout = ((id: number) => { timers.delete(id) }) as unknown as typeof clearTimeout
   const tick = async () => { const [id, callback] = timers.entries().next().value!; timers.delete(id); await callback() }
   const states: string[] = [], errors: string[] = []
@@ -201,17 +208,43 @@ try {
   await tick()
   assert.equal(states.at(-1), 'failed')
   assert.equal(timers.size, 0)
+  globalThis.fetch = async () => Response.json({ state: 'unknown', error: null })
+  pollRun('ours', status => states.push(status.state), () => assert.fail('Unknown is a terminal status, not a transport error'))
+  await tick()
+  assert.equal(states.at(-1), 'unknown')
+  assert.equal(timers.size, 0, 'Restarted servers stop job monitoring')
+  delays.length = 0
+  globalThis.fetch = async () => { throw new Error('offline') }
+  const beforeErrors = errors.length
+  pollRun('ours', () => assert.fail('No status on network error'), error => errors.push(error))
+  for (let i = 0; i < 4; i++) await tick()
+  assert.equal(errors.length - beforeErrors, 4)
+  assert.equal(timers.size, 0, 'Repeated errors are bounded')
+  assert.deepEqual(delays, [3000, 3000, 6000, 12000], 'Repeated errors back off')
+  delays.length = 0
+  pollRun('ours', () => {}, () => {})
+  await tick()
+  globalThis.fetch = async () => Response.json({ state: 'running', error: null })
+  await tick()
+  globalThis.fetch = async () => { throw new Error('offline') }
+  await tick()
+  assert.deepEqual(delays, [3000, 3000, 3000, 3000], 'A successful response resets consecutive errors')
+  timers.clear()
   console.log('Run monitor checks passed: 3-second polling, transient errors, completion, stopped runs and late-response cleanup.')
 } finally { globalThis.fetch = original; globalThis.setTimeout = originalTimer; globalThis.clearTimeout = originalClear }
 
 // A run still in progress (HTTP 409) reads as "still running", not as a load error.
 {
-  const { RUNNING } = await import('./api.ts')
+  const { RUNNING } = await import('./client.ts')
   const saved = globalThis.fetch
   globalThis.fetch = async () => Response.json({ error: 'this run is still running' }, { status: 409 })
   assert.equal((await getRun('busy')).error, RUNNING)
   globalThis.fetch = async () => Response.json({ error: 'run not found' }, { status: 404 })
   assert.notEqual((await getRun('gone')).error, RUNNING)
+  globalThis.fetch = async () => Response.json({ error: 'HTTP 409 was mentioned in this reason' }, { status: 400 })
+  assert.notEqual((await getRun('mentioned')).error, RUNNING, 'Only the status code identifies a running run')
+  globalThis.fetch = async () => Response.json({ error: 'document was not found' }, { status: 404 })
+  assert.equal((await getPage('ours.pdf', 1, 'quote')).error, 'Document was not found.', 'Page errors share server reasons with JSON requests')
   globalThis.fetch = saved
   console.log('Running-run check passed: 409 reads as still running.')
 }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { History } from 'lucide-react'
-import type { RunData } from '../types'
-import { replayed, runCost } from '../derive'
+import type { RunData } from '../domain/types.ts'
+import { replayed, runCost } from '../domain/derive.ts'
 
 /** One h1 per screen, with a finding, replay accounting and at most one action. */
 export function PageHeader({ title, finding, note, action, run }: {

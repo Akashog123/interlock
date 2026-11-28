@@ -1,36 +1,37 @@
-﻿import { useEffect, useRef, useState } from 'react'
-import { getConfig, getRun, getRuns, pollRun, startDemo } from './api'
+// Owns runs presentation.
+import { useRef, useState } from 'react'
+import { getRun, startDemo } from '../api/client.ts'
 import {
-  demoName, elapsed, errorCount, fileName, number, projectName, runCost,
+  percent, scoreValue, savedCost, modelLabel, coverageText, demoName, elapsed, errorCount, fileName, number, projectName, runCost,
   runIssues, runNotes, stepError, toolUsage, updatedWords, usd,
-} from './derive'
-import { href, newProjectHref } from './router'
-import { McpConnect, RecentCalls, Trace } from './Trace'
-import type { ExtractResult, Reverify, RunData, SavedRun, Scorecard, ScoreMetric } from './types'
-import { useResource } from './useResource'
-import { Fact } from './components/layout'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState, Loading } from './components/states'
-import { Badge } from './components/ui/badge'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
+} from '../domain/derive.ts'
+import { href, newProjectHref } from '../state/router.ts'
+import { McpConnect, RecentCalls, Trace } from '../components/trace.tsx'
+import { useAppData } from '../app/app-data-context.ts'
+import { useRunJob } from '../hooks/use-run-job.ts'
+import type { ExtractResult, Reverify, RunData, SavedRun, Scorecard, ScoreMetric } from '../domain/types.ts'
+import { useResource } from '../state/use-resource.ts'
+import { Fact } from '../components/layout.tsx'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState, Loading } from '../components/states.tsx'
+import { Badge } from '../components/ui/badge.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 
 /** The list endpoint omits cache hits; inspect saved steps before calling zero cost a replay. */
-export function SavedRow({ row, run, choose }: { row: SavedRun; run: RunData; choose: () => void }) {
+export function SavedRow({ row, run, onChoose }: { row: SavedRun; run: RunData; onChoose: () => void }) {
   const resource = useResource(row.id === run.id || row.running ? '' : row.id, getRun)
   const detail = row.id === run.id ? run : resource.result?.data
   const summary = detail?.summary ?? row
   const errors = errorCount(summary, detail?.steps)
-  let cost = 'Checking recorded answers…'
-  if (resource.result?.error) cost = 'Cost unavailable · replay status unavailable'
-  if (detail || row.cost_usd !== 0) cost = runCost(summary, detail?.steps)
+  const cost = savedCost(row, detail, resource.result?.error)
   return <TableRow data-selected={row.id === run.id} className="cursor-pointer hover:bg-accent" onClick={event => {
-    if (!(event.target as HTMLElement).closest('a,button')) choose()
+    if (!(event.target as HTMLElement).closest('a,button')) onChoose()
   }}>
     <TableCell>{projectName(summary, (detail?.steps.extract as ExtractResult | undefined)?.doc)}</TableCell>
     <TableCell data-label="Run id">
-      <Button variant="link" className="h-auto whitespace-normal text-left font-mono [overflow-wrap:anywhere]" onClick={choose}>
+      <Button variant="link" className="h-auto whitespace-normal text-left font-mono [overflow-wrap:anywhere]" onClick={onChoose}>
         {row.id}
       </Button>
       {row.id === run.id && <span className="text-xs text-muted-foreground"> · Open</span>}
@@ -43,18 +44,8 @@ export function SavedRow({ row, run, choose }: { row: SavedRun; run: RunData; ch
   </TableRow>
 }
 
-const percent = (value: number | null) => value === null ? 'not run' : `${number(value * 100)}%`
-function scoreValue(metric: ScoreMetric): string {
-  if (metric.id === 'B2') return 'see per-tool table'
-  if (metric.value === null) return 'not run'
-  // A fraction only when its target is a percentage; A4 counts dangerous errors.
-  if (typeof metric.value === 'number') return metric.target.includes('%') ? percent(metric.value) : number(metric.value)
-  if (typeof metric.value === 'string') return metric.value
-  return Object.entries(metric.value).map(([key, value]) => `${key} ${percent(value as number)}`).join(' · ')
-}
-
-function QuoteAudit({ audit, error, retry }: { audit?: Reverify; error: string | null; retry: () => void }) {
-  if (error) return <ErrorState error={error} retry={retry} />
+function QuoteAudit({ audit, error, onRetry }: { audit?: Reverify; error: string | null; onRetry: () => void }) {
+  if (error) return <ErrorState error={error} onRetry={onRetry} />
   if (!audit) return <p className="text-muted-foreground">Not re-verified: this run was saved before the check existed.</p>
   return <div className="grid gap-3">
     <p data-quote-audit className={`text-base font-semibold${audit.found < audit.total ? ' text-negative' : ''}`}>
@@ -83,8 +74,8 @@ function ScoreStatus({ status }: { status: ScoreMetric['status'] }) {
   return <Badge data-score-status={status} tone={status === 'FAIL' ? 'negative' : 'neutral'}>{status}</Badge>
 }
 
-function Scores({ card, error, retry }: { card?: Scorecard; error: string | null; retry: () => void }) {
-  if (error) return <ErrorState error={error} retry={retry} />
+function Scores({ card, error, onRetry }: { card?: Scorecard; error: string | null; onRetry: () => void }) {
+  if (error) return <ErrorState error={error} onRetry={onRetry} />
   if (!card) return <p className="text-muted-foreground">No labelled set for this project: accuracy is not measured on this run.</p>
   return <div className="grid gap-3">
     <h3 className="text-base font-semibold">Scored against {card.set}</h3>
@@ -129,11 +120,11 @@ function Scores({ card, error, retry }: { card?: Scorecard; error: string | null
 }
 
 /** Proof stays local to the open run and never adds requests to saved rows. */
-function Proof({ run, retry }: { run: RunData; retry: () => void }) {
+function Proof({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   return <section className="grid gap-3" aria-label="Proof">
     <h2>Proof</h2>
-    <QuoteAudit audit={run.steps.reverify as Reverify | undefined} error={stepError(run.steps.reverify)} retry={retry} />
-    <Scores card={run.steps.scorecard as Scorecard | undefined} error={stepError(run.steps.scorecard)} retry={retry} />
+    <QuoteAudit audit={run.steps.reverify as Reverify | undefined} error={stepError(run.steps.reverify)} onRetry={onRetry} />
+    <Scores card={run.steps.scorecard as Scorecard | undefined} error={stepError(run.steps.scorecard)} onRetry={onRetry} />
   </section>
 }
 
@@ -174,25 +165,12 @@ function Notes({ run }: { run: RunData }) {
   </>
 }
 
-export default function Runs({ run, opened, retry }: { run: RunData; opened: (id: string) => void; retry: () => void }) {
-  const runs = useResource('runs', getRuns)
-  const config = useResource('config', getConfig)
-  const [job, setJob] = useState<{ id: string; started: number } | null>(null)
+export default function Runs({ run, onOpened, onRetry }: { run: RunData; onOpened: (id: string) => void; onRetry: () => void }) {
+  const { runs, config, refresh } = useAppData()
+  const { job, seconds, pollError, startJob, retryPoll } = useRunJob(onOpened)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [pollError, setPollError] = useState('')
-  const [pollVersion, setPollVersion] = useState(0)
-  const [seconds, setSeconds] = useState(0)
   const pending = useRef(false)
-  useEffect(() => {
-    if (!job) return
-    const tick = setInterval(() => setSeconds((Date.now() - job.started) / 1000), 1000)
-    const stop = pollRun(job.id, status => {
-      setPollError('')
-      if (status.state !== 'running') { setJob(null); opened(job.id) }
-    }, setPollError)
-    return () => { stop(); clearInterval(tick) }
-  }, [job, opened, pollVersion])
   const start = async () => {
     if (pending.current || job) return
     pending.current = true
@@ -203,30 +181,24 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
     setBusy(false)
     if (result.error) setError(result.error)
     else if (result.data) {
-      setPollError('')
-      setSeconds(0)
-      setJob({ id: result.data.id, started: Date.now() })
+      refresh()
+      startJob(result.data.id)
     }
   }
   let saved = <Loading />
-  if (runs.result?.error) saved = <ErrorState error={runs.result.error} retry={runs.retry} />
+  if (runs.result?.error) saved = <ErrorState error={runs.result.error} onRetry={runs.retry} />
   if (runs.result?.data) saved = <EmptyState>No saved runs.</EmptyState>
   if (runs.result?.data?.length) saved = <Table aria-label="Saved runs">
     <TableHeader><TableRow><TableHead>Project</TableHead><TableHead>Run id</TableHead><TableHead>Updated</TableHead>
       <TableHead className="text-right">Cost</TableHead><TableHead className="text-right">Time (s)</TableHead>
       <TableHead className="text-right">Steps with errors</TableHead>
     </TableRow></TableHeader>
-    <TableBody>{runs.result.data.map(row => <SavedRow key={row.id} row={row} run={run} choose={() => {
-      if (row.running) { setPollError(''); setJob({ id: row.id, started: Date.now() }) }
+    <TableBody>{runs.result.data.map(row => <SavedRow key={row.id} row={row} run={run} onChoose={() => {
+      if (row.running) { startJob(row.id) }
       else window.location.hash = href(row.id, 'runs')
     }} />)}</TableBody>
   </Table>
-  let model = 'Checking model…'
-  if (config.result && !config.result.data) model = 'Model configuration unavailable.'
-  if (config.result?.data) {
-    model = 'Replay · no model'
-    if (!config.result.data.offline && config.result.data.key_set) model = `${config.result.data.model ?? 'Model unavailable'} · key set`
-  }
+  const model = !config.result ? 'Checking model\u2026' : !config.result.data ? 'Model configuration unavailable.' : modelLabel(config.result.data)
   const extract = run.steps.extract as ExtractResult | undefined
   return <>
     <PageHeader title="Runs" run={run} />
@@ -237,10 +209,10 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
           <Button variant="secondary" disabled={busy || !!job}
             onClick={() => { void start() }}>{busy ? 'Starting…' : 'Run demo again'}</Button>
         </>} />
-        {error && <ErrorState error={error} retry={() => { void start() }} />}
+        {error && <ErrorState error={error} onRetry={() => { void start() }} />}
         {job && <div className="grid gap-3">
           <p role="status">Running… {elapsed(seconds)} <span className="font-mono text-xs text-muted-foreground">{job.id}</span></p>
-          {pollError && <ErrorState error={pollError} retry={() => { setPollError(''); setPollVersion(value => value + 1) }} />}
+          {pollError && <ErrorState error={pollError} onRetry={retryPoll} />}
         </div>}
         {saved}
       </Card>
@@ -251,13 +223,11 @@ export default function Runs({ run, opened, retry }: { run: RunData; opened: (id
         <div className="grid gap-3 rounded-md bg-muted p-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
           <Fact label="Cost">{runCost(run.summary, run.steps)}</Fact>
           <Fact label="Time">{run.summary.seconds == null ? 'not recorded' : `${number(run.summary.seconds)} seconds`}</Fact>
-          <Fact label="Coverage">{extract?.coverage
-            ? `${extract.coverage.accounted} of ${extract.coverage.units} text units accounted for`
-            : 'Extraction coverage unavailable.'}</Fact>
+          <Fact label="Coverage">{coverageText(extract?.coverage, 'Extraction coverage unavailable.')}</Fact>
           <Fact label="Model">{model}</Fact>
         </div>
-        {config.result?.error && <ErrorState error={config.result.error} retry={config.retry} />}
-        <Proof run={run} retry={retry} />
+        {config.result?.error && <ErrorState error={config.result.error} onRetry={config.retry} />}
+        <Proof run={run} onRetry={onRetry} />
         <Tools run={run} />
       </Card>
       <Trace run={run} />

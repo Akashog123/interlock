@@ -1,9 +1,9 @@
-﻿import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
 import type { RunData, InterfaceResult, InterfaceRun, ChangeResult, LevelResult } from './types.ts'
-import { href, parseRoute } from './router.ts'
+import { href, parseRoute } from '../state/router.ts'
 import { changeClassLabel, problemsFirst } from './derive.ts'
 {
   const rows = [{ id: 1, verdict: 'complies' }, { id: 2, verdict: 'needs_human' }, { id: 3, verdict: 'deviates' },
@@ -291,7 +291,7 @@ for (const row of (missingOnly.steps.level as LevelResult).rows) for (const cell
 assert.deepEqual(openItems(missingOnly), [], 'Missing findings and shared gaps are not standalone decisions')
 const expectedLabels = { sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', winding_material: 'Winding material', tolerance_pct: 'Tolerance %', nominal_kva: 'Nominal kVA', nominal_kv: 'Nominal kV', fault_ka: 'Fault kA', bypass_hz: 'Bypass Hz' }
 for (const [parameter, expected] of Object.entries(expectedLabels)) assert.equal(label(parameter), expected)
-assert.equal(label('kva', 'transformer'), 'Capacity')
+assert.equal(label('kva'), 'Capacity')
 assert.equal(projectName(run.summary, 'ours_spec.pdf'), run.summary.project)
 assert.equal(projectName({}, 'private/ours_spec.pdf'), 'ours_spec.pdf')
 assert.equal(updatedWords('2026-11-18T01:46:00'), '18 Nov 2026, 01:46')
@@ -415,3 +415,103 @@ assert.deepEqual(scheduleScreens(run, { ...findingDate, drivers: ['1 resubmittal
 assert.deepEqual(scheduleScreens(run, findingDate), [])
 assert.equal(parseRoute(href('ours', 'schedule'))?.screen, 'schedule')
 console.log('T39 derive checks passed: three states, rank, action, stated dates, finding links, trade-off and old runs.')
+
+// Batch B: extracted display rules preserve their boundary and empty-input cases.
+import { awardText, percent, scoreValue, savedCost, mergeDiffRun, interfaceLabel, stripPrefix,
+  selectInterface, worstState, packageRecords, spareDays, itemTarget, coverageText, modelLabel,
+  complianceSelection, bidsOf, levelOf, clock, short, tokens, live, cost } from './derive.ts'
+import { stamp } from './project.ts'
+import type { Change, ScoreMetric, TraceRecord } from './types.ts'
+assert.equal(awardText('398500 USD; R013: deviates: model reading: deviates; check'), 'USD 398,500; R013 deviates \u00b7 check')
+assert.equal(awardText('R001: missing: check'), 'R001 missing \u00b7 check')
+assert.equal(awardText('No priced bid'), 'No priced bid')
+assert.equal(percent(null), 'not run')
+assert.equal(percent(0), '0%')
+assert.equal(percent(.125), '12.5%')
+const metric = (value: ScoreMetric['value'], target = '%', id = 'A1'): ScoreMetric => ({ id, value, target, outcome: '', status: 'PASS', reason: '' })
+assert.equal(scoreValue(metric(.5)), '50%')
+assert.equal(scoreValue(metric(2, 'count')), '2')
+assert.equal(scoreValue(metric(null)), 'not run')
+assert.equal(scoreValue(metric('recorded')), 'recorded')
+assert.equal(scoreValue(metric({ yes: .5 })), 'yes 50%')
+assert.equal(scoreValue(metric(0, '', 'B2')), 'see per-tool table')
+assert.equal(savedCost({ id: 'x', cost_usd: 0 }, undefined), 'Checking recorded answers\u2026')
+assert.equal(savedCost({ id: 'x', cost_usd: 0 }, undefined, 'unavailable'), 'Cost unavailable \u00b7 replay status unavailable')
+assert.equal(savedCost({ id: 'x', cost_usd: 2 }, undefined), 'USD 2.000')
+assert.equal(savedCost({ id: 'x', cost_usd: 0 }, { ...empty, summary: { cost_usd: 0 } }), 'USD 0.000')
+assert.deepEqual(mergeDiffRun({ old: { text: 'old two words', page: 1 }, new: { text: 'new two words', page: 1 }, removed_words: '', added_words: '' } as Change), [
+  { kind: 'removed', text: 'old' }, { kind: 'added', text: 'new' }, { kind: 'same', text: 'two words' },
+])
+assert.equal(interfaceLabel('fault_duty:t1->msb'), 'Fault duty t1 \u2192 msb')
+assert.equal(interfaceLabel('fault_duty'), 'Fault duty ')
+assert.equal(stripPrefix('model reading: deviates; check source'), 'check source')
+assert.equal(stripPrefix('check model reading: deviates; source'), 'check model reading: deviates; source')
+assert.equal(selectInterface([], null, null), undefined)
+assert.equal(selectInterface(interfaces, interfaceKey(interfaces[1]), interfaceKey(interfaces[0])), interfaces[1])
+assert.equal(selectInterface(interfaces, 'absent', interfaceKey(interfaces[0])), interfaces[0])
+assert.equal(selectInterface(interfaces, null, null)?.state, 'INVESTIGATE')
+assert.equal(worstState([]), undefined)
+assert.equal(worstState(interfaces)?.state, 'INVESTIGATE')
+assert.deepEqual(packageRecords(empty), [])
+assert.ok(packageRecords(run).length)
+assert.equal(spareDays({ spare_days_min: -2, spare_days_max: 0 } as DateResult), '\u22122 to +0 spare days')
+assert.equal(coverageText(undefined), '\u2014')
+assert.equal(coverageText(null, 'missing'), 'missing')
+assert.equal(coverageText({ accounted: 0, units: 0 } as import('./types.ts').ExtractResult['coverage']), '0 of 0 text units accounted for')
+assert.equal(modelLabel({ provider: 'local', model: null, key_set: false, offline: false }), 'Replay \u00b7 no model')
+assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: true }), 'Replay \u00b7 no model')
+assert.equal(modelLabel({ provider: 'local', model: null, key_set: true, offline: false }), 'Model unavailable \u00b7 key set')
+assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: false }), 'x \u00b7 key set')
+for (const [item, screen] of [
+  [{ ...all[0], step: 's', requirement: 'R1' }, 'compliance'],
+  [{ ...all[0], step: undefined, requirement: undefined, key: 'interface:rule:a->b' }, 'interfaces'],
+  [{ ...all[0], step: undefined, requirement: undefined, key: 'dates:a' }, 'schedule'],
+  [{ ...all[0], step: undefined, requirement: undefined, key: 'other' }, 'needs'],
+] as const) assert.ok(itemTarget('ours', item).includes(`/ours/${screen}`))
+assert.equal(complianceSelection(empty, new URLSearchParams(), { requirement: null }).selected, undefined)
+const selectedCompliance = complianceSelection(run, new URLSearchParams(), { requirement: null })
+assert.equal(selectedCompliance.current, selectedCompliance.rows[0])
+assert.equal(selectedCompliance.selected, selectedCompliance.findings[0])
+const pickedCompliance = complianceSelection(run, new URLSearchParams({ step: selectedCompliance.current.step, req: selectedCompliance.findings.at(-1)!.requirement_id, verdict: 'complies' }), { requirement: null })
+assert.equal(pickedCompliance.folded, false)
+assert.ok(pickedCompliance.findings.every(row => row.verdict === 'complies'))
+assert.deepEqual(bidsOf(empty), [])
+assert.equal(levelOf(empty), undefined)
+assert.equal(bidsOf(run), run.steps.bids)
+assert.equal(levelOf(run), run.steps.level)
+assert.equal(latestInterfaces(run), latestInterfaces(run), 'same immutable snapshot reuses interface derivation')
+assert.notEqual(latestInterfaces({ ...run }), latestInterfaces(run), 'new snapshots are recomputed')
+assert.equal(stamp(new Date(2026, 0, 2, 3, 4)), '202601020304')
+assert.equal(stamp(new Date(2026, 0, 2, 3, 4), '-'), '20260102-0304')
+assert.equal(short(null), '\u2014')
+assert.equal(short('1234567890123456'), '1234567890')
+const traceModel = { kind: 'model', time: '2026-01-01', seconds: 0, cost_usd: .1, error: null } as TraceRecord
+assert.deepEqual(tokens([]), [0, 0])
+assert.deepEqual(tokens([{ ...traceModel, input_tokens: 3 }, { ...traceModel, output_tokens: 2 }]), [3, 2])
+assert.deepEqual(live([{ ...traceModel, cached: true }]), [])
+assert.equal(cost([]), 'replayed, no cost')
+assert.equal(cost([{ ...traceModel, cached: true }]), 'replayed, no cost')
+assert.equal(cost([{ ...traceModel, cost_known: false }]), 'unknown (price not set)')
+assert.equal(cost([traceModel]), 'USD 0.100')
+assert.equal(clock(Date.UTC(2026, 0, 2)), new Date(Date.UTC(2026, 0, 2)).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+console.log('Batch B domain checks passed: extracted display rules, selections, empty inputs and snapshot caches.')
+
+const passedInterface = { ...interfaces[0], state: 'PASS' as const }
+const unknownInterface = { ...interfaces[0], state: 'INDETERMINATE' as const }
+assert.equal(worstState([passedInterface, unknownInterface]), unknownInterface)
+assert.equal(worstState([passedInterface]), passedInterface)
+assert.equal(selectInterface([passedInterface], null, null), passedInterface)
+assert.deepEqual(mergeDiffRun({ old: null, new: null, removed_words: '', added_words: '' } as Change), [])
+assert.deepEqual(mergeDiffRun({ old: null, new: { page: 1, text: 'two new words' }, removed_words: '', added_words: '' } as Change), [{ kind: 'added', text: 'two new words' }])
+assert.equal(savedCost({ id: 'x', cost_usd: 0 }, { ...empty, summary: { cost_usd: 2 } }, 'unavailable'), 'USD 2.000')
+
+const mutableRun = structuredClone(run)
+const cachedInterfaces = latestInterfaces(mutableRun)
+;(mutableRun.steps.interfaces_current as InterfaceRun).results[0].action = 'OURS changed screening action'
+assert.notEqual(latestInterfaces(mutableRun), cachedInterfaces, 'in-place interface edits invalidate cached derivations')
+assert.equal(latestInterfaces(mutableRun)[0].action, 'OURS changed screening action')
+const beforeAwardItems = reviewItems(mutableRun).length
+;(mutableRun.steps.level as LevelResult).award = { state: 'needs_human', bidder: null, reasons: [], open_items: ['OURS new decision'], confidence: 0 }
+assert.ok(reviewItems(mutableRun).length > beforeAwardItems, 'in-place step edits update decision counts')
+assert.equal(itemTarget('ours', { ...all[0], requirement: 'R1', step: undefined, pkg: 'p1' }, 'needs'), href('ours', 'compliance', { step: '', pkg: 'p1', req: 'R1' }))
+assert.equal(itemTarget('ours', { ...all[0], requirement: undefined, step: undefined, key: 'change', tool: 'Changes' }, 'needs'), href('ours', 'changes'))

@@ -1,6 +1,6 @@
-import { openItems } from '../derive'
-import type { RunData } from '../types'
-import { Button } from './ui/button'
+import { openItems } from '../domain/derive.ts'
+import type { RunData } from '../domain/types.ts'
+import { Button } from './ui/button.tsx'
 
 /** The Excel download, with how many items it will list as still needing a person. The server builds it
  *  at download time from the same definition (interlock.review), so the count and the sheet agree. */

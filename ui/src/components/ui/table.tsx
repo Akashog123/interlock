@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { cn } from '../../lib/utils'
+import { cn } from '../../lib/utils.ts'
 
 // Ledger table: grey 12px headers with no fill, 44px rows on hairline rules, a quiet hover, numbers right-aligned.
 // `stack` turns rows into two-line cards on phones (cells need data-label).

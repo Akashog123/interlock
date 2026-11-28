@@ -1,7 +1,7 @@
 /** Who is recording decisions on this machine. Kept in localStorage as a convenience; the server stores
  *  the name with every decision, which is the record that counts. */
 import { useSyncExternalStore } from 'react'
-import type { Review } from './types'
+import type { Review } from '../domain/types.ts'
 
 const KEY = 'interlock-reviewer'
 const listeners = new Set<() => void>()

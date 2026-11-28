@@ -1,20 +1,23 @@
-import { fileName, interfaceKey, label, interfaceValue, requiredOnSite, scheduleFindings, scheduleScreens, scheduleRows, signed, stepError } from './derive'
-import { href } from './router'
-import type { RunData } from './types'
-import { Fact } from './components/layout'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, StatusLegend } from './components/status'
-import { Card } from './components/ui/card'
+// Owns schedule presentation.
+import { spareDays } from '../domain/derive.ts'
+import { dateStates } from '../lib/status.ts'
+import { fileName, interfaceKey, label, interfaceValue, requiredOnSite, scheduleFindings, scheduleScreens, scheduleRows, stepError } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import type { RunData } from '../domain/types.ts'
+import { Fact } from '../components/layout.tsx'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
+import { Card } from '../components/ui/card.tsx'
 
-export default function Schedule({ run, retry }: { run: RunData; retry: () => void }) {
+export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const rows = scheduleRows(run)
   const error = stepError(run.steps.dates)
   return <>
     <PageHeader title="Schedule" finding="Which item holds the project up, and what do we do now?" run={run} />
     <div className="grid gap-3">
-      <StatusLegend values={['on_track', 'at_risk', 'past_order_by']} />
-      {error ? <Card><ErrorState error={error} retry={retry} /></Card>
+      <StatusLegend values={dateStates} />
+      {error ? <Card><ErrorState error={error} onRetry={onRetry} /></Card>
         : !rows.length ? <Card><EmptyState>No delivery dates in this run.</EmptyState></Card>
           : rows.map((row, index) => <Card key={`${row.item}:${index}`} className="grid gap-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -26,7 +29,7 @@ export default function Schedule({ run, retry }: { run: RunData; retry: () => vo
               <Fact label="Submit by">{row.submit_by ? `${row.submit_by} to ${row.order_by_latest}` : 'not computed'}</Fact>
               <Fact label="Approve by">{row.approve_by || 'not computed'}</Fact>
               <Fact label="Required on site">{requiredOnSite(row)}</Fact>
-              <Fact label="Spare days">{signed(row.spare_days_min)} to {signed(row.spare_days_max)}</Fact>
+              <Fact label="Spare days">{spareDays(row).replace(' spare days', '')}</Fact>
               <Fact label="Review cycles">{row.cycles ?? 'not computed'}</Fact>
             </div>
             <div><h3>Drivers</h3>

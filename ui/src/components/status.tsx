@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { Badge } from './ui/badge'
-import { Tooltip } from './ui/tooltip'
-import { statuses } from '../lib/status'
-import type { StatusValue } from '../lib/status'
+import { Badge } from './ui/badge.tsx'
+import { Tooltip } from './ui/tooltip.tsx'
+import { statuses } from '../lib/status.ts'
+import type { StatusValue } from '../lib/status.ts'
 
 /** Status pill; hovering shows what the state means. The legend carries the same text for keyboard users. */
 export function StatusBadge({ value }: { value: StatusValue }) {
@@ -16,7 +16,7 @@ export function Confidence({ value }: { value?: number | null }) {
 }
 
 /** A closed disclosure that explains every state used on the screen. */
-export function StatusLegend({ values, children }: { values: StatusValue[]; children?: ReactNode }) {
+export function StatusLegend({ values, children }: { values: readonly StatusValue[]; children?: ReactNode }) {
   return <details className="group text-xs text-muted-foreground">
     <summary className="hover:text-foreground">What the states mean</summary>
     <dl className="mt-3 grid gap-2 sm:grid-cols-[max-content_1fr] sm:gap-x-3">

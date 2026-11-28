@@ -1,6 +1,12 @@
 /** Mirrors interlock/schema.py. UI transport types follow api.py. */
-export type Verdict = 'complies' | 'deviates' | 'missing' | 'needs_human'
-export type State = 'PASS' | 'INVESTIGATE' | 'INDETERMINATE'
+export const verdicts = ['complies', 'deviates', 'missing', 'needs_human'] as const
+export type Verdict = typeof verdicts[number]
+export const interfaceStates = ['PASS', 'INVESTIGATE', 'INDETERMINATE'] as const
+export type State = typeof interfaceStates[number]
+export const ruleIds = ['fault_duty', 'voltage_match', 'secondary_protection', 'ups_bypass', 'chiller_feeder', 'generator_ats', 'ground_fault'] as const
+export const packageTypes = ['transformer', 'switchboard', 'switchgear', 'panelboard', 'ups', 'chiller', 'feeder', 'generator', 'utility', 'ats', 'other'] as const
+export type PackageType = typeof packageTypes[number]
+export const dateStates = ['on_track', 'at_risk', 'past_order_by'] as const
 export interface Cite { doc: string; page: number; quote: string; verified: boolean }
 export interface Evidence extends Cite { value: string | null; unit: string | null }
 export interface Requirement extends Cite {
@@ -17,12 +23,12 @@ export type ClockBasis = 'approval' | 'order' | 'unknown'
 export interface LeadTime { weeks_min: number; weeks_max: number; basis: ClockBasis; cite: Cite | null }
 export interface Bid { bidder: string; doc: string; price: PackageValue | null; qualifications: Cite[]; lead_time?: LeadTime | null }
 export interface PackageRecord {
-  package: string; type: 'transformer' | 'switchboard' | 'switchgear' | 'ups' | 'chiller' | 'feeder' | 'generator' | 'utility' | 'panelboard' | 'ats' | 'other'
+  package: string; type: PackageType
   doc: string; supplier_doc: boolean; values: Record<string, PackageValue | null>
 }
 export interface InterfaceInput { package: string; name: string; value: number; unit: string; cite: Cite }
 export interface InterfaceResult {
-  rule: 'fault_duty' | 'voltage_match' | 'secondary_protection' | 'ups_bypass' | 'chiller_feeder' | 'generator_ats' | 'ground_fault'
+  rule: typeof ruleIds[number]
   from_package: string; to_package: string; state: State; inputs: InterfaceInput[]; calc: string
   result: number | null; limit: number | null; margin_pct: number | null
   assumptions: string[]; action: string; needs: string[]; confidence: number
@@ -54,7 +60,7 @@ export interface ChangeResult extends Output {
 export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number }
 export interface DateResult {
   item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number
-  state: 'on_track' | 'at_risk' | 'past_order_by'; calc: string; confidence?: number | null
+  state: typeof dateStates[number]; calc: string; confidence?: number | null
   approve_by?: string | null; submit_by?: string | null; cycles?: number; drivers?: string[]; action?: string; rank?: number | null
 }
 export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null; delivery?: DateResult[] }

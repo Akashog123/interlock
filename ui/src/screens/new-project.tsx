@@ -1,18 +1,21 @@
-import { useEffect, useId, useRef, useState } from 'react'
+// Owns new project presentation.
+import { useAppData } from '../app/app-data-context.ts'
+import { useRunJob } from '../hooks/use-run-job.ts'
+import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { pollRun, removeUpload, startProject, uploadPdf } from './api'
-import { elapsed } from './derive'
-import { buildManifest, emptyDraft, newPackage, packageTypes, replacePackage, runName, typeNames } from './project'
-import type { PackageDraft, PackageType, ProjectDraft, Upload } from './project'
-import { PageHeader } from './components/page-header'
-import { ErrorState } from './components/states'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { Input, Label, NativeSelect } from './components/ui/form'
+import { removeUpload, startProject, uploadPdf } from '../api/client.ts'
+import { elapsed } from '../domain/derive.ts'
+import { buildManifest, emptyDraft, newPackage, packageTypes, replacePackage, runName, stamp, typeNames } from '../domain/project.ts'
+import type { PackageDraft, PackageType, ProjectDraft, Upload } from '../domain/project.ts'
+import { PageHeader } from '../components/page-header.tsx'
+import { ErrorState } from '../components/states.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Input, Label, NativeSelect } from '../components/ui/form.tsx'
 
 /** One upload folder per visit; the project name can change without moving files. */
-const uploadFolder = () => `upload-${runName('', new Date()).slice(-12)}-${Math.random().toString(36).slice(2, 6)}`
+const uploadFolder = () => `upload-${stamp()}-${Math.random().toString(36).slice(2, 6)}`
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
   const id = useId()
@@ -24,24 +27,24 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 /** Uploads as soon as a file is chosen, so a bad PDF is named before the run. */
-function PdfPicker({ label, folder, value, changed, hint }: {
-  label: string; folder: string; value?: Upload; changed: (upload?: Upload) => void; hint?: string
+function PdfPicker({ label, folder, value, onChanged, hint }: {
+  label: string; folder: string; value?: Upload; onChanged: (upload?: Upload) => void; hint?: string
 }) {
   const [state, setState] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' })
-  const choose = async (file?: File) => {
+  const onChoose = async (file?: File) => {
     if (!file) return
     setState({ busy: true, error: '' })
     const result = await uploadPdf(folder, file)
     setState({ busy: false, error: result.error ?? '' })
-    if (result.data && value) void removeUpload(folder, value.file)  // the file it replaces is no longer needed
-    changed(result.data ?? undefined)
+    if (result.data && value) void removeUpload(folder, value.file)  // Best-effort cleanup must not block using the replacement; the server keeps files referenced by a run.
+    onChanged(result.data ?? undefined)
   }
   const remove = async () => {
     if (!value) return
     setState({ busy: true, error: '' })
     const result = await removeUpload(folder, value.file)
     setState({ busy: false, error: result.error ?? '' })
-    if (!result.error) changed(undefined)
+    if (!result.error) onChanged(undefined)
   }
   let status = hint ?? 'PDF, up to 100 MB.'
   if (state.busy) status = 'Uploading…'
@@ -50,7 +53,7 @@ function PdfPicker({ label, folder, value, changed, hint }: {
   return <Field label={label}>{id => <>
     <input id={id} type="file" accept="application/pdf,.pdf" disabled={state.busy}
       className="w-full text-sm file:mr-3 file:h-9 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium hover:file:bg-accent"
-      onChange={event => { void choose(event.target.files?.[0]); event.target.value = '' }} />
+      onChange={event => { void onChoose(event.target.files?.[0]); event.target.value = '' }} />
     <p role="status" className={state.error ? 'text-xs text-negative' : 'text-xs text-muted-foreground [overflow-wrap:anywhere]'}>
       {state.error || status}
     </p>
@@ -58,14 +61,14 @@ function PdfPicker({ label, folder, value, changed, hint }: {
   </>}</Field>
 }
 
-function PackageCard({ value, index, folder, changed, remove }: {
-  value: PackageDraft; index: number; folder: string; changed: (next: PackageDraft) => void; remove?: () => void
+function PackageCard({ value, index, folder, onChanged, onRemove }: {
+  value: PackageDraft; index: number; folder: string; onChanged: (next: PackageDraft) => void; onRemove?: () => void
 }) {
-  const set = (patch: Partial<PackageDraft>) => changed({ ...value, ...patch })
+  const set = (patch: Partial<PackageDraft>) => onChanged({ ...value, ...patch })
   return <div className="grid gap-4 rounded-md border p-4">
     <div className="flex items-center justify-between gap-3">
       <h3>{value.name.trim() || `Package ${index + 1}`}</h3>
-      {remove && <Button variant="ghost" size="sm" onClick={remove} aria-label={`Remove ${value.name || `package ${index + 1}`}`}><Trash2 />Remove</Button>}
+      {onRemove && <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${value.name || `package ${index + 1}`}`}><Trash2 />Remove</Button>}
     </div>
     <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
       <Field label="Name" hint="Short tag, such as t1 or msb1.">{id =>
@@ -76,13 +79,13 @@ function PackageCard({ value, index, folder, changed, remove }: {
         </NativeSelect>}</Field>
       <Field label="Spec section heading" hint="A word from its heading in the spec. Blank uses the equipment name.">{id =>
         <Input id={id} value={value.section} placeholder={value.type} maxLength={80} onChange={event => set({ section: event.target.value })} />}</Field>
-      <PdfPicker label="Supplier submittal" folder={folder} value={value.submittal} changed={submittal => set({ submittal })}
+      <PdfPicker label="Supplier submittal" folder={folder} value={value.submittal} onChanged={submittal => set({ submittal })}
         hint="Optional. Data sheet or submittal to check against the spec." />
     </div>
     <details className="group">
       <summary className="cursor-pointer text-sm text-muted-foreground">Revision and delivery dates (optional)</summary>
       <div className="grid gap-4 pt-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
-        <PdfPicker label="Revised submittal or substitution" folder={folder} value={value.revised} changed={revised => set({ revised })}
+        <PdfPicker label="Revised submittal or substitution" folder={folder} value={value.revised} onChanged={revised => set({ revised })}
           hint="Shows what changed and re-runs only the checks it touches." />
         <Field label="Required on site">{id => <Input id={id} type="date" value={value.site} onChange={event => set({ site: event.target.value })} />}</Field>
         <Field label="Lead time, min weeks">{id => <Input id={id} inputMode="decimal" value={value.leadMin} onChange={event => set({ leadMin: event.target.value })} />}</Field>
@@ -93,28 +96,17 @@ function PackageCard({ value, index, folder, changed, remove }: {
   </div>
 }
 
-export default function NewProject({ opened }: { opened: (id: string) => void }) {
+export default function NewProject({ onOpened }: { onOpened: (id: string) => void }) {
+  const { refresh } = useAppData()
   const [folder] = useState(uploadFolder)
   const [draft, setDraft] = useState<ProjectDraft>(emptyDraft)
   const [problems, setProblems] = useState<string[]>([])
   const [error, setError] = useState('')
-  const [job, setJob] = useState<{ id: string; started: number } | null>(null)
-  const [seconds, setSeconds] = useState(0)
-  const [pollError, setPollError] = useState('')
+  const { job, seconds, pollError, startJob, retryPoll } = useRunJob(onOpened)
   const pending = useRef(false)
   const update = (patch: Partial<ProjectDraft>) => { setDraft(current => ({ ...current, ...patch })); setProblems([]) }
   const setPackage = (index: number, next: PackageDraft) => update(replacePackage(draft, index, next))
   const names = draft.packages.map(p => p.name.trim()).filter(Boolean)
-
-  useEffect(() => {
-    if (!job) return
-    const tick = setInterval(() => setSeconds((Date.now() - job.started) / 1000), 1000)
-    const stop = pollRun(job.id, status => {
-      setPollError('')
-      if (status.state !== 'running') { setJob(null); opened(job.id) }
-    }, setPollError)
-    return () => { stop(); clearInterval(tick) }
-  }, [job, opened])
 
   const run = async () => {
     if (pending.current || job) return
@@ -127,7 +119,7 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
     const result = await startProject(folder, name, manifest)
     pending.current = false
     if (result.error) setError(result.error)
-    else { setSeconds(0); setJob({ id: name, started: Date.now() }) }
+    else { refresh(); startJob(name) }
   }
 
   return <>
@@ -140,7 +132,7 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
           <Field label="Project name">{id =>
             <Input id={id} value={draft.title} maxLength={120} placeholder="Building A electrical room" onChange={event => update({ title: event.target.value })} />}</Field>
           <PdfPicker label="Spec" folder={folder} value={draft.spec}
-            changed={spec => update({ spec, first: spec ? '1' : '', last: spec ? String(spec.pages) : '' })} />
+            onChanged={spec => update({ spec, first: spec ? '1' : '', last: spec ? String(spec.pages) : '' })} />
           <Field label="First page" hint="Limit the run to the equipment sections.">{id =>
             <Input id={id} inputMode="numeric" value={draft.first} disabled={!draft.spec} onChange={event => update({ first: event.target.value })} />}</Field>
           <Field label="Last page">{id =>
@@ -151,8 +143,9 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
       <Card className="grid gap-4">
         <CardHeader title="Packages" className="mb-0" meta={<span>Each piece of equipment bought on its own</span>} />
         {draft.packages.map((p, index) => <PackageCard key={p.id} value={p} index={index} folder={folder}
-          changed={next => setPackage(index, next)}
-          remove={draft.packages.length > 1 ? () => {
+          onChanged={next => setPackage(index, next)}
+          onRemove={draft.packages.length > 1 ? () => {
+            // Best-effort cleanup leaves removal responsive; the server keeps files referenced by a run.
             for (const upload of [p.submittal, p.revised]) if (upload) void removeUpload(folder, upload.file)
             update({
             packages: draft.packages.filter((_, i) => i !== index),
@@ -188,11 +181,11 @@ export default function NewProject({ opened }: { opened: (id: string) => void })
           <p className="font-medium">Fix these before running:</p>
           <ul className="list-disc pl-4 text-sm text-negative">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
         </div>}
-        {error && <ErrorState error={error} retry={() => { void run() }} />}
+        {error && <ErrorState error={error} onRetry={() => { void run() }} />}
         {job ? <div className="grid gap-2">
           <p role="status">Running… {elapsed(seconds)} <span className="font-mono text-xs text-muted-foreground">{job.id}</span></p>
           <p className="text-xs text-muted-foreground">A live model reads each document; expect about a minute per 10 pages. The results open when the run ends.</p>
-          {pollError && <ErrorState error={pollError} retry={() => { setPollError(''); setJob({ ...job }) }} />}
+          {pollError && <ErrorState error={pollError} onRetry={retryPoll} />}
         </div> : <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">Bid leveling takes priced bids with their quotes: use a project manifest or Amber over MCP (README, "Project manifest").</p>
           <Button variant="primary" onClick={() => { void run() }}>Run project</Button>

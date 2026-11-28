@@ -1,4 +1,4 @@
-import { cn } from './utils'
+import { cn } from './utils.ts'
 
 /** A selectable two-line row for list panes (requirements, review queue). */
 export const listRow = (selected: boolean) => cn(

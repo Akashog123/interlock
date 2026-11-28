@@ -1,37 +1,25 @@
-﻿import { useEffect, useRef, useState } from 'react'
-import './vendor/charts.js'
-import { bidMatrix, deliveryOptions, findingTarget, label, number, priceGroups, reasonParts, signed, stepError } from './derive'
-import { href } from './router'
-import type { Bid, DateResult, Finding, LevelResult, RunData } from './types'
-import { FileRef, Quote, ShowPage } from './components/evidence'
-import { TabBar } from './components/layout'
-import { ExportReport } from './components/export-report'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, StatusLegend } from './components/status'
-import { statuses, verdictStates } from './lib/status'
-import { Badge } from './components/ui/badge'
-import { Card, CardHeader } from './components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
+// Owns bids presentation.
+import { useState } from 'react'
+import { BarList } from '../components/bar-list.tsx'
+import { awardText, spareDays, bidsOf, levelOf, bidMatrix, deliveryOptions, findingTarget, label, number, priceGroups, reasonParts, stepError } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import type { Bid, DateResult, Finding, LevelResult, RunData } from '../domain/types.ts'
+import { FileRef, Quote, ShowPage } from '../components/evidence.tsx'
+import { TabBar } from '../components/layout.tsx'
+import { ExportReport } from '../components/export-report.tsx'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
+import { dateStates, statuses, verdictStates } from '../lib/status.ts'
+import { Badge } from '../components/ui/badge.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 
 function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recommended?: string | null }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!ref.current) return
-    window.Charts.barList(ref.current, bids.map(bid => ({ label: `Bidder ${bid.bidder}`, value: bid.price!.value })), {
-      thin: false, format: value => `${unit} ${number(value)}`,
-    })
-    // Full-row bars from zero; the recommended bidder is the one accent, the rest stay muted.
-    ref.current.querySelectorAll('li').forEach((row, index) => {
-      const bar = row.firstElementChild?.firstElementChild as HTMLElement | null
-      if (bar) bar.style.background = bids[index].bidder === recommended
-        ? 'color-mix(in srgb, var(--chart-3) 26%, transparent)' : 'color-mix(in srgb, var(--chart-2) 14%, transparent)'
-    })
-  }, [bids, unit, recommended])
   const description = bids.map(bid => `Bidder ${bid.bidder}: ${unit} ${number(bid.price!.value)}`).join('; ')
   return <div className="grid gap-3">
     <h3>{unit}</h3>
-    <div ref={ref} role="img" aria-label={`Price comparison: ${description}`} />
+    <BarList bids={bids} unit={unit} recommended={recommended} description={description} />
     <ul aria-label={`Sources for ${unit}`} className="grid gap-2">{bids.map(bid => <li key={bid.bidder}
       className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span>Bidder {bid.bidder}{bid.bidder === recommended && ' · Recommended'} ·{' '}
@@ -42,21 +30,13 @@ function Prices({ bids, unit, recommended }: { bids: Bid[]; unit: string; recomm
   </div>
 }
 
-/** Display-only tidy of recorded award reasons: money as printed on bids, one verdict per excluded item. */
-function awardText(text: string): string {
-  return text
-    .replace(/\b(\d{4,}(?:\.\d+)?) ([A-Z]{3})\b/g, (_, value: string, unit: string) => `${unit} ${number(Number(value))}`)
-    .replace(/(R\d+): (\w+): model reading: \2;\s*/g, '$1 $2 · ')
-    .replace(/(R\d+): (complies|deviates|missing|needs_human): /g, '$1 $2 · ')
-}
-
-function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; retry: () => void }) {
+function AwardCard({ run, level, onRetry }: { run: RunData; level?: LevelResult; onRetry: () => void }) {
   const award = level?.award
   const options = deliveryOptions(run)
   const error = stepError(level)
   return <Card className="grid content-start gap-3">
     <CardHeader title="Award recommendation" className="mb-0" />
-    {error ? <ErrorState error={error} retry={retry} /> : <>
+    {error ? <ErrorState error={error} onRetry={onRetry} /> : <>
       {award ? <>
         {award.state === 'recommend' && award.bidder && <p className="w-fit rounded-md bg-pill-positive px-3 py-2 font-semibold text-pill-positive-ink">
           Recommended: Bidder {award.bidder}
@@ -85,12 +65,12 @@ function AwardCard({ run, level, retry }: { run: RunData; level?: LevelResult; r
   </Card>
 }
 
-function PriceCard({ run, level, retry }: { run: RunData; level?: LevelResult; retry: () => void }) {
+function PriceCard({ run, level, onRetry }: { run: RunData; level?: LevelResult; onRetry: () => void }) {
   const prices = priceGroups(run)
   const error = stepError(run.steps.bids)
   return <Card className="grid content-start gap-3">
     <CardHeader title="Price comparison" className="mb-0" />
-    {error ? <ErrorState error={error} retry={retry} /> : <>
+    {error ? <ErrorState error={error} onRetry={onRetry} /> : <>
       {prices.groups.length > 1 && <p className="text-xs text-muted-foreground">
         Different printed currencies or units are shown on separate scales.
       </p>}
@@ -121,13 +101,13 @@ function MatrixCell({ run, finding, bidder, id }: { run: RunData; finding?: Find
 
 function DeliveryState({ delivery }: { delivery: DateResult }) {
   return <div className="grid justify-items-start gap-2"><StatusBadge value={delivery.state} />
-    <p>{signed(delivery.spare_days_min)} to {signed(delivery.spare_days_max)} spare days</p>
+    <p>{spareDays(delivery)}</p>
   </div>
 }
 
 function DeliveryCell({ run, bidder }: { run: RunData; bidder: string }) {
-  const bid = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(row => row.bidder === bidder)
-  const delivery = (run.steps.level as LevelResult | undefined)?.delivery?.find(row => row.item === bidder)
+  const bid = bidsOf(run).find(row => row.bidder === bidder)
+  const delivery = levelOf(run)?.delivery?.find(row => row.item === bidder)
   const lead = bid?.lead_time
   return <div className="grid justify-items-start gap-2">
     {lead && (!lead.cite || lead.cite.verified) ? <>
@@ -138,7 +118,7 @@ function DeliveryCell({ run, bidder }: { run: RunData; bidder: string }) {
   </div>
 }
 
-function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
+function Matrix({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const [onlyDifferences, setOnlyDifferences] = useState(true)
   const matrix = bidMatrix(run)
   const rows = matrix.rows.filter(row => !onlyDifferences || row.difference)
@@ -153,7 +133,7 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
       ]} />
       <p className="text-xs text-muted-foreground">{hidden} rows hidden</p>
     </div>
-    {error ? <ErrorState error={error} retry={retry} /> : <>
+    {error ? <ErrorState error={error} onRetry={onRetry} /> : <>
       {!rows.length && <EmptyState>{matrix.rows.length
         ? 'No differences between the recorded bids.' : 'No requirements were leveled.'}</EmptyState>}
       {!!matrix.bidders.length && <Table aria-label="Leveling matrix">
@@ -185,13 +165,13 @@ function Matrix({ run, retry }: { run: RunData; retry: () => void }) {
             : <TableCell className="max-[640px]:hidden"><span className="sr-only">No shared gap</span></TableCell>}
         </TableRow>)}</TableBody>
       </Table>}
-      <StatusLegend values={[...verdictStates, 'on_track', 'at_risk', 'past_order_by']} />
+      <StatusLegend values={[...verdictStates, ...dateStates]} />
     </>}
   </Card>
 }
 
-export default function Bids({ run, retry }: { run: RunData; retry: () => void }) {
-  const level = run.steps.level as LevelResult | undefined
+export default function Bids({ run, onRetry }: { run: RunData; onRetry: () => void }) {
+  const level = levelOf(run)
   const award = level?.award
   let finding = 'No award decision recorded.'
   if (award) {
@@ -202,10 +182,10 @@ export default function Bids({ run, retry }: { run: RunData; retry: () => void }
     <PageHeader title="Bids" finding={finding} run={run} />
     <div className="grid gap-3">
       <div className="grid gap-3 min-[1000px]:grid-cols-2">
-        <AwardCard run={run} level={level} retry={retry} />
-        <PriceCard run={run} level={level} retry={retry} />
+        <AwardCard run={run} level={level} onRetry={onRetry} />
+        <PriceCard run={run} level={level} onRetry={onRetry} />
       </div>
-      <Matrix run={run} retry={retry} />
+      <Matrix run={run} onRetry={onRetry} />
     </div>
   </>
 }
