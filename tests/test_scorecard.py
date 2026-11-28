@@ -39,7 +39,9 @@ def edit(pred: Path, name: str) -> dict:
 def test_perfect_predictions_at_every_target(case: tuple[Path, Path]) -> None:
     gold, pred = case
     report = scorecard.score_set(gold, pred)
-    assert all(row["status"] == "PASS" for row in report["metrics"].values()), report
+    # T2 is never scored on a synthetic set (see test_calibration_is_not_scored_on_a_synthetic_set).
+    assert all(row["status"] == "PASS" for key, row in report["metrics"].items() if key != "T2"), report
+    assert report["metrics"]["T2"]["status"] == "not run"
     assert report["exit_code"] == 0
     assert report["reverification"]["summary"] == "10 of 10 quotes re-found"
     assert report["reliability"]["uncalibrated"]
@@ -588,3 +590,13 @@ def test_cited_interface_cases_grade_the_runs_own_results(case: tuple[Path, Path
     _predicted(pred, 2000)  # the run screened different inputs: no result matches the labelled case
     report = scorecard.score_set(gold, pred)
     assert report["metrics"]["A5"]["status"] == "FAIL" and "no predicted result" in report["interfaces"][0]["reason"]
+
+
+def test_calibration_is_not_scored_on_a_synthetic_set(case: tuple[Path, Path]) -> None:
+    """Documents we wrote are clean by construction: the table is shown, T2 is never scored on them."""
+    gold, pred = case
+    assert gold.name.startswith("ours_")
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["T2"]["status"] == "not run"
+    assert "synthetic" in report["metrics"]["T2"]["reason"]
+    assert report["reliability"]["buckets"]

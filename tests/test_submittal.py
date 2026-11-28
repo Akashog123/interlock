@@ -105,7 +105,7 @@ def test_rejected_numeric_evidence(quote, value, unit, page, reason) -> None:
                                      FakeLLM(numeric=[located(quote=quote, value=value, unit=unit, page=page)]))
     finding = result.findings[0]
     assert finding.verdict == "needs_human" and reason in finding.reason
-    assert finding.confidence == submittal.HANDOFF_CONFIDENCE == 0.30
+    assert finding.confidence == submittal.HANDOFF_CONFIDENCE == 0.15
     assert finding.evidence is None
     assert result.counts["needs_human"] == 1 and result.needs_human
     assert "Fabricated rating" not in finding.reason

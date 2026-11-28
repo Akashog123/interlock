@@ -450,6 +450,11 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
         if findings_ready and observations:
             passed = table["uncalibrated"] or all(b["within_target"] is not False for b in table["buckets"])
             record("T2", "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else drift(table), passed)
+            if report.get("synthetic"):
+                # Documents we wrote are clean by construction, so their reliability table says
+                # nothing about real documents. Shown, never scored: calibration needs real labels.
+                metrics["T2"].update(status="not run",
+                                     reason="synthetic set: calibration is scored on real labels only")
 
         # A case citing documents describes a run: grade what the run produced. A case without
         # citations is a hand calculation of the rule itself (synthetic grader self-tests).

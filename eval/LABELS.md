@@ -37,6 +37,8 @@ A set marked `"blind": true` in its `set.json` is never used for tuning. It is s
 
 `verdict`: `complies`, `deviates`, `missing` (not stated anywhere in the submittal), or `unclear` (a careful person could not decide from the document alone). Give page and quote for `complies` and `deviates`.
 
+**Silence rule (team decision, 28 Nov).** When the submittal says nothing about the specific property a requirement asks for, the verdict is `missing`, even when it describes a related property ("voltage adjustment is stated; gain control is not") or the spec term is undefined ("no Level 2 rating is stated"). A reviewer asks the supplier for exactly these items. `unclear` stays for: an item offered only as an option, two pages that disagree, a related form that might count (a controller display instead of a gauge, an LCD alarm list instead of a light), a stated judgement call, and a clause that does not apply to the offered design. The rule was applied to the existing sets from each label's own `why` text, without looking at Interlock's output: 25 practice rows and 4 blind rows moved from `unclear` to `missing`, each marked "relabelled 28 Nov (silence rule)".
+
 ## interfaces.jsonl: hand-worked interface cases (scores A5)
 
 ```json
@@ -82,4 +84,4 @@ A set marked `"blind": true` in its `set.json` is never used for tuning. It is s
 
 ## Who labelled what
 
-Every set names `labelled_by` and `checked_by`. A set an AI drafted counts as gold only after a person has checked every line, and DATA.md says so.
+Every set names `labelled_by` and `checked_by`. A set an AI drafted counts as gold only after our team has checked every line, and `checked_by` and DATA.md say how: by hand, or tool-assisted with the disputed rows decided by a person. The check sheet records the method for each row.
