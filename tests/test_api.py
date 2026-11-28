@@ -10,6 +10,54 @@ from test_service import tmp_path as scratch_path
 
 from interlock import api
 
+
+@pytest.mark.parametrize("path", ["/api/runs", "/api/runs/demo/reviews", "/api/uploads/ours/run"])
+@pytest.mark.parametrize("body", [[], None, "text", 42])
+def test_body_must_be_object(client, path, body):
+    response = client.post(path, content=json.dumps(body), headers={"Content-Type": "application/json"})
+    assert response.status_code == 400
+    assert response.json()["error"] == "request must be an object"
+
+
+@pytest.mark.parametrize("file,content", [("summary.json", "{"), ("summary.json", "[]"),
+                                           ("reviews.jsonl", "{\n"), ("reviews.jsonl", "[]\n")])
+@pytest.mark.parametrize("endpoint", ["", "/open"])
+def test_corrupt_saved_run_returns_json(client, tmp_path, file, content, endpoint):
+    (tmp_path / "runs/demo" / file).write_text(content, encoding="utf-8")
+    with TestClient(api.create_app(), base_url="http://localhost:8770", raise_server_exceptions=False) as http:
+        response = http.get("/api/runs/demo" + endpoint)
+    assert response.status_code == 500
+    assert response.json() == {"error": "request could not finish; check the server log"}
+
+
+def test_worker_exception_releases_job(client, tmp_path, monkeypatch, caplog):
+    def broken(*args):
+        raise RuntimeError("ours-private-worker-detail")
+    class InlineThread:
+        def __init__(self, target, daemon):
+            self.target = target
+        def start(self):
+            self.target()
+    monkeypatch.setattr(api.service, "run_project", broken)
+    monkeypatch.setattr(api.threading, "Thread", InlineThread)
+    for name in ["ours-one", "ours-two"]:
+        response = api._launch(name, tmp_path / name, tmp_path / "ours_manifest.json")
+        assert response.status_code == 202
+        assert api._jobs[name]["state"] == "failed"
+        assert "ours-private" not in api._jobs[name]["error"]
+    assert any(record.exc_info for record in caplog.records)
+
+
+@pytest.mark.parametrize("page", ["0", "99999", "text"])
+def test_bad_page_is_400(client, page):
+    response = client.get("/api/page", params={"doc": str(DEMO / "ours_spec.pdf"), "page": page})
+    assert response.status_code == 400
+
+
+def test_missing_page_file_is_404(client):
+    response = client.get("/api/page", params={"doc": str(DEMO / "ours_missing.pdf"), "page": "1"})
+    assert response.status_code == 404
+
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "demo"
 tmp_path = scratch_path
 
@@ -160,8 +208,9 @@ def test_page_image_highlights_the_quote(client):
 
 @pytest.mark.parametrize("doc, page", [("C:/Windows/win.ini", 1), ("../../pyproject.toml", 1), (None, 99)])
 def test_page_image_refuses_outside_documents_and_bad_pages(client, doc, page):
+    expected = 404 if doc else 400
     doc = doc or str(DEMO / "ours_spec.pdf")
-    assert client.get("/api/page", params={"doc": doc, "page": page}).status_code == 404
+    assert client.get("/api/page", params={"doc": doc, "page": page}).status_code == expected
 
 
 def test_reviews_are_appended_and_validated(client):

@@ -1,4 +1,6 @@
-"""Documents: PDF to page text, normalising, sentence splitting, running headers.
+"""Shared document loading, page matching and normalization; DATA stays patchable.
+
+Documents: PDF to page text, normalising, sentence splitting, running headers.
 
 No AI model is called here. Every tool reads documents through `load`.
 """
@@ -12,7 +14,9 @@ import re
 import tempfile
 from pathlib import Path, PureWindowsPath
 
-DATA = Path(os.environ.get("INTERLOCK_DATA", "data"))
+from interlock import config as settings_config
+
+DATA = settings_config.data_dir()
 EMPTY_PAGE_CHARS = 50  # fewer characters than this = scanned or blank page
 
 
@@ -207,7 +211,7 @@ def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
     for o, s in out:
         lead = len(s) - len(s.lstrip())
         s = re.sub(r"\s+", " ", s).strip()
-        if _MARKER.fullmatch(s):
+        if MARKER.fullmatch(s):
             marker = f"{marker} {s}".strip()
             continue
         if marker and s:
@@ -217,7 +221,7 @@ def sentences(pages: list[str], min_len: int = 20) -> list[tuple[int, str]]:
     return res
 
 
-_MARKER = re.compile(r"(?:\(?[A-Za-z]{1,2}[.)]|\(?\d{1,3}[.)]|\d+(?:\.\d+)+|PART \d+)")
+MARKER = re.compile(r"(?:\(?[A-Za-z]{1,2}[.)]|\(?\d{1,3}[.)]|\d+(?:\.\d+)+|PART \d+)")
 
 
 def quote_spans(quote: str, page_text: str) -> list[int]:
@@ -253,3 +257,6 @@ def line_starts(page_text: str) -> list[int]:
     # norm() collapses each line break to one space; the "x" marks where the next line's text starts.
     return [0] + [len(norm("\n".join(lines[:i]) + "\nx")) - 1 for i in range(1, len(lines))]
 
+
+# Compatibility for existing callers and tests.
+_MARKER = MARKER

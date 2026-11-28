@@ -1,4 +1,6 @@
-"""What needs a person in a saved run, and which of those items are still open.
+"""Determine open review decisions from saved run outputs.
+
+What needs a person in a saved run, and which of those items are still open.
 
 The same definition as the review UI's `reviewItems` (ui/src/derive.ts), with the same keys, so a decision
 saved in the UI closes the same item here. Both sides are checked against one reference file,
@@ -217,3 +219,5 @@ def agent_results(steps: dict[str, Step], project: str = "", revisions: list[Ste
                                                    "spare_days_max", "action")}
                   for row in (steps.get("dates") or {}).get("results", [])],
     }
+
+DECISIONS = {"accept", "override", "resolve", "reopen"}
