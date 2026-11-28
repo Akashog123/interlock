@@ -36,8 +36,8 @@ MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_
 EQUALITY_TOLERANCE = 0.005
 # Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so it
 # carries even odds, not certainty that a person is needed (that read made the 0.95 band 26-42%
-# right on the practice set, 23 Nov). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
-HANDOFF_CONFIDENCE = 0.30  # checked practice labels, 24 Nov: hand-offs matched 27% (29/109)
+# right on the practice set). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
+HANDOFF_CONFIDENCE = 0.30  # checked practice labels: hand-offs matched 27% (29/109)
 # Evidence policy: generic procurement wording does not identify a requirement.
 _STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
                "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
@@ -59,7 +59,7 @@ def _key_terms(text: str, min_len: int = 4) -> set[str]:
 
 
 _UNIT_WORDS = _key_terms("percent volt volts amps amperes hertz")
-# ponytail: a fixed list of words that turn one rating into another ("main breaker" vs "main
+# Limit: a fixed list of words that turn one rating into another ("main breaker" vs "main
 # breaker interrupting rating"); a missing role word gives a false hand-off, never a wrong verdict.
 _ROLE_WORDS = _key_terms("primary secondary interrupting withstand momentary continuous frame trip sensor "
                          "plug neutral ground closing peak forced cooled")
@@ -93,7 +93,7 @@ def _unreported_conflict(req: Requirement, doc: str, pages: list[str],
             if re.match(r"^(?:\d+[.)]\s*)?(?:exceptions?|deviations?)\b", normalized):
                 exceptions = not any(q.dim for q in quantities)
                 continue
-            # ponytail: short bare headings end an exceptions block; use layout when PDFs retain it.
+            # Limit: short bare headings end an exceptions block; use layout when PDFs retain it.
             if exceptions and re.fullmatch(r"[a-z][a-z /-]*:?", normalized) and len(normalized.split()) <= 6:
                 exceptions = False
             line_terms = _key_terms(line)
@@ -181,7 +181,7 @@ def _page_groups(pages: list[str], section: tuple[int, int] | None = None) -> li
     """Keep original page numbers when a long document (or one section of it) is searched."""
     first, last = section or (1, len(pages))
     numbered = [{"page": n, "text": pages[n - 1]} for n in range(first, last + 1)]
-    # ponytail: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
+    # Limit: fixed 10-page groups (~10x fewer calls than page by page); size by tokens if pages vary a lot
     size = 12 if len(numbered) < 12 else 10
     return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
@@ -279,6 +279,10 @@ def _standard_pattern(designation: str) -> str | None:
 # "UL 891 label optional", "testing to IEEE C57.12.90 at extra cost").
 _DENIED = re.compile(r"\b(?:not|no|without|never|excluded|excluding|except|none|n/a|unavailable|optional|"
                      r"by others|extra cost|additional cost|upon request|on request|if required|pending)\b|n't\b")
+# Words that put a feature outside the standard scope of supply. Used only for a model's positive
+# words reading, so "PMG available as an option" is not read as the standard design.
+_OPTIONAL = re.compile(r"\b(?:options?|optional|available|kits?|extra cost|additional cost|upon request|"
+                       r"on request|if required)\b")
 # A standard counts as met by code only when the text affirms it: a listing or certification claim,
 # a compliance verb, or a "Standards:" / "Certifications:" line on a data sheet.
 _AFFIRMED = re.compile(r"\b(?:listed|labell?ed|certified|certification|complies|comply|compliant|compliance|"
@@ -433,16 +437,62 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         return _human(req, doc, str(exc))
 
 
-# ponytail: a fixed abbreviation list for the words relevance gate only. Prefix matching was
+# Limit: a fixed abbreviation list for the words relevance gate only. Prefix matching was
 # rejected: it lets "copper" support "Copperplate" and "main" support "maintenance". Add an entry
 # when a real supplier abbreviation causes a false hand-off.
 _ABBREVIATIONS = {"auto": "automatic", "temp": "temperature", "genset": "generator",
-                  "aux": "auxiliary", "elec": "electric", "mfr": "manufacturer", "std": "standard"}
+                  "aux": "auxiliary", "elec": "electric", "mfr": "manufacturer", "std": "standard",
+                  "onan": "oil natural air natural cooling class"}  # IEC 60076-2 cooling designation.
 
 
 def _expanded(terms: set[str]) -> set[str]:
     """Spell out common supplier abbreviations so "Auto Start" supports "automatic"."""
-    return {_ABBREVIATIONS.get(term, term) for term in terms}
+    return {word for term in terms
+            for word in (_key_terms(_ABBREVIATIONS[term], min_len=1) if term in _ABBREVIATIONS else {term})}
+
+
+def _support_terms(text: str, min_len: int = 3) -> set[str]:
+    """Stem only property-support terms; leave _key_terms unchanged for other gates."""
+    terms = set()
+    for word in re.findall(r"[a-z]+", docs.norm(text)):
+        if len(word) < min_len or word in _STOP_WORDS:
+            continue
+        if len(word) > 3 and word.endswith("s"):
+            word = word[:-1]
+        if len(word) > 5:
+            word = re.sub(r"(?:ing|ed|es)$", "", word)
+        terms.add(word)
+    return terms
+
+
+# Limit: a fixed generic category list; learn it from labelled parameters to upgrade.
+_GENERIC_PROPERTY_TERMS = _support_terms(
+    "material construction type connection rating class method configuration arrangement "
+    "requirement feature option provision system")
+
+
+def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
+    """Require property support and unqualified scope for a model's positive words reading."""
+    if req.kind != "words" or finding.verdict != "complies" or finding.decided_by != "model":
+        return finding
+    cite = finding.evidence
+    quote = cite.quote if cite else ""
+    lines = [line for line in pages[cite.page - 1].splitlines()
+             if docs.on_page(quote, line)] if cite and 1 <= cite.page <= len(pages) else []
+    if _OPTIONAL.search(docs.norm("\n".join([quote, *lines]))):
+        reason = "offered as an option; confirm it is in the quoted scope"
+    else:
+        property_name = req.parameter.replace("_", " ").strip() or req.quote
+        required = _support_terms(req.quote)
+        quoted = _expanded(_support_terms(quote, min_len=1))
+        restated = len(required) >= 3 and len(required & quoted) >= 0.8 * len(required)
+        terms = _support_terms(req.parameter.replace("_", " ")) - _GENERIC_PROPERTY_TERMS
+        terms = _expanded(terms or required)
+        shared = len(terms & quoted)
+        if restated or (shared >= min(2, len(terms)) and shared * 2 >= len(terms)):
+            return finding
+        reason = f"the cited text does not state {property_name}; check it"
+    return _human(req, finding.doc, reason, "model").model_copy(update={"evidence": cite})
 
 
 def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) -> Finding:
@@ -459,7 +509,8 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
                 reason = "the cited text reads as an instruction to the reviewer; check it"
                 return _human(req, doc, reason).model_copy(update={"evidence": cite})
             terms = _expanded(_key_terms(f"{req.quote} {req.parameter}", min_len=3))
-            if len(terms & _expanded(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1):
+            if (item.judgment != "complies"
+                    and len(terms & _expanded(_key_terms(cite.quote, min_len=1))) < (2 if len(terms) >= 6 else 1)):
                 if all(i.judgment == "missing" for i in items):
                     # Absence with an off-topic context quote: the quote supports nothing either way.
                     return _missing(req, doc, "model")
@@ -474,11 +525,12 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
     confidence = min(item.confidence, CONFIDENCE["model_words_max"])
     human = item.judgment == "unclear" or confidence < NEEDS_HUMAN_BELOW
     reason = f"model reading: {item.judgment}; {_plain(item.reason)}"
-    return Finding(requirement_id=req.id, doc=doc,
+    finding = Finding(requirement_id=req.id, doc=doc,
                    verdict="needs_human" if human else item.judgment,
                    confidence=HANDOFF_CONFIDENCE if human else confidence, evidence=cite,
                    reason=reason, decided_by="model",
                    needs=[reason] if human else [])
+    return _words_support(req, _number_in_words(req, finding), pages)
 
 
 def _search(requirements: list[Requirement], doc: str, pages: list[str], model: LLM,
@@ -723,8 +775,8 @@ def _number_in_words(req: Requirement, finding: Finding) -> Finding:
     """A words requirement whose value is a number (its unit was one code cannot read, such as
     "10 psia", or a count in words) would be a number judged by the model. Code decides numbers, so a
     person gets it, with whatever the model found as context."""
-    if (req.kind != "words" or req.operator == "standard" or req.value is None
-            or not _NUMBER_VALUE.fullmatch(docs.norm(req.value))):
+    if (finding.decided_by != "model" or req.operator == "standard" or (req.kind != "numeric" and (req.value is None
+            or not _NUMBER_VALUE.fullmatch(docs.norm(req.value))))):
         return finding
     if finding.verdict == "needs_human":
         return finding
@@ -751,8 +803,8 @@ def recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
             decided = _numeric(req, finding.doc, pages, [Located(id=req.id, found=True, page=ev.page, quote=ev.quote,
                                                                  value=ev.value, unit=ev.unit)])
     else:
-        return _number_in_words(req, finding.model_copy(update={
-            "confidence": min(finding.confidence, CONFIDENCE["model_words_max"]), "decided_by": "model"}))
+        return _words_support(req, _number_in_words(req, finding.model_copy(update={
+            "confidence": min(finding.confidence, CONFIDENCE["model_words_max"]), "decided_by": "model"})), pages)
     if decided.verdict != finding.verdict:
         reason = f"supplied verdict {finding.verdict} disagrees with code ({decided.verdict}: {decided.reason})"
         return _human(req, finding.doc, reason).model_copy(update={"evidence": decided.evidence or finding.evidence})
@@ -784,7 +836,7 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
                         and (req.kind == "words") == words]
             findings.extend(_search(selected, str(doc), pages, model, words))
         indexed = {finding.requirement_id: finding for finding in findings}
-        result.findings = [_number_in_words(req, indexed[req.id]) for req in requirements]
+        result.findings = [indexed[req.id] for req in requirements]
         result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
         result.needs_human.extend(notes)
         for finding in result.findings:

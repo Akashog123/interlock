@@ -1,6 +1,6 @@
 # Architecture
 
-How Interlock is put together, where its state lives, and how errors travel. Setup and results are in [README.md](README.md); the rules every change follows are in [AGENTS.md](AGENTS.md).
+How Interlock is put together, where its state lives, and how errors travel. Setup and results are in [README.md](README.md); the rules every change follows are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layers
 
@@ -33,7 +33,7 @@ Dependencies point down only. `server` and `api` are transports: they parse inpu
 | `schema.py` | Pydantic models for every tool's input and output. Frozen: changing it changes the contract Amber relies on |
 | `config.py` | Environment and `.env` reads, evaluated at call time |
 | `paths.py` | Allowed document and output roots, name rules, page-range checks, `InputError` |
-| `docs.py` | PDF loading, text normalisation, page matching. The one normaliser (AGENTS rule 7) |
+| `docs.py` | PDF loading, text normalisation, page matching. The one normaliser (CONTRIBUTING rule 7) |
 | `units.py` | Engineering quantities and unit conversion, without model arithmetic |
 | `evidence.py` | Checks that a proposed quote and value are really on their page |
 | `reverify.py` | Re-finds saved citations with no model, for audit |
@@ -61,7 +61,7 @@ Dependencies point down only. `server` and `api` are transports: they parse inpu
 
 1. A manifest (`examples/demo/project.json`, an upload, or `check_documents`) is validated by `manifest.py`.
 2. `_Project` extracts requirements from the spec, then checks every supplier and bid document in parallel (`INTERLOCK_PROJECT_CONCURRENCY`).
-3. The model proposes values and quotes; `evidence.py` verifies each quote on its page; code decides every number (AGENTS rule 2).
+3. The model proposes values and quotes; `evidence.py` verifies each quote on its page; code decides every number (CONTRIBUTING rule 2).
 4. Interface rules screen the linked packages; changes re-run only what they touch; bids are levelled; dates are computed.
 5. Each step's output is written as JSON to `runs/<name>/`, with `summary.json`, `trace.jsonl`, `reverify.json`, `scorecard.json` (when gold labels exist) and `interlock_report.xlsx`.
 
@@ -81,7 +81,7 @@ Dependencies point down only. `server` and `api` are transports: they parse inpu
 
 ## Errors
 
-- **Tools never raise to their caller** (AGENTS rule 4). Missing input, an unknown unit or an empty page gives `needs_human` or `INDETERMINATE` with a plain reason. An unexpected exception becomes a structured tool error, and its traceback goes to the log on stderr (stdout carries the MCP protocol).
+- **Tools never raise to their caller** (CONTRIBUTING rule 4). Missing input, an unknown unit or an empty page gives `needs_human` or `INDETERMINATE` with a plain reason. An unexpected exception becomes a structured tool error, and its traceback goes to the log on stderr (stdout carries the MCP protocol).
 - **HTTP** errors are always JSON `{"error": "..."}`: 400 for bad input, 403 for a non-local Host or Origin, 404 for a missing run or file, 409 for a name or job conflict, 500 for anything unexpected (traceback logged, never sent).
 - **UI** calls go through one function (`ui/src/api/http.ts`) that returns `{data, error, status}` and keeps the server's reason. A screen that throws while rendering is caught by `ErrorBoundary`, which offers a reload.
 

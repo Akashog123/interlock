@@ -119,6 +119,66 @@ def test_best_overlap_first_and_one_to_one() -> None:
     assert len(scorecard.requirement_matches(gold[:1], pred * 2)) == 1
 
 
+def test_compound_quote_prefers_matching_kind() -> None:
+    row = {"page": 1, "quote": "Efficiency 95 percent and suitable for parallel operation"}
+    gold = [{**row, "kind": "words"},
+            {**row, "kind": "numeric", "parameter": "efficiency", "value": "95", "unit": "%"}]
+    pred = [gold[1], {**gold[0], "parameter": "parallel_operation"}]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 1), (1, 0)]
+
+
+def test_compound_words_value_must_describe_the_gold_atom() -> None:
+    quote = "Class H insulation with 100 percent epoxy impregnation"
+    gold = [{"page": 1, "quote": "100 percent epoxy impregnation", "kind": "words"}]
+    pred = [{"page": 1, "quote": quote, "kind": "numeric", "value": "100", "unit": "%"},
+            {"page": 1, "quote": quote, "kind": "words", "value": "minimum Class H"}]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
+
+
+@pytest.mark.parametrize("containment", [False, True])
+@pytest.mark.parametrize("field", ["parameter", "value", "unit"])
+def test_requirement_semantic_ties(containment: bool, field: str) -> None:
+    atom = {"page": 1, "quote": "parallel operation", "kind": "words",
+            "parameter": "parallel", "value": "required", "unit": None}
+    right = {**atom, "quote": "Suitable for parallel operation with future units"}
+    wrong = {**right, field: "other"}
+    gold = [wrong, right, atom] if containment else [atom]
+    matches = scorecard.requirement_matches(gold, [wrong, right])
+    assert matches[-1] == (2 if containment else 0, 1)
+
+
+def test_semantic_preference_does_not_override_better_quote_overlap() -> None:
+    gold = [{"page": 1, "quote": "a b c d e f g h", "kind": "words"}]
+    pred = [{"page": 1, "quote": gold[0]["quote"], "kind": "numeric"},
+            {"page": 1, "quote": "a b c d e f x y", "kind": "words"}]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
+
+
+@pytest.mark.parametrize("alias,seconds", [
+    ("s", 1), ("sec", 1), ("second", 1), ("seconds", 1),
+    ("min", 60), ("minute", 60), ("minutes", 60),
+    ("h", 3600), ("hr", 3600), ("hour", 3600), ("hours", 3600),
+])
+def test_scorecard_time_aliases(alias: str, seconds: int) -> None:
+    gold = {"kind": "numeric", "value": "2", "unit": alias}
+    pred = {"kind": "numeric", "value": str(2 * seconds), "unit": "seconds"}
+    assert scorecard.numeric_match(gold, pred)
+    assert scorecard.numeric_match(pred, gold)
+
+
+@pytest.mark.parametrize("unit", ["s in prose", "h insulation", "kA s", "minutes extra"])
+def test_scorecard_time_normalization_requires_a_whole_unit(unit: str) -> None:
+    assert not scorecard.numeric_match(
+        {"kind": "numeric", "value": "65", "unit": unit},
+        {"kind": "numeric", "value": "65", "unit": "seconds"})
+
+
+def test_scorecard_keeps_ac_and_dc_distinct() -> None:
+    assert not scorecard.numeric_match(
+        {"kind": "numeric", "value": "24", "unit": "V"},
+        {"kind": "numeric", "value": "24", "unit": "VDC"})
+
+
 def test_compound_contains_three_atoms() -> None:
     gold = [{"page": 1, "quote": q, "kind": "words"}
             for q in ("Brushless", "permanent magnet", "Class H insulation")]

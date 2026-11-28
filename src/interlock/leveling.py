@@ -25,7 +25,7 @@ from interlock.submittal import HANDOFF_CONFIDENCE
 
 # Award policy: a recommendation is never more confident than the winner's own findings.
 # ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
-# ponytail: common currencies only, extend this set when another currency is required.
+# Limit: common currencies only, extend this set when another currency is required.
 _CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 
 

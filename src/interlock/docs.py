@@ -183,7 +183,7 @@ def _mark_rows(page: str) -> str:
     lines = page.split("\n")
     for i, line in enumerate(lines[:-1]):
         text, nxt = line.strip(), next((x.strip() for x in lines[i + 1:] if x.strip()), "")
-        # ponytail: <= 6 words and no closing punctuation = heading; tune if prose wraps that short
+        # Limit: <= 6 words and no closing punctuation = heading; tune if prose wraps that short
         if (text and not text.endswith(("\x1e", ".", ";", ":", ",")) and len(text.split()) <= 6
                 and text[0].isupper() and nxt[:1].isupper()):
             lines[i] = line + "\x1e"

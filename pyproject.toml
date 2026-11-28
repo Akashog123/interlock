@@ -3,7 +3,7 @@ name = "interlock"
 version = "0.1.0"
 description = "Specialist procurement agents for Amber: spec compliance, cross-package interface checks, change impact, bid leveling, date consequence. MCP server."
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [

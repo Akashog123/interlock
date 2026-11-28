@@ -233,7 +233,7 @@ def test_reverify_reads_number_words(saved):
 @pytest.mark.parametrize("value, unit, ok", [("1500", "kVA", True), ("1500", "V", False), ("1.5", "kVA", False),
                                              ("1.5", "MVA", True), ("1500000", "VA", True), ("1500", "%", False)])
 def test_reverify_reads_each_number_in_its_own_printed_unit(tmp_path, value, unit, ok):
-    """Codex review C17: a saved value must match the number in the unit printed after it."""
+    """A saved value must match the number in the unit printed after it."""
     from interlock.reverify import verify_citation
     doc = tmp_path / "ours_ratings.json"
     doc.write_text(json.dumps(["Capacity Rating: 1500 kVA\nGeneral equipment information for this unit."]), encoding="utf-8")
@@ -242,7 +242,7 @@ def test_reverify_reads_each_number_in_its_own_printed_unit(tmp_path, value, uni
 
 
 @pytest.mark.parametrize("quote, value, unit, ok", [
-    # Live EBMUD run, 27 Nov: the production answer was right and the recheck refused it.
+    # Found on a live EBMUD run: the production answer was right and the recheck refused it.
     ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "kA", True),
     ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "%", False),
     ("fully rated for a short circuit current of 65,000 rms symmetrical amperes", "65", "kV", False),

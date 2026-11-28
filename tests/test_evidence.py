@@ -250,7 +250,7 @@ def test_asymmetrical_quote_does_not_verify_as_plain_current(quote: str) -> None
     assert not check_cite(cite(quote), [page(quote)], "65", "kA").ok
 
 
-# --- Codex review C1: a quote cropped out of a longer number must not verify ---------------------------------
+# --- A quote cropped out of a longer number must not verify -------------------------------------------------
 
 @pytest.mark.parametrize("printed, quote", [
     ("Impedance: 15.75 %", "5.75 %"), ("Impedance: -5.75 %", "5.75 %"), ("Rated 165 kA", "65 kA"),
@@ -269,7 +269,7 @@ def test_whole_token_quotes_still_verify(printed: str, quote: str, value: str, u
     assert check_cite(cite(quote), [page(printed)], value, unit).ok
 
 
-# --- Codex review C12: a bare table cell takes only the unit tied to it ---------------------------------------
+# --- A bare table cell takes only the unit tied to it -------------------------------------------------------
 
 @pytest.mark.parametrize("printed, quote, unit, ok", [
     ("Width (mm) 90; Weight (kg) 75", "75", "mm", False),  # kg is unknown to our parser but still a unit

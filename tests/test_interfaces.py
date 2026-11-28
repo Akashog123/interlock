@@ -604,7 +604,7 @@ def test_unfed_board_still_asks_which_feeds_it() -> None:
 
 
 def test_chiller_known_problem_not_hidden_by_missing_half() -> None:
-    """Planner review: ampacity below MCA with MOCP missing is INVESTIGATE, not INDETERMINATE."""
+    """Ampacity below MCA with MOCP missing is INVESTIGATE, not INDETERMINATE."""
     feeder = package("feeder", "feeder", ampacity_a=80, ocpd_a=125)
     chiller = package("chiller", "chiller", mca_a=100)
     out = rules.chiller_feeder(feeder, chiller)
@@ -920,7 +920,7 @@ def test_chiller_and_ups_scope_assumptions() -> None:
 
 
 def test_single_phase_transformer_uses_single_phase_current() -> None:
-    # Codex review C6: 100 kVA, 240 V, 1 phase, 5 % gives 8.33 kA, not the three-phase 4.81 kA.
+    # Single-phase: 100 kVA, 240 V, 5 % gives 8.33 kA, not the three-phase 4.81 kA.
     source = transformer(kva=100, secondary_v=240, phases=1, impedance_min_pct=5)
     result = rules.fault_duty(source, board(sccr_ka=6))
     assert result.state == "INVESTIGATE" and result.result == pytest.approx(8.3, abs=0.05)

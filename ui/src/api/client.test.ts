@@ -142,7 +142,7 @@ try {
   assert.equal(stepError((await getRun('ours')).data?.steps.scorecard), null, 'Early scorecards may have no reliability results')
   globalThis.fetch = async () => Response.json({ summary: {}, steps: {}, reviews: [] })
   assert.deepEqual((await getRun('ours')).data?.steps, {}, 'Older runs keep proof absent instead of inserting zeros')
-  console.log('T21 API checks passed: proof fixtures, malformed blocks, partial checks and older runs.')
+  console.log('API checks passed: proof fixtures, malformed blocks, partial checks and older runs.')
   console.log('API checks passed: network, HTTP, JSON, malformed blocks and highlight states.')
   const transport = Object.fromEntries(['extract', 'changes_1'].map(key =>
     [key, JSON.parse(readFileSync(`fixtures/demo_run/${key}.json`, 'utf8'))]))
@@ -168,7 +168,7 @@ try {
   }
   globalThis.fetch = async () => Response.json({ summary: { cost_known: 'false' }, steps: {}, reviews: [] })
   assert.ok((await getRun('ours')).error)
-  console.log('T33 API checks passed: draft, confidence and cost flags survive transport; malformed fields are contained.')
+  console.log('API checks passed: draft, confidence and cost flags survive transport; malformed fields are contained.')
 } finally { globalThis.fetch = original }
 
 const originalTimer = globalThis.setTimeout, originalClear = globalThis.clearTimeout

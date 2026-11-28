@@ -444,7 +444,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     expected = {"extract.json", f"submittal_{stem}.json", "interfaces.json",
                 "submittal_ours_replacement.json", "changes_0.json", "changes.json", f"submittal_{stem}_2.json",
                 "level.json", "bids.json", "dates.json", "interlock_report.xlsx", "summary.json", "reverify.json",
-                "trace.jsonl", "interfaces_current.json"}  # screened again on the substitute (FIX_PLAN F2)
+                "trace.jsonl", "interfaces_current.json"}  # screened again on the substitute
     assert {Path(p).name for p in result["paths"]} == expected
     assert all(Path(p).is_file() for p in result["paths"])
     assert json.loads((tmp_path / "runs" / "out" / "summary.json").read_text(encoding="utf-8")) == result
@@ -456,7 +456,7 @@ def test_project_writes_every_output_with_real_processors(tmp_path, monkeypatch)
     assert calls[0][3][0].package == calls[0][4][0].package == "source"
     assert calls[0][3][0].doc != calls[0][4][0].doc
     logs = [json.loads(s) for s in Path("logs/calls.jsonl").read_text(encoding="utf-8").splitlines()]
-    # no spec read for a package with a submittal; one more check_interfaces screens the substitute (F2)
+    # no spec read for a package with a submittal; one more check_interfaces screens the substitute
     assert len(logs) == 10 and logs[-1]["tool"] == "run_project"
     assert logs[-1]["seconds"] == result["seconds"]
     assert logs[-1]["output_sha256"] == hashlib.sha256(service._json(result).encode("utf-8")).hexdigest()
@@ -548,7 +548,7 @@ def test_project_names_invalid_date_field(tmp_path, fake_models, field, value):
 
 
 def test_project_refuses_output_outside_allowed_folders(tmp_path, monkeypatch):
-    """Planner review: run_project is an MCP tool, so a caller must not choose where it writes."""
+    """`run_project` is an MCP tool, so a caller must not choose where it writes."""
     manifest = tiny_project(tmp_path)
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", "")
     outside = tmp_path.parent / f"outside_{tmp_path.name}"
@@ -1172,7 +1172,7 @@ def test_time_quotes_verify_only_in_their_own_unit(tmp_path, monkeypatch, quote,
 
 
 def test_an_unfinished_check_or_a_screen_missing_inputs_is_open_on_the_schedule():
-    # Codex review C11: a package whose check errored was shown on track with no open items.
+    # A package whose check errored must stay open on the schedule.
     project = service._Project({})  # type: ignore[arg-type]
     project.definitions = {"t1": {"name": "t1", "type": "transformer", "spec_section": "t", "submittal": "t1.pdf"},
                            "t2": {"name": "t2", "type": "transformer", "spec_section": "t"}}

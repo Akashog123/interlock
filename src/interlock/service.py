@@ -423,7 +423,7 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
             if not gold.is_dir():
                 step["skipped"] = f"labelled folder not found: {gold.name}"
             else:
-                # ponytail: repository-only grader; package it if installed runs need scoring.
+                # Limit: repository-only grader; package it if installed runs need scoring.
                 # The CLI, the UI server and the Docker image all run from a checkout whose root is
                 # not on sys.path, so the checkout's eval/ is made importable when it is there.
                 import sys
@@ -1003,7 +1003,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
     return summary
 
 
-MAX_LISTED = 200  # ponytail: one folder, no recursion; a project folder rarely holds more PDFs
+MAX_LISTED = 200  # Limit: one folder, no recursion; a project folder rarely holds more PDFs
 
 
 class ListedDocument(TypedDict):

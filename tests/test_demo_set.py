@@ -247,7 +247,7 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
 
 
 def test_substitution_text_changes_are_all_found(demo: tuple) -> None:
-    """Planner review (demo run): data-sheet rows must diff row by row. The impedance line and the
+    """Demo run: data-sheet rows must diff row by row. The impedance line and the
     removed guaranteed minimum were missed when "Label: value" rows were split at the colon."""
     _, gold, pages = demo
     old, new = pages["ours_t1_submittal_rev0"], pages["ours_t1_submittal_rev1_substitution"]

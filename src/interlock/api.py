@@ -317,7 +317,7 @@ async def start_upload_run(request: Request) -> JSONResponse:
     return _launch(name, run_folder, folder / f"project_{name}.json", manifest)
 
 
-MAX_TRACE_LINES = 20000  # ponytail: a whole-demo trace is ~70 lines; cap a runaway file instead of paging
+MAX_TRACE_LINES = 20000  # Limit: a whole-demo trace is ~70 lines; cap a runaway file instead of paging
 
 
 async def run_trace(request: Request) -> JSONResponse:
@@ -344,7 +344,7 @@ async def run_trace(request: Request) -> JSONResponse:
     return JSONResponse({"records": records, "available": path.is_file()})
 
 
-TAIL_BYTES = 4 * 1024 * 1024  # ponytail: reads only the end of each log; page by offset if older calls matter
+TAIL_BYTES = 4 * 1024 * 1024  # Limit: reads only the end of each log; page by offset if older calls matter
 
 
 def _tail_records(path: Path) -> list[dict]:

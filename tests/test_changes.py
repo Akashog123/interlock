@@ -342,7 +342,7 @@ def test_real_rfq_reissue():
 
 
 def test_a_change_to_the_second_parallel_source_reruns_the_combined_screen():
-    # Codex review C7: the combined screen is keyed by the first source, but reads the second too.
+    # The combined screen is keyed by the first source, but reads the second too.
     keys = [("fault_duty", "t1", "board")]
     sources = {"fault_duty:t1->board": {"t1", "t2", "board"}}
     assert affected_rules({"t2": {"kva"}}, RULE_INPUTS, keys, sources)[0] == ["fault_duty:t1->board"]

@@ -1,4 +1,4 @@
-"""A buyer's PDFs can be checked with no manifest to write (FIX_PLAN F3)."""
+"""A buyer's PDFs can be checked with no manifest to write."""
 from __future__ import annotations
 
 import json
