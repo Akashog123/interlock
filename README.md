@@ -252,17 +252,23 @@ This run found a seam bug that the cloud model never hit: the local model writes
 ## Repository
 
 ```
-src/interlock/   schema (shared data contract), docs, units, evidence, extract, submittal,
-                 interfaces, changes, leveling, dates, llm + providers, service, server, export
+src/interlock/   transports: server (MCP + CLI), api (HTTP for the UI)
+                 orchestration: service; run storage: runs; manifests: manifest
+                 specialists: extract, submittal, interfaces, changes, leveling, dates
+                 shared core: schema (data contract), config, paths, docs, units, evidence,
+                 reverify, inputs, plain, llm + providers, trace, review, export
+ui/src/          app, screens, components, api, domain, state, hooks
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py (folder-local Ollama)
-tests/           2187 tests, one file per module
+tests/           2229 tests, one file per module
 ```
+
+How the pieces fit, where state lives, how errors travel, every setting and HTTP route: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Data sources and how they are used: [DATA.md](DATA.md). Public test PDFs are fetched by `scripts/fetch_data.py` and checked against recorded SHA-256 hashes.
 
-CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, mypy, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. The last run on `main` passed (19 Nov). The next push to main runs CI. On 24 Nov, Ruff was clean, mypy had 0 errors in 21 files, and UI check, lint (0 errors) and build passed.
+CI (`.github/workflows/ci.yml`, actions pinned to commit SHAs) runs lint, mypy, the tests and the offline demo replay with its scorecard, and builds and checks the UI, on every push, with no secrets. The last run on `main` passed (19 Nov). The next push to main runs CI. On 28 Nov, Ruff (including `scripts/`) was clean, mypy had 0 errors in 29 files, and UI check, lint (0 errors, 0 warnings) and build passed.
 
 ## License
 

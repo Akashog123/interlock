@@ -10,8 +10,12 @@ Interlock is a suite of procurement specialist agents served over MCP. Judges ru
 4. Missing input, unknown unit, empty page or ambiguity gives `needs_human` / `INDETERMINATE` with a plain reason. Never guess. Never raise to the caller of a tool.
 5. No project names, vendor names or project-specific values in `src/`. Rule constants cite their standard in a comment.
 6. Never write "unsafe", "fails", "violation" or "non-compliant" in output text. Interface rules screen; a person decides.
-7. Reuse `interlock.docs` (`norm`, `on_page`, `sentences`, `load`, `empty_pages`). Do not write another normaliser.
+7. Reuse `interlock.docs` (`norm`, `on_page`, `sentences`, `load`, `empty_pages`). Do not write another normaliser. Likewise read settings only through `interlock.config`, check names and paths with `interlock.paths`, and filter output text with `interlock.plain`.
 8. Standard library first. No new dependency without saying why in the report. Installed: mcp 2.3 (FastMCP is renamed `mcp.server.MCPServer`), pydantic 2, openai 3, pymupdf, openpyxl, pytest.
+
+## Layout
+
+Module ownership, data flow and state: [ARCHITECTURE.md](ARCHITECTURE.md). Transports (`server`, `api`) parse and reply; `service` orchestrates; specialists do one job; the shared core never imports a transport or `service`. Tests patch names on `service` and `api`, so keep the re-export aliases there when moving code.
 
 ## Tests
 
