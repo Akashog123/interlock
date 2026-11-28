@@ -35,7 +35,7 @@ Akash O G, Riddhi Kumari, Kashmira Mathale (IIT Madras)
 | **What it catches** | A substitute transformer that meets its own spec but pushes 67.8 kA into a 65 kA switchboard. |
 | **How it decides** | The model reads the documents and proposes values. **Code makes every numeric decision**, and an independent check re-finds every quote on its page. |
 | **When it doubts** | It stops and refers the item to a person, with what to check. It never guesses a number. |
-| **Proof** | Live on a real public generator spec and two real supplier data sheets: **0 dangerous errors** (nothing unmet marked "complies"), **339 of 339 quotes re-found** on their pages, 79.1% of verdicts match checked labels. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. Also measured on 4 other public specs (below). |
+| **Proof** | On a blind set Interlock had never seen (a transfer-switch spec and three supplier data sheets, scored once): **0 dangerous errors** (nothing unmet marked "complies") in 249 labelled findings and 138 of 140 quotes re-found, but only 59% of verdicts match the labels: it errs toward asking a person. On the practice set: 0 dangerous errors, 339 of 339 quotes, 79.1% of verdicts. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. |
 | **Try it** | `uv sync && uv run python scripts/replay_demo.py`. No API key, about 30 s. |
 
 ## The problem
@@ -135,7 +135,7 @@ flowchart LR
    - a standard denied after its name ("UL 891 certification is not provided");
    - a "shall" sentence the model did not extract;
    - an instruction-style addendum.
-5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time.
+5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
 8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature offered only as an option ("PMG available as an option") is never read as standard, and the model never decides a number.
@@ -228,12 +228,22 @@ The labels were drafted from the PDFs before any Interlock run and checked by ou
 
 | Set | Recall | Precision | Verdicts | **Dangerous errors** | Quotes re-found | Confidence |
 |---|---|---|---|---|---|---|
+| **Blind**: Oregon State University Section 26 36 00 Transfer Switches vs Cummins B-Series, Generac Power Series and Cummins OTPC data sheets. Scored once, 29 Nov, fresh model answers: USD 0.41, 146 s | 79.8% | 81.5% | **59.0%** | **0** | 138 of 140 | **not calibrated** |
 | Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70. Live run, 28 Nov, fresh model answers: USD 0.58, 245 s | 93.5% | 80.5% | 79.1% | **0** | 339 of 339 | calibrated |
-| Blind: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA. Model answers from 27 Nov, checked with the current code and labels | 78.3% | 64.8% | 89.2% | **0** | 142 of 142 | 83 findings: too few to call |
+| Second practice set: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA. Model answers from 27 Nov, checked with the current code and labels | 78.3% | 64.8% | 89.2% | **0** | 142 of 142 | 83 findings: too few to call |
+
+**The blind set** is a different kind of equipment, chosen after the code was frozen. Interlock had never run on these four documents. The labels were drafted from the PDFs before any run, every row was reviewed against the PDFs with AI assistance, and Riddhi Kumari confirmed the review (`DATA.md`). It was scored once, at commit `f7747de` (pinned in `eval/gold/ats_osu/set.json`), and these are those numbers, unchanged.
+
+- **What held:** 0 dangerous errors on 249 labelled findings. Nothing the labels say is unmet was marked "complies".
+- **Verdicts, 59.0%:** the errors lean cautious. 19 findings the labels say comply went to a person, and 9 were called missing. 37 items the labels call `unclear`, mostly a feature offered only as a catalogue option, were called `missing`.
+- **Quotes, 138 of 140:** one bug, caught by the independent re-check. Generac's "Up to 600 VAC" was read as a 600 V rating and marked `deviates` against the 480 V requirement; it is a maximum, so 480 V complies. Both cites of that value failed the re-check, as they should.
+- **Confidence did not carry over** from the generator set. Hand-offs were right 39% of the time where they state 15%. Answers stated at about 0.80 were right 66% of the time.
+
+We report these as scored. Fixes made after this point are reported beside them, never in their place.
 
 A dangerous error is a requirement the labels say is not met that Interlock marks "complies". Before the 28 Nov changes there were 2 on the practice set and 1 on the blind set. The practice errors were model readings of a related property ("LCD ALARM INDICATION" read as a low-battery alarm), which the property rule above now refers to a person. The blind error was a scoring mistake: our grader had paired the label "self-cooled" with Interlock's correct "mineral oil" finding from the same sentence. The trade-off is measured: on the live run, 9 findings that were right now go to a person instead.
 
-The blind set has now been scored more than once, and its labels follow the silence rule, so it is a second practice set rather than a blind one. A fresh blind set is next. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
+The transformer set was the first blind set; it has been scored more than once, so it is now a second practice set. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
 
 **Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. Fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the spec's 65 kA, a PASS. That run found two gaps in our code, and both were fixed with tests the same day.
 
@@ -263,6 +273,7 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, replayed | $0 | about 7 s |
 | New project in the UI: EBMUD pp. 85–103 + one data sheet, live | $0.258 | 237 s |
 | Practice set, live: VRE spec pp. 1–10 + two data sheets (460 findings) | $0.58 | 245 s |
+| Blind set, live: OSU spec pp. 1–4 + three data sheets (312 findings) | $0.41 | 146 s |
 | `extract_requirements`, 19 pages / 401 text units | $0.171 | 149 s |
 | `check_submittal`, one supplier document | about $0.020 | about 56 s |
 | `build_package`, one document | about $0.004 | about 13 s |
@@ -310,7 +321,8 @@ The local model finds roughly 20–35 points fewer requirements than the cloud m
 - It does not predict lead times or find alternative products.
 - It does not convert Fahrenheit. Those comparisons go to a person.
 - On real specs, recall and precision are below target. A property stated in other words is still often reported missing.
-- Confidence is calibrated on the practice set; the second set has fewer than 100 labelled findings, too few to call.
+- Confidence is calibrated on the practice set but not on the blind set: hand-offs and model readings on transfer switches were right at different rates than on generators.
+- "Up to 600 VAC" is read as a 600 V rating instead of a maximum (found by the blind set's quote re-check).
 - The rules have been checked against public sources only. No engineer has reviewed them.
 
 ## Repository
