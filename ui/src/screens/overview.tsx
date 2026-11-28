@@ -1,27 +1,22 @@
-import ConnectionMap from './ConnectionMap'
+// Owns overview presentation.
+import ConnectionMap from '../components/connection-map.tsx'
 import {
-  bidMatrix, fileName, interfaceKey, label, latestInterfaces, number, openItems, packages,
-  projectFinding, runCost, signed, stepError, toolSteps, verdicts,
-} from './derive'
-import type { MapResult, OpenItem } from './derive'
-import { href } from './router'
-import type { DateRun, ExtractResult, LevelResult, PackageRecord, Reverify, RunData } from './types'
-import { Fact } from './components/layout'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { StatusBadge } from './components/status'
-import { statuses } from './lib/status'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
-import { cn } from './lib/utils'
-
-function itemTarget(run: string, item: OpenItem) {
-  if (item.requirement && item.step) return href(run, 'compliance', { step: item.step, req: item.requirement })
-  if (item.key.startsWith('interface:')) return href(run, 'interfaces', { interface: item.key.slice(10) })
-  if (item.key.startsWith('dates:')) return href(run, 'schedule')
-  return href(run, 'needs', { item: item.key })
-}
+  itemTarget, worstState, packageRecords, spareDays, coverageText, levelOf, bidMatrix, fileName, interfaceKey, latestInterfaces, number, openItems, packages,
+  projectFinding, runCost, stepError, verdicts,
+} from '../domain/derive.ts'
+import type { MapResult } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import type { DateRun, ExtractResult, PackageRecord, Reverify, RunData } from '../domain/types.ts'
+import { Fact } from '../components/layout.tsx'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { StatusBadge } from '../components/status.tsx'
+import { statuses } from '../lib/status.ts'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
+import { typeNames } from '../domain/project.ts'
+import { cn } from '../lib/utils.ts'
 
 function NeedsPreview({ run }: { run: RunData }) {
   const items = openItems(run)
@@ -39,23 +34,22 @@ function NeedsPreview({ run }: { run: RunData }) {
   </Card>
 }
 
-function PackageState({ run, rows }: { run: string; rows: MapResult[] }) {
-  const row = rows.find(item => item.state === 'INVESTIGATE')
-    ?? rows.find(item => item.state === 'INDETERMINATE') ?? rows[0]
+function PackageState({ runId, rows }: { runId: string; rows: MapResult[] }) {
+  const row = worstState(rows)
   if (!row) return <span className="text-muted-foreground">—</span>
-  return <a href={href(run, 'interfaces', { interface: interfaceKey(row) })}><StatusBadge value={row.state} /></a>
+  return <a href={href(runId, 'interfaces', { interface: interfaceKey(row) })}><StatusBadge value={row.state} /></a>
 }
 
-function PackageRow({ run, row, interfaces, retry }: {
-  run: string
+function PackageRow({ runId, row, interfaces, onRetry }: {
+  runId: string
   row: ReturnType<typeof packages>[number]
   interfaces: MapResult[]
-  retry: () => void
+  onRetry: () => void
 }) {
   if (row.data.error) return <TableRow><TableCell colSpan={9}>
-    <ErrorState error={row.data.error} retry={retry} />
+    <ErrorState error={row.data.error} onRetry={onRetry} />
   </TableCell></TableRow>
-  const target = href(run, 'compliance', { pkg: row.name, step: row.step })
+  const target = href(runId, 'compliance', { pkg: row.name, step: row.step })
   const related = interfaces.filter(item => item.from_package === row.name || item.to_package === row.name)
   return <TableRow
     data-package={row.name}
@@ -63,7 +57,7 @@ function PackageRow({ run, row, interfaces, retry }: {
     onClick={event => { if (!(event.target as HTMLElement).closest('a')) window.location.hash = target }}
   >
     <TableCell><a className="font-medium hover:underline" href={target}>{row.name}</a></TableCell>
-    <TableCell data-label="Type">{row.type === 'ats' ? label(row.type) : row.type}</TableCell>
+    <TableCell data-label="Type">{row.type === 'ats' ? typeNames.ats.toLowerCase() : row.type}</TableCell>
     <TableCell data-label="Supplier document" className="max-w-64 [overflow-wrap:anywhere]">
       {/* Break long file names only after underscores, never mid-word. */}
       <span className="text-xs">{fileName(row.doc).split('_').map((part, index) => <span key={index}>{index > 0 && <>_<wbr /></>}{part}</span>)}</span>
@@ -75,15 +69,15 @@ function PackageRow({ run, row, interfaces, retry }: {
       data-label={statuses[verdict].label}
       className={cn('text-right', !row.counts[verdict] && 'text-muted-foreground', verdict === 'deviates' && row.counts[verdict] > 0 && 'text-negative')}
     >{row.counts[verdict]}</TableCell>)}
-    <TableCell data-label="Interfaces"><PackageState run={run} rows={related} /></TableCell>
+    <TableCell data-label="Interfaces"><PackageState runId={runId} rows={related} /></TableCell>
   </TableRow>
 }
 
-function Packages({ run, retry }: { run: RunData; retry: () => void }) {
+function Packages({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const rows = packages(run)
   const interfaces = latestInterfaces(run)
   const { bidders, packageNames } = bidMatrix(run)
-  const award = (run.steps.level as LevelResult | undefined)?.award
+  const award = levelOf(run)?.award
   const decision = award?.state === 'recommend' ? `recommend ${award.bidder}` : 'award needs a person'
   return <Card>
     <CardHeader title="Packages" meta={`${rows.length} packages`} />
@@ -101,7 +95,7 @@ function Packages({ run, retry }: { run: RunData; retry: () => void }) {
         <TableHead>Interfaces</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(row => <PackageRow
-        key={row.step} run={run.id} row={row} interfaces={interfaces} retry={retry}
+        key={row.step} runId={run.id} row={row} interfaces={interfaces} onRetry={onRetry}
       />)}</TableBody>
     </Table>}
     {bidders.length > 0 && <Button asChild variant="link" className="mt-3 h-auto whitespace-normal text-left">
@@ -112,15 +106,15 @@ function Packages({ run, retry }: { run: RunData; retry: () => void }) {
   </Card>
 }
 
-function RunFacts({ run, retry }: { run: RunData; retry: () => void }) {
+function RunFacts({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const extract = run.steps.extract as ExtractResult | undefined
   const dates = run.steps.dates as DateRun | undefined
   const auditError = stepError(run.steps.reverify)
   const audit = !auditError ? run.steps.reverify as Reverify | undefined : undefined
   return <Card aria-label="Run accounting" className="grid h-full grid-cols-1 gap-3 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5 min-[1100px]:gap-y-1 min-[1100px]:[&>*]:row-span-2 min-[1100px]:[&>*]:grid-rows-subgrid">
     <Fact label="Requirements extracted">
-      {extract?.error ? <ErrorState error={extract.error} retry={retry} /> : <p>
-        {extract?.coverage ? `${extract.coverage.accounted} of ${extract.coverage.units} text units accounted for` : '—'}
+      {extract?.error ? <ErrorState error={extract.error} onRetry={onRetry} /> : <p>
+        {coverageText(extract?.coverage)}
       </p>}
     </Fact>
     <Fact label="Run cost"><p>{runCost(run.summary, run.steps)}</p></Fact>
@@ -129,10 +123,10 @@ function RunFacts({ run, retry }: { run: RunData; retry: () => void }) {
       <p className={cn(!audit && 'text-muted-foreground', audit && audit.found < audit.total && 'text-negative')}>
         {audit ? `${audit.found} of ${audit.total}` : 'not checked'}
       </p>
-      {auditError && <ErrorState error={auditError} retry={retry} />}
+      {auditError && <ErrorState error={auditError} onRetry={onRetry} />}
     </Fact>
     <Fact label="Order dates">
-      {dates?.error ? <ErrorState error={dates.error} retry={retry} /> : <OrderDates dates={dates} />}
+      {dates?.error ? <ErrorState error={dates.error} onRetry={onRetry} /> : <OrderDates dates={dates} />}
     </Fact>
   </Card>
 }
@@ -141,13 +135,13 @@ function OrderDates({ dates }: { dates?: DateRun }) {
   if (!dates?.results.length) return <p className="text-muted-foreground">No date results.</p>
   return <div className="grid gap-3">{dates.results.map(row => <div key={row.item}>
     <StatusBadge value={row.state} />
-    <p>{row.item} · {signed(row.spare_days_min)} to {signed(row.spare_days_max)} spare days</p>
+    <p>{row.item} · {spareDays(row)}</p>
   </div>)}</div>
 }
 
-export default function Overview({ run, retry }: { run: RunData; retry: () => void }) {
+export default function Overview({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const interfaces = latestInterfaces(run)
-  const records = toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : [])
+  const records = packageRecords(run)
   const investigate = interfaces.find(row => row.state === 'INVESTIGATE')
   const error = stepError(run.steps.interfaces)
   return <>
@@ -164,11 +158,11 @@ export default function Overview({ run, retry }: { run: RunData; retry: () => vo
         <CardHeader title="Interface map" meta={<Button asChild variant="link" size="sm">
           <a href={href(run.id, 'interfaces')}>View interfaces</a>
         </Button>} />
-        {error ? <ErrorState error={error} retry={retry} /> : <OverviewMap run={run} rows={interfaces} records={records} />}
+        {error ? <ErrorState error={error} onRetry={onRetry} /> : <OverviewMap run={run} rows={interfaces} records={records} />}
       </Card>
       <div className="grid min-w-0 min-[1100px]:col-start-2 min-[1100px]:row-span-2 min-[1100px]:row-start-1"><NeedsPreview run={run} /></div>
-      <div className="min-w-0 min-[1100px]:col-span-2 min-[1100px]:row-start-3"><Packages run={run} retry={retry} /></div>
-      <div className="min-w-0 min-[1100px]:col-start-1 min-[1100px]:row-start-2"><RunFacts run={run} retry={retry} /></div>
+      <div className="min-w-0 min-[1100px]:col-span-2 min-[1100px]:row-start-3"><Packages run={run} onRetry={onRetry} /></div>
+      <div className="min-w-0 min-[1100px]:col-start-1 min-[1100px]:row-start-2"><RunFacts run={run} onRetry={onRetry} /></div>
     </div>
   </>
 }
@@ -177,6 +171,6 @@ function OverviewMap({ run, rows, records }: { run: RunData; rows: MapResult[]; 
   if (!rows.length) return <EmptyState>No interface results in this run.</EmptyState>
   return <ConnectionMap
     compact rows={rows} records={records}
-    select={key => { window.location.hash = href(run.id, 'interfaces', { interface: key }) }}
+    onSelect={key => { window.location.hash = href(run.id, 'interfaces', { interface: key }) }}
   />
 }

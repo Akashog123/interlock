@@ -1,24 +1,19 @@
-﻿import { useState } from 'react'
-import type { DiffWord } from './derive'
-import { changeClassLabel, interfaceKey, interfaceValue, label, number, revisions, signed, stepError, wordDiff } from './derive'
-import { href } from './router'
-import type { Change, DateRun, ExtractResult, Repoint, RunData } from './types'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, StatusLegend } from './components/status'
-import { Badge } from './components/ui/badge'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table'
+// Owns changes presentation.
+import { useState } from 'react'
+import { mergeDiffRun, interfaceLabel, spareDays, changeClassLabel, interfaceKey, interfaceValue, label, number, revisions, stepError } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import type { Change, DateRun, ExtractResult, Repoint, RunData } from '../domain/types.ts'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
+import { dateStates } from '../lib/status.ts'
+import { Badge } from '../components/ui/badge.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx'
 
 function ChangeWords({ change }: { change: Change }) {
-  // Consecutive words of one kind read as one continuous mark, not a word-by-word stutter.
-  const runs: { kind: DiffWord['kind']; text: string }[] = []
-  for (const part of wordDiff(change)) {
-    const last = runs.at(-1)
-    if (last?.kind === part.kind) last.text += ` ${part.text}`
-    else runs.push({ ...part })
-  }
+  const runs = mergeDiffRun(change)
   return <p>{runs.map((part, index) => {
     let content = <span>{part.text}</span>
     if (part.kind === 'removed') content = <del>{part.text}</del>
@@ -63,8 +58,8 @@ function Repoints({ rows, names }: { rows: Repoint[]; names: Map<string, string>
   </div>
 }
 
-function Revision({ run, revision, retry }: {
-  run: RunData; revision: ReturnType<typeof revisions>[number]; retry: () => void
+function Revision({ run, revision, onRetry }: {
+  run: RunData; revision: ReturnType<typeof revisions>[number]; onRetry: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const data = revision.data
@@ -110,7 +105,7 @@ function Revision({ run, revision, retry }: {
         })}
       </ul>}
       {data.untouched.length > 0 && <p className="text-xs text-muted-foreground">
-        Unchanged: {data.untouched.map(key => `${label(key.split(':')[0])} ${key.split(':')[1]?.replace('->', ' → ') ?? ''}`).join(', ')}
+        Unchanged: {data.untouched.map(interfaceLabel).join(', ')}
       </p>}
     </div>
   </>
@@ -119,7 +114,7 @@ function Revision({ run, revision, retry }: {
     {data.needs_human.length ? data.needs_human.map(text => <p key={text}>{text}</p>)
       : <p>Needs a person: confirm these documents and the revision instructions before reviewing changes.</p>}
   </div>
-  if (data.error) content = <ErrorState error={data.error} retry={retry} />
+  if (data.error) content = <ErrorState error={data.error} onRetry={onRetry} />
   return <Card aria-label="Revision" className="grid gap-3">
     <CardHeader title={<span className="[overflow-wrap:anywhere]">
       <span>{revision.old ?? 'Old document unavailable'}</span> →{' '}
@@ -130,33 +125,33 @@ function Revision({ run, revision, retry }: {
   </Card>
 }
 
-function Dates({ dates, retry }: { dates?: DateRun; retry: () => void }) {
+function Dates({ dates, onRetry }: { dates?: DateRun; onRetry: () => void }) {
   const error = stepError(dates)
   return <Card className="grid gap-3">
     <CardHeader title="Date consequence" className="mb-0" />
-    {error ? <ErrorState error={error} retry={retry} /> : <>
+    {error ? <ErrorState error={error} onRetry={onRetry} /> : <>
       {!dates?.results.length ? <EmptyState>No date consequences recorded.</EmptyState> : dates.results.map(row =>
         <article className="grid gap-2 border-b border-rule py-3 last:border-0" key={row.item}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h3>{row.item}</h3>
             <span className="flex items-center gap-2"><Confidence value={row.confidence} /><StatusBadge value={row.state} /></span></div>
           <p>Order between <time dateTime={row.order_by_earliest}>{row.order_by_earliest}</time>
             {' and '}<time dateTime={row.order_by_latest}>{row.order_by_latest}</time></p>
-          <p>{signed(row.spare_days_min)} to {signed(row.spare_days_max)} spare days</p>
+          <p>{spareDays(row)}</p>
           <details className="text-xs text-muted-foreground"><summary>Calculation</summary><p className="pt-2 [overflow-wrap:anywhere]">{row.calc}</p></details>
         </article>)}
-      <StatusLegend values={['on_track', 'at_risk', 'past_order_by']} />
+      <StatusLegend values={dateStates} />
     </>}
   </Card>
 }
 
-export default function Changes({ run, retry }: { run: RunData; retry: () => void }) {
+export default function Changes({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const rows = revisions(run)
   return <>
     <PageHeader title="Changes" run={run} />
     <div className="grid gap-3">
-      {rows.length ? rows.map(revision => <Revision key={revision.key} run={run} revision={revision} retry={retry} />)
+      {rows.length ? rows.map(revision => <Revision key={revision.key} run={run} revision={revision} onRetry={onRetry} />)
         : <Card><EmptyState>No revisions recorded in this run.</EmptyState></Card>}
-      <Dates dates={run.steps.dates as DateRun | undefined} retry={retry} />
+      <Dates dates={run.steps.dates as DateRun | undefined} onRetry={onRetry} />
     </div>
   </>
 }

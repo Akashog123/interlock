@@ -1,3 +1,4 @@
+// Owns hash route parsing and navigation.
 import { useEffect, useState } from 'react'
 
 export const screens = ['overview', 'interfaces', 'compliance', 'changes', 'bids', 'schedule', 'needs', 'runs'] as const
@@ -23,7 +24,4 @@ export function useHash() {
     return () => window.removeEventListener('hashchange', changed)
   }, [])
   return hash
-}
-export function useRoute() {
-  return parseRoute(useHash())
 }

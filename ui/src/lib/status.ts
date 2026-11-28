@@ -1,8 +1,9 @@
-import type { DateRun, State, Verdict } from '../types'
+/** Owns shared status words, tones and legend order. */
+import type { DateRun, State, Verdict } from '../domain/types.ts'
 
 type DateState = DateRun['results'][number]['state']
 export type StatusValue = Verdict | State | DateState
-export type Tone = 'positive' | 'negative' | 'warning' | 'neutral'
+type Tone = 'positive' | 'negative' | 'warning' | 'neutral'
 
 // One home for what every status means. The product screens; a person decides — never "fails".
 export const statuses: Record<StatusValue, { label: string; tone: Tone; meaning: string }> = {
@@ -18,5 +19,4 @@ export const statuses: Record<StatusValue, { label: string; tone: Tone; meaning:
   past_order_by: { label: 'Past order-by', tone: 'negative', meaning: 'No estimate in the order-by range leaves spare days.' },
 }
 
-export const interfaceStates: State[] = ['PASS', 'INVESTIGATE', 'INDETERMINATE']
-export const verdictStates: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
+export { interfaceStates, dateStates, verdicts as verdictStates } from '../domain/types.ts'

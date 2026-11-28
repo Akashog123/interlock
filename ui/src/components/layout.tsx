@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { cn } from '../lib/utils'
+import { cn } from '../lib/utils.ts'
 
 /**
  * List pane + detail pane. Below 780px only one pane shows: the list until something is

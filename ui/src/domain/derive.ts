@@ -1,19 +1,21 @@
-import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord } from './types.ts'
+/** Owns pure views derived from immutable run snapshots. */
+import { statuses } from '../lib/status.ts'
+import { stamp } from './project.ts'
+import { href } from '../state/router.ts'
+import { verdicts } from './types.ts'
+export { verdicts }
+import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord, Config, ScoreMetric, SavedRun } from './types.ts'
 
-export const verdicts: Verdict[] = ['complies', 'deviates', 'missing', 'needs_human']
 const problemOrder: Record<Verdict, number> = { deviates: 0, missing: 1, needs_human: 2, complies: 3 }
 /** Problems first (deviates, missing, needs a person), then complies; requirement order kept within each.
  * One deviation is not buried under a long run of compliant rows. */
 export function problemsFirst<T extends { verdict: Verdict }>(findings: T[]): T[] {
   return [...findings].sort((a, b) => problemOrder[a.verdict] - problemOrder[b.verdict])
 }
-export const labels: Record<Verdict, string> = { complies: 'Complies', deviates: 'Deviates', missing: 'Missing', needs_human: 'Needs a person' }
-export const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', generator_ats: 'Generator to transfer switch', ground_fault: 'Ground-fault protection' }
+const ruleNames = { fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', generator_ats: 'Generator to transfer switch', ground_fault: 'Ground-fault protection' }
 /** One vocabulary for parameters and rule names across the review workspace. */
-export function label(parameter: string, packageType?: string): string {
+export function label(parameter: string): string {
   const names: Record<string, string> = { ...ruleNames, ats: 'transfer switch', ampere_a: 'Continuous rating', wcr_ka: 'Withstand and closing rating', gfp: 'Ground-fault protection', secondary_ln_v: 'Secondary line-to-neutral voltage', subtransient_x_pct: 'Subtransient reactance', sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', voltage_tol_pct: 'Voltage tolerance' }
-  // Package type is reserved for names whose meaning depends on the equipment.
-  void packageType
   if (names[parameter]) return names[parameter]
   const units: Record<string, string> = { pct: '%', kva: 'kVA', kv: 'kV', ka: 'kA', hz: 'Hz', v: 'V', a: 'A', db: 'dB', mva: 'MVA', c: '°C' }
   return parameter.split('_').map((word, index) => units[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(' ')
@@ -22,7 +24,6 @@ export function fileName(path: string): string {
   const name = path.split(/[\\/]/).pop() || 'Unknown document'
   return name.includes('.') || name === 'Unknown document' ? name : `${name}.pdf`
 }
-export const words = (value: string) => value.replaceAll('_', ' ')
 /** Keep change badges in sentence case with one separator before the requirement flag. */
 export function changeClassLabel(change: Pick<Change, 'class' | 'requirement'>): string {
   const names = { layout: 'Layout', value: 'Value', wording: 'Wording' }
@@ -55,7 +56,7 @@ function documentRows(run: RunData) {
 }
 /** Bids and superseded revisions remain inspectable in Compliance, not package rows. */
 export function packages(run: RunData) {
-  const bidDocs = new Set([...(Array.isArray(run.steps.bids) ? run.steps.bids.map(bid => bid.doc) : []), ...((run.steps.level as LevelResult | undefined)?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc))])
+  const bidDocs = new Set([...bidsOf(run).map(bid => bid.doc), ...((levelOf(run))?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc))])
   const documents = documentRows(run).filter(row => row.data.package && !bidDocs.has(row.doc))
   const current = new Map<string, typeof documents[number] & { replaces?: string }>()
   for (const row of documents) if (!current.has(row.name)) current.set(row.name, row)
@@ -79,7 +80,7 @@ function changeSteps(run: RunData): [string, ChangeResult][] {
 }
 export type MapResult = InterfaceResult & { revision: string; rerun: boolean }
 /** Replace by rule and direction, preserving unaffected results and their order. */
-export function latestInterfaces(run: RunData, throughRevision?: string): MapResult[] {
+function deriveInterfaces(run: RunData, throughRevision?: string): MapResult[] {
   const initial = (run.steps.interfaces as InterfaceRun | undefined)?.results ?? []
   const rows = new Map(initial.map(row => [interfaceKey(row), { ...row, revision: '', rerun: false }]))
   const entries = changeSteps(run)
@@ -109,7 +110,7 @@ export function latestInterfaces(run: RunData, throughRevision?: string): MapRes
 }
 export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; step?: string; requirement?: string; pkg?: string; review?: Review }
 /** Decisions only, ordered by consequence; diagnostic notes belong on Runs. */
-export function reviewItems(run: RunData): OpenItem[] {
+function deriveReviewItems(run: RunData): OpenItem[] {
   const items = new Map<string, OpenItem>()
   const add = (item: OpenItem) => items.set(item.key, item)
   const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}) => add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...extra })
@@ -117,7 +118,7 @@ export function reviewItems(run: RunData): OpenItem[] {
   const findingItem = (row: Finding, key: string, tool: string, step?: string, pkg?: string) => {
     if (!['deviates', 'needs_human'].includes(row.verdict)) return
     const requirement = extract?.requirements?.find(item => item.id === row.requirement_id)
-    const bidder = (Array.isArray(run.steps.bids) ? run.steps.bids : []).find(bid => bid.doc === row.doc)?.bidder ?? (run.steps.level as LevelResult | undefined)?.rows.flatMap(item => item.cells).find(cell => sameFinding(cell.finding, row))?.bidder
+    const bidder = bidsOf(run).find(bid => bid.doc === row.doc)?.bidder ?? (levelOf(run))?.rows.flatMap(item => item.cells).find(cell => sameFinding(cell.finding, row))?.bidder
     const subject = bidder ? `Bid ${bidder}` : pkg ?? fileName(row.doc)
     const value = row.evidence?.verified && row.evidence.value != null ? `${row.evidence.value}${row.evidence.unit ? ` ${row.evidence.unit}` : ''}` : ''
     // "sound level dB 66 dB" reads twice: drop a trailing unit word when the value prints that unit.
@@ -126,14 +127,14 @@ export function reviewItems(run: RunData): OpenItem[] {
     const parameter = unit && named.endsWith(` ${unit}`) ? named.slice(0, -unit.length - 1) : named
     const operators = { '=': '=', '>=': '≥', '<=': '≤', range: '', standard: '', text: '' }
     const required = requirement?.verified && requirement.value != null ? `, required ${operators[requirement.operator]} ${requirement.value}${requirement.operator === 'range' ? `–${requirement.value_max ?? '?'}` : ''}${requirement.unit ? ` ${requirement.unit}` : ''}` : ''
-    const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${labels[row.verdict]}`}`
+    const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${statuses[row.verdict].label}`}`
     need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, row.verdict === 'deviates' ? 1 : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: row.needs.length ? row.needs : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
   }
   for (const { step, data } of submittals(run)) for (const row of data.findings) {
     findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
   }
   for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
-    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.rule === 'ground_fault' ? (row.state === 'INVESTIGATE' ? 'protection not provided on a main that needs it' : 'confirm protection on the main') : row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA' : ''} against a ${number(row.limit)}${['fault_duty', 'generator_ats'].includes(row.rule) ? ' kA rating' : ' limit'}`}`
+    const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.rule === 'ground_fault' ? (row.state === 'INVESTIGATE' ? 'protection not provided on a main that needs it' : 'confirm protection on the main') : row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${interfaceUnit(row.rule) === 'kA' ? ' kA' : ''} against a ${number(row.limit)}${interfaceUnit(row.rule) === 'kA' ? ' kA rating' : ' limit'}`}`
     need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 4, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
   }
   for (const [step, data] of changeSteps(run)) {
@@ -147,7 +148,7 @@ export function reviewItems(run: RunData): OpenItem[] {
       need(`${step}:stale:${row.id}`, title, 'The previously cited text changed; review the current document.', where, 'Changes', 5, { step })
     }
   }
-  const level = run.steps.level as LevelResult | undefined
+  const level = levelOf(run)
   if (level?.award?.state === 'needs_human') for (const text of level.award.open_items) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 6)
   for (const row of level?.rows ?? []) for (const cell of row.cells) {
     const finding = cell.finding
@@ -155,7 +156,30 @@ export function reviewItems(run: RunData): OpenItem[] {
     if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`)
   }
   for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2)
-  return [...items.values()].sort((a, b) => a.priority - b.priority).map(item => ({ ...item, review: latestReview(run.reviews, item.key) }))
+  return [...items.values()].sort((a, b) => a.priority - b.priority)
+}
+const interfaceCache = new WeakMap<RunData, { signature: string; revisions: Map<string | undefined, MapResult[]> }>()
+const reviewCache = new WeakMap<RunData, { signature: string; items: OpenItem[] }>()
+/** Reuse heavy comparisons while also honoring callers that edit a saved snapshot in place. */
+export function latestInterfaces(run: RunData, throughRevision?: string): MapResult[] {
+  const signature = JSON.stringify([run.steps.interfaces, run.steps.interfaces_current, changeSteps(run)])
+  let cache = interfaceCache.get(run)
+  if (!cache || cache.signature !== signature) {
+    cache = { signature, revisions: new Map() }
+    interfaceCache.set(run, cache)
+  }
+  let rows = cache.revisions.get(throughRevision)
+  if (!rows) { rows = deriveInterfaces(run, throughRevision); cache.revisions.set(throughRevision, rows) }
+  return rows
+}
+export function reviewItems(run: RunData): OpenItem[] {
+  const signature = JSON.stringify([run.steps, run.revisions, run.summary.revisions])
+  let cache = reviewCache.get(run)
+  if (!cache || cache.signature !== signature) {
+    cache = { signature, items: deriveReviewItems(run) }
+    reviewCache.set(run, cache)
+  }
+  return cache.items.map(item => ({ ...item, review: latestReview(run.reviews, item.key) }))
 }
 export const openItems = (run: RunData) => reviewItems(run).filter(item => item.review?.decision !== 'resolve')
 /** Keep step diagnostics available without turning them into procurement decisions. */
@@ -174,7 +198,7 @@ export function projectFinding(run: RunData): string {
   const interfaces = latestInterfaces(run)
   const investigate = interfaces.filter(row => row.state === 'INVESTIGATE')
   const deviations = packages(run).reduce((sum, row) => sum + row.counts.deviates, 0)
-  const award = (run.steps.level as LevelResult | undefined)?.award
+  const award = (levelOf(run))?.award
   return [investigate.length ? `${investigate.length} interface${investigate.length === 1 ? ' needs' : 's need'} a ${investigate.every(row => row.rule === 'fault_duty') ? 'fault-study update' : 'review'}` : !interfaces.length ? 'No interface results available' : interfaces.some(row => row.state === 'INDETERMINATE') ? 'Interface screening needs a person' : 'No interfaces awaiting investigation', `${deviations} deviation${deviations === 1 ? '' : 's'}`, award?.state === 'recommend' && award.bidder ? `award recommended: ${award.bidder}` : 'award awaiting review'].join(' · ')
 }
 export function studyRequest(run: RunData, throughRevision?: string): string {
@@ -216,14 +240,14 @@ export function wordDiff(change: Change): DiffWord[] {
 }
 export function findingTarget(run: RunData, finding: Finding): Record<string, string> {
   const submitted = submittals(run).find(({ data }) => data.doc === finding.doc && data.findings.some(row => sameFinding(row, finding)))
-  const cell = (run.steps.level as LevelResult | undefined)?.rows.flatMap(row => row.cells).find(cell => sameFinding(cell.finding, finding))
+  const cell = (levelOf(run))?.rows.flatMap(row => row.cells).find(cell => sameFinding(cell.finding, finding))
   return submitted ? { step: submitted.step, pkg: submitted.data.package?.package ?? '', req: finding.requirement_id } : { step: `level:${cell?.bidder ?? ''}`, req: finding.requirement_id }
 }
 /** A level-only saved run still has findings that Compliance can inspect. */
 export function complianceRows(run: RunData) {
   const submitted = documentRows(run)
   const rows = [...submitted]
-  const level = run.steps.level as LevelResult | undefined
+  const level = levelOf(run)
   for (const bidder of bidMatrix(run).bidders) {
     const findings = (level?.rows ?? []).flatMap(row => row.cells.filter(cell => cell.bidder === bidder).map(cell => cell.finding))
     if (!findings.length || findings.every(finding => submitted.some(row => row.data.findings.some(saved => sameFinding(saved, finding))))) continue
@@ -233,8 +257,8 @@ export function complianceRows(run: RunData) {
   return rows
 }
 export function bidMatrix(run: RunData) {
-  const level = run.steps.level as LevelResult | undefined
-  const bids = Array.isArray(run.steps.bids) ? run.steps.bids : []
+  const level = levelOf(run)
+  const bids = bidsOf(run)
   const bidders = [...new Set([...bids.map(row => row.bidder), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.bidder))])]
   const docs = new Set([...bids.map(bid => bid.doc), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc))])
   const packageNames = [...new Set(submittals(run).flatMap(({ data }) => docs.has(data.doc) && data.package ? [data.package.package] : []))]
@@ -243,7 +267,7 @@ export function bidMatrix(run: RunData) {
 }
 /** Different printed units get separate scales; unverified prices never enter a chart. */
 export function priceGroups(run: RunData) {
-  const bids = Array.isArray(run.steps.bids) ? run.steps.bids : []
+  const bids = bidsOf(run)
   const groups = new Map<string, Bid[]>()
   const unpriced: Bid[] = []
   const currencies = new Set(Intl.supportedValuesOf('currency'))
@@ -255,8 +279,8 @@ export function priceGroups(run: RunData) {
 }
 /** Resolve reason citations only against evidence already verified in the run. */
 export function reasonParts(run: RunData, text: string): { text: string; cite?: Cite }[] {
-  const bids = Array.isArray(run.steps.bids) ? run.steps.bids : []
-  const level = run.steps.level as LevelResult | undefined
+  const bids = bidsOf(run)
+  const level = levelOf(run)
   const cites = [...bids.flatMap(bid => [bid.price?.cite, ...bid.qualifications]), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.evidence)), ...submittals(run).flatMap(row => row.data.findings.map(finding => finding.evidence))].filter((cite): cite is Cite => !!cite && cite.verified)
   const docs = [...bids.map(bid => bid.doc), ...submittals(run).map(row => row.data.doc), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc)), ...cites.map(cite => cite.doc)].map(doc => doc.replaceAll('\\', '/'))
   const parts: { text: string; cite?: Cite }[] = []
@@ -294,7 +318,7 @@ export function toolUsage(run: RunData) {
   }
   return [...tools.values()]
 }
-export function summaryIssues(summary: Summary) {
+function summaryIssues(summary: Summary) {
   return (summary.steps ?? []).filter(item => isTool(typeof item === 'string' ? item : item.step)).map(item => typeof item === 'string' ? { step: item, reason: item } : { step: item.step, reason: item.error || item.reason || (typeof item.skipped === 'string' ? item.skipped : item.skipped ? 'Step was skipped; no reason supplied.' : 'Step needs review.') })
 }
 export function runIssues(run: RunData) {
@@ -328,8 +352,7 @@ export function runCost(summary: Summary & { cost_known?: boolean }, steps: RunD
   return replayed(summary, steps) ? `Replayed from recorded answers${original}` : usd(summary.cost_usd)
 }
 export function demoName(now = new Date()) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `demo-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+  return `demo-${stamp(now, '-')}`
 }
 export const elapsed = (seconds: number) => `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
 
@@ -398,7 +421,7 @@ export function scheduleScreens(run: RunData, row: DateResult) {
 
 /** Compare the recorded delivery options without making an award decision in the UI. */
 export function deliveryOptions(run: RunData) {
-  const level = run.steps.level as LevelResult | undefined
+  const level = levelOf(run)
   if (level?.award?.state !== 'needs_human') return []
   const bids = priceGroups(run).groups.flatMap(group => group.bids)
   const options = bids.flatMap(bid => {
@@ -433,3 +456,75 @@ export function traceRows(records: TraceRecord[], steps: RunData['steps']): { ro
   const orphans = records.filter(m => m.kind === 'model' && !(m.call_id && ids.has(m.call_id)))
   return { rows, orphans, origin }
 }
+
+/** Read optional bid and leveling steps in one place. */
+export const bidsOf = (run: RunData): Bid[] => Array.isArray(run.steps.bids) ? run.steps.bids : []
+export const levelOf = (run: RunData): LevelResult | undefined => run.steps.level as LevelResult | undefined
+export const packageRecords = (run: RunData) => toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : [])
+export const spareDays = (row: DateResult) => `${signed(row.spare_days_min)} to ${signed(row.spare_days_max)} spare days`
+export const coverageText = (coverage: ExtractResult['coverage'] | undefined | null, fallback = '\u2014') => coverage ? `${coverage.accounted} of ${coverage.units} text units accounted for` : fallback
+export const modelLabel = (config: Config) => config.offline || !config.key_set ? 'Replay \u00b7 no model' : `${config.model ?? 'Model unavailable'} \u00b7 key set`
+/** Deep links use the finding's stable source, not its current list position. */
+export function itemTarget(runId: string, item: OpenItem, context: 'overview' | 'needs' = 'overview'): string {
+  if (context === 'needs' && item.requirement) return href(runId, 'compliance', { step: item.step ?? '', pkg: item.pkg ?? '', req: item.requirement })
+  if (item.requirement && item.step) return href(runId, 'compliance', { step: item.step, req: item.requirement })
+  if (item.key.startsWith('interface:')) return href(runId, 'interfaces', { interface: item.key.slice(10) })
+  if (item.key.startsWith('dates:')) return href(runId, 'schedule')
+  if (context === 'needs' && item.tool === 'Changes') return href(runId, 'changes')
+  return href(runId, 'needs', { item: item.key })
+}
+export const worstState = (rows: MapResult[]) => rows.find(row => row.state === 'INVESTIGATE') ?? rows.find(row => row.state === 'INDETERMINATE') ?? rows[0]
+export const selectInterface = (rows: MapResult[], requested: string | null, previous: string | null) => rows.find(row => interfaceKey(row) === requested) ?? rows.find(row => interfaceKey(row) === previous) ?? rows.find(row => row.state === 'INVESTIGATE') ?? rows[0]
+/** Keep adjacent words in a diff under one continuous insertion/deletion mark. */
+export function mergeDiffRun(change: Change): DiffWord[] {
+  const runs: DiffWord[] = []
+  for (const part of wordDiff(change)) {
+    const last = runs.at(-1)
+    if (last?.kind === part.kind) last.text += ` ${part.text}`
+    else runs.push({ ...part })
+  }
+  return runs
+}
+export const interfaceLabel = (key: string) => `${label(key.split(':')[0])} ${key.split(':')[1]?.replace('->', ' \u2192 ') ?? ''}`
+export const stripPrefix = (reason: string) => reason.replace(/^model reading: \w+;\s*/, '')
+/** Select/filter/fold Compliance while preserving the person's previous selection. */
+export function complianceSelection(run: RunData, query: URLSearchParams, previous: { step?: string; requirement: string | null }, compliesOpen?: string) {
+  const rows = complianceRows(run)
+  const current = rows.find(row => row.step === query.get('step')) ?? rows.find(row => row.name === query.get('pkg')) ?? rows[0]
+  const filter = verdicts.find(value => value === query.get('verdict'))
+  const findings = problemsFirst(current?.data.findings.filter(finding => !filter || finding.verdict === filter) ?? [])
+  const selected = findings.find(finding => finding.requirement_id === query.get('req')) ?? findings.find(finding => previous.step === current?.step && finding.requirement_id === previous.requirement) ?? findings[0]
+  const complying = findings.filter(finding => finding.verdict === 'complies').length
+  const foldable = !filter && complying > 0 && complying < findings.length
+  const folded = foldable && compliesOpen !== current?.step && selected?.verdict !== 'complies'
+  const shown = folded ? findings.filter(finding => finding.verdict !== 'complies') : findings
+  return { rows, current, filter, findings, selected, complying, foldable, folded, shown }
+}
+/** Display recorded award reasons without making a new award decision. */
+export function awardText(text: string): string {
+  return text
+    .replace(/\b(\d{4,}(?:\.\d+)?) ([A-Z]{3})\b/g, (_, value: string, unit: string) => `${unit} ${number(Number(value))}`)
+    .replace(/(R\d+): (\w+): model reading: \2;\s*/g, '$1 $2 \u00b7 ')
+    .replace(/(R\d+): (complies|deviates|missing|needs_human): /g, '$1 $2 \u00b7 ')
+}
+export const percent = (value: number | null) => value === null ? 'not run' : `${number(value * 100)}%`
+export function scoreValue(metric: ScoreMetric): string {
+  if (metric.id === 'B2') return 'see per-tool table'
+  if (metric.value === null) return 'not run'
+  if (typeof metric.value === 'number') return metric.target.includes('%') ? percent(metric.value) : number(metric.value)
+  if (typeof metric.value === 'string') return metric.value
+  return Object.entries(metric.value).map(([key, value]) => `${key} ${percent(value as number)}`).join(' \u00b7 ')
+}
+/** A zero list cost does not establish whether saved model calls were replayed. */
+export function savedCost(row: SavedRun, detail: RunData | null | undefined, error?: string | null): string {
+  let cost = 'Checking recorded answers\u2026'
+  if (error) cost = 'Cost unavailable \u00b7 replay status unavailable'
+  if (detail || row.cost_usd !== 0) cost = runCost(detail?.summary ?? row, detail?.steps)
+  return cost
+}
+export const clock = (ms: number) => new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+export const short = (hash?: string | null) => hash ? hash.slice(0, 10) : '\u2014'
+export const tokens = (records: TraceRecord[]) => records.reduce((sum, row) => [sum[0] + (row.input_tokens ?? 0), sum[1] + (row.output_tokens ?? 0)], [0, 0])
+export const live = (records: TraceRecord[]) => records.filter(row => !row.cached)
+export const cost = (records: TraceRecord[]) => !live(records).length ? 'replayed, no cost'
+  : live(records).some(row => row.cost_known === false) ? 'unknown (price not set)' : usd(records.reduce((sum, row) => sum + row.cost_usd, 0))

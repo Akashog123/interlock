@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "./styles/tokens.css";
+@import "./tokens.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -19,7 +19,6 @@
   --color-muted-foreground: var(--muted);
   --color-faint: var(--faint);
   --color-accent: var(--raised);
-  --color-accent-foreground: var(--text);
   --color-active: var(--active);
   --color-border: var(--border);
   --color-rule: var(--rule);

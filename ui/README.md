@@ -11,10 +11,13 @@ Requires the existing Node dependencies and the Interlock Python environment.
 
 Code lives in `src/`:
 
-- Data: `api.ts`, `types.ts`, `useResource.ts`; pure view helpers in `derive.ts`.
-- Kit: `components/ui/` primitives and `components/` evidence, states and layouts.
-- Screens: `Overview`, `Interfaces`, `Compliance`, `Changes`, `Bids`, `Needs`, `Runs`.
-- Shell and routing: `App.tsx`, `router.ts`; connection map: `ConnectionMap.tsx`.
-- Theme: `styles/tokens.css` mapped to Tailwind in `index.css`.
-- Bid charts: `vendor/charts.js`.
+- `app/`: application shell, navigation, theme, shared runs/config and routed error recovery.
+- `screens/`: overview, interfaces, compliance, changes, bids, schedule, needs, runs and new project.
+- `api/`: HTTP transport, typed client and response validation; client tests live beside them.
+- `domain/`: types and pure run/project helpers, with their unit tests.
+- `state/`: async resources, hash routing and reviewer identity.
+- `hooks/`: job polling, review submission, list/detail focus and copying.
+- `components/`: evidence, trace, connection map, bar list, states, layouts and `ui/` primitives.
+- `lib/`: shared styling, statuses and keyboard row helpers.
+- `styles/`: Tailwind mappings in `index.css` and theme tokens in `tokens.css`.
 - Offline reference run: `fixtures/demo_run/`; render checks: `scripts/render-check.mjs`.

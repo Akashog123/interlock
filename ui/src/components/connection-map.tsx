@@ -1,17 +1,19 @@
-import { interfaceKey, interfaceUnit, interfaceValue, label } from './derive'
-import type { MapResult } from './derive'
-import type { PackageRecord } from './types'
-import { Card } from './components/ui/card'
-import { Meter, MeterKey } from './components/meter'
-import { StatusBadge, StatusLegend } from './components/status'
-import { interfaceStates } from './lib/status'
-import { cn } from './lib/utils'
+// Owns connection map presentation.
+import { typeNames } from '../domain/project.ts'
+import { interfaceKey, interfaceUnit, interfaceValue, label } from '../domain/derive.ts'
+import type { MapResult } from '../domain/derive.ts'
+import type { PackageRecord } from '../domain/types.ts'
+import { Card } from './ui/card.tsx'
+import { Meter, MeterKey } from './meter.tsx'
+import { StatusBadge, StatusLegend } from './status.tsx'
+import { interfaceStates } from '../lib/status.ts'
+import { cn } from '../lib/utils.ts'
 
 type MapProps = {
   rows: MapResult[]
   records: PackageRecord[]
   selected?: string
-  select: (key: string) => void
+  onSelect: (key: string) => void
   compact?: boolean
 }
 
@@ -22,10 +24,10 @@ function PackageNode({ name, type }: { name: string; type: string }) {
   </Card>
 }
 
-function RuleRow({ row, selected, select, compact }: {
+function RuleRow({ row, selected, onSelect, compact }: {
   row: MapResult
   selected: boolean
-  select: () => void
+  onSelect: () => void
   compact: boolean
 }) {
   const numeric = row.result != null && row.limit != null
@@ -34,7 +36,7 @@ function RuleRow({ row, selected, select, compact }: {
     type="button"
     data-interface-rule={interfaceKey(row)}
     aria-pressed={selected}
-    onClick={select}
+    onClick={onSelect}
     className={cn(
       'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-rule p-3 text-left',
       'last:border-0 hover:bg-accent focus-visible:-outline-offset-2 @min-[520px]:grid-cols-[minmax(0,1fr)_220px_112px]',
@@ -60,12 +62,12 @@ function RuleRow({ row, selected, select, compact }: {
 }
 
 /** One directed pair per row; CSS keeps the same selectable rules on every viewport. */
-export default function ConnectionMap({ rows, records, selected, select, compact = false }: MapProps) {
+export default function ConnectionMap({ rows, records, selected, onSelect, compact = false }: MapProps) {
   const pairs = [...new Set(rows.map(row => JSON.stringify([row.from_package, row.to_package])))]
   const type = (name: string) => {
     const value = records.find(record => record.package === name)?.type
     if (!value) return 'Type not supplied'
-    return value === 'ats' ? label(value) : value
+    return value === 'ats' ? typeNames.ats.toLowerCase() : value
   }
   return <div className="@container grid min-w-0 gap-3" aria-label="Package connections and latest interface screening">
     {pairs.map(pair => {
@@ -86,7 +88,7 @@ export default function ConnectionMap({ rows, records, selected, select, compact
             row={row}
             compact={compact}
             selected={selected === interfaceKey(row)}
-            select={() => select(interfaceKey(row))}
+            onSelect={() => onSelect(interfaceKey(row))}
           />)}
         </div>
       </section>

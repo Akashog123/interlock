@@ -35,13 +35,8 @@
   --elev-pop: 0 0 0 1px rgb(16 18 24 / .06), 0 4px 12px rgb(16 18 24 / .08), 0 16px 40px -8px rgb(16 18 24 / .14);
 
   /* charts.js reads these */
-  --chart-1: #2a2c33;
   --chart-2: #9a9ea6;
   --chart-3: #1d5fbf;
-  --chart-muted: #d3d6dc;
-  --grid: #e9eaee;
-  --axis-ink: var(--muted);
-  --ink: var(--text);
 
   --font: "Inter", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
@@ -79,10 +74,6 @@
 
   --elev-card: none;
   --elev-pop: 0 0 0 1px #2c2e34, 0 16px 48px -8px rgb(0 0 0 / .7);
-
-  --chart-1: #e6e8ea;
   --chart-2: #7a7f88;
   --chart-3: #5b8fe0;
-  --chart-muted: #3a3c42;
-  --grid: #24262b;
 }

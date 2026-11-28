@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Dialog as Primitive } from 'radix-ui'
 import { X } from 'lucide-react'
-import { cn } from '../../lib/utils'
-import { Button } from './button'
+import { cn } from '../../lib/utils.ts'
+import { Button } from './button.tsx'
 
 const positions = {
   center: 'top-1/2 left-1/2 max-h-[90svh] w-[calc(100%-32px)] max-w-md -translate-1/2 rounded-xl',

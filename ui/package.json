@@ -7,31 +7,31 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "check": "node --experimental-strip-types src/derive.test.ts && node --experimental-strip-types src/api.test.ts && node --experimental-strip-types src/project.test.ts && node --experimental-strip-types src/trace.test.ts && node scripts/render-check.mjs",
+    "check": "node --experimental-strip-types src/domain/derive.test.ts && node --experimental-strip-types src/api/client.test.ts && node --experimental-strip-types src/domain/project.test.ts && node --experimental-strip-types src/domain/trace.test.ts && node --experimental-strip-types src/state/use-resource.test.ts && node scripts/render-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@tailwindcss/vite": "4.3.5",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.71.0",
     "radix-ui": "1.8.1",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "tailwind-merge": "3.7.0",
-    "tailwindcss": "4.3.5"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.25.0",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^4.4.1",
-    "eslint": "^9.25.0",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "eslint-plugin-react-refresh": "^0.4.19",
-    "globals": "^16.0.0",
-    "typescript": "~5.8.3",
-    "typescript-eslint": "^8.30.1",
-    "vite": "^6.3.5"
+    "@eslint/js": "9.39.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "4.7.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "eslint-plugin-react-refresh": "0.4.26",
+    "globals": "16.5.0",
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.73.0",
+    "vite": "6.4.6",
+    "@tailwindcss/vite": "4.3.5",
+    "tailwindcss": "4.3.5"
   }
 }

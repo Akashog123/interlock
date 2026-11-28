@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { Button } from './ui/button'
-import { Skeleton } from './ui/skeleton'
-import { cn } from '../lib/utils'
+import { Button } from './ui/button.tsx'
+import { Skeleton } from './ui/skeleton.tsx'
+import { cn } from '../lib/utils.ts'
 
 /** Grey rows (or one block) at the size of the real content. */
 export function Loading({ rows = 4, height }: { rows?: number; height?: number }) {
@@ -12,10 +12,10 @@ export function Loading({ rows = 4, height }: { rows?: number; height?: number }
 }
 
 /** One sentence and a way forward. */
-export function ErrorState({ error, retry }: { error: string; retry: () => void }) {
+export function ErrorState({ error, onRetry }: { error: string; onRetry: () => void }) {
   return <div role="status" className="flex min-h-24 flex-wrap items-center justify-between gap-3 text-muted-foreground">
     <p>{error}</p>
-    <Button onClick={retry}>Retry</Button>
+    <Button onClick={onRetry}>Retry</Button>
   </div>
 }
 

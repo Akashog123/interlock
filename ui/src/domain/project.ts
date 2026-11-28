@@ -1,8 +1,9 @@
 /** A project typed into the New project screen, turned into the run manifest the server checks again. */
 
-export const packageTypes = ['transformer', 'switchboard', 'switchgear', 'panelboard', 'ups', 'chiller', 'feeder',
-  'generator', 'utility', 'ats', 'other'] as const
-export type PackageType = typeof packageTypes[number]
+import { packageTypes } from './types.ts'
+import type { PackageType } from './types.ts'
+export { packageTypes }
+export type { PackageType }
 export const typeNames: Record<PackageType, string> = {
   transformer: 'Transformer', switchboard: 'Switchboard', switchgear: 'Switchgear', panelboard: 'Panelboard',
   ups: 'UPS', chiller: 'Chiller', feeder: 'Feeder', generator: 'Generator', utility: 'Utility service',
@@ -16,7 +17,7 @@ export interface PackageDraft {
   submittal?: Upload; revised?: Upload
   site: string; leadMin: string; leadMax: string; review: string
 }
-export interface LinkDraft { from: string; to: string }
+interface LinkDraft { from: string; to: string }
 export interface ProjectDraft { title: string; spec?: Upload; first: string; last: string; packages: PackageDraft[]; links: LinkDraft[] }
 
 let nextId = 0
@@ -39,11 +40,13 @@ export function replacePackage(draft: ProjectDraft, index: number, next: Package
 export function slug(title: string): string {
   return title.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 40).toLowerCase() || 'project'
 }
+/** Local clock digits shared by project, demo and upload names. */
+export function stamp(now = new Date(), separator = ''): string {
+  const two = (value: number) => String(value).padStart(2, '0')
+  return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}${separator}${two(now.getHours())}${two(now.getMinutes())}`
+}
 export function runName(title: string, now = new Date()): string {
-  // Local time, as the person reads their clock (a run started at 03:52 IST is ...0352, not ...2222).
-  const two = (n: number) => String(n).padStart(2, '0')
-  const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}${two(now.getHours())}${two(now.getMinutes())}`
-  return `${slug(title)}-${stamp}`
+  return `${slug(title)}-${stamp(now)}`
 }
 
 const whole = (text: string) => /^\d+$/.test(text.trim()) ? Number(text) : NaN

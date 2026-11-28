@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { FileText } from 'lucide-react'
-import { getPage } from '../api'
-import type { Result } from '../api'
-import { fileName } from '../derive'
-import type { Cite } from '../types'
-import { Button } from './ui/button'
-import { Dialog } from './ui/dialog'
-import { EmptyState, ErrorState, Loading } from './states'
+import { getPage } from '../api/client.ts'
+import type { Result } from '../api/client.ts'
+import { fileName } from '../domain/derive.ts'
+import type { Cite } from '../domain/types.ts'
+import { Button } from './ui/button.tsx'
+import { Dialog } from './ui/dialog.tsx'
+import { EmptyState, ErrorState, Loading } from './states.tsx'
 
 /** A document is always named by its file name, never its path. */
 export function FileRef({ doc, page }: { doc: string; page?: number }) {
@@ -41,7 +41,7 @@ export function PageImage({ cite }: { cite: Cite }) {
     onError={() => setState({ key, result: { data: null, error: 'This page image could not be displayed.' } })}
   />
   else if (result) content = <div className="p-4">
-    <ErrorState error={result.error} retry={() => setVersion(v => v + 1)} />
+    <ErrorState error={result.error} onRetry={() => setVersion(v => v + 1)} />
   </div>
   return <div className="grid gap-2">
     <div className="overflow-hidden rounded-md border border-rule bg-muted">{content}</div>

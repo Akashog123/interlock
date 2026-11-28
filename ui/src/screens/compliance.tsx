@@ -1,21 +1,23 @@
-﻿import { useEffect, useRef, useState } from 'react'
-import { saveReview } from './api'
-import { complianceRows, fileName, findingKey, label, latestReview, problemsFirst, updatedWords, verdicts } from './derive'
-import { href } from './router'
-import { reviewerLabel, useReviewer, validName } from './reviewer'
-import { ReviewerName } from './components/reviewer-name'
-import type { Cite, ExtractResult, Finding, Requirement, Review, RunData, Verdict } from './types'
-import { FileRef, PageImage, Quote, ShowPage } from './components/evidence'
-import { ListDetail, StatFilter } from './components/layout'
-import { listRow } from './lib/list-row'
-import { PageHeader } from './components/page-header'
-import { EmptyState, ErrorState } from './components/states'
-import { Confidence, StatusBadge, StatusLegend } from './components/status'
-import { statuses, verdictStates } from './lib/status'
-import { Button } from './components/ui/button'
-import { Card, CardHeader } from './components/ui/card'
-import { Dialog } from './components/ui/dialog'
-import { Label, NativeSelect, Textarea } from './components/ui/form'
+// Owns compliance presentation.
+import { useListDetailFocus } from '../hooks/use-list-detail-focus.ts'
+import { useRef, useState } from 'react'
+import { useReviewSubmit } from '../hooks/use-review-submit.ts'
+import { complianceSelection, stripPrefix, coverageText, fileName, findingKey, label, latestReview, updatedWords, verdicts } from '../domain/derive.ts'
+import { href } from '../state/router.ts'
+import { reviewerLabel } from '../state/reviewer.ts'
+import { ReviewerName } from '../components/reviewer-name.tsx'
+import type { Cite, ExtractResult, Finding, Requirement, Review, RunData, Verdict } from '../domain/types.ts'
+import { FileRef, PageImage, Quote, ShowPage } from '../components/evidence.tsx'
+import { ListDetail, StatFilter } from '../components/layout.tsx'
+import { listRow } from '../lib/list-row.ts'
+import { PageHeader } from '../components/page-header.tsx'
+import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
+import { statuses, verdictStates } from '../lib/status.ts'
+import { Button } from '../components/ui/button.tsx'
+import { Card, CardHeader } from '../components/ui/card.tsx'
+import { Dialog } from '../components/ui/dialog.tsx'
+import { Label, NativeSelect, Textarea } from '../components/ui/form.tsx'
 
 function DocumentEvidence({ title, cite, missing, confidence }: { title: string; cite?: Cite | null; missing: string; confidence?: number | null }) {
   // Subgrid rows keep both page images on one line when the cards sit side by side.
@@ -28,34 +30,19 @@ function DocumentEvidence({ title, cite, missing, confidence }: { title: string;
   </Card>
 }
 
-function FindingDetail({ run, step, finding, requirement, reviewed }: {
-  run: RunData; step: string; finding: Finding; requirement?: Requirement; reviewed: (review: Review) => void
+function FindingDetail({ run, step, finding, requirement, onReviewed }: {
+  run: RunData; step: string; finding: Finding; requirement?: Requirement; onReviewed: (review: Review) => void
 }) {
   const [override, setOverride] = useState(false)
   const [verdict, setVerdict] = useState<Verdict>('needs_human')
   const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const pending = useRef(false)
-  const reviewer = useReviewer()
-  const named = validName(reviewer)
+  const { busy, error, setError, named, submitReview } = useReviewSubmit(run.id, onReviewed)
   const key = findingKey(step, finding.requirement_id)
   const history = run.reviews.filter(review => review.key === key)
   const submit = async (decision: 'accept' | 'override') => {
-    if (pending.current || !named || (decision === 'override' && !reason.trim())) return
-    pending.current = true
-    setBusy(true)
-    setError('')
+    if (!named || (decision === 'override' && !reason.trim())) return
     const note = decision === 'override' ? `${verdict}: ${reason.trim()}` : ''
-    const result = await saveReview(run.id, { key, decision, note, reviewer })
-    setBusy(false)
-    pending.current = false
-    if (result.error) setError(result.error)
-    else if (result.data) {
-      reviewed(result.data)
-      setOverride(false)
-      setReason('')
-    }
+    await submitReview({ key, decision, note }, () => { setOverride(false); setReason('') })
   }
   const supplier = finding.verdict === 'missing' ? null : finding.evidence
   const missing = finding.verdict === 'missing'
@@ -70,12 +57,12 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
       </span>} meta={<><Confidence value={finding.confidence} /><span>Decided by {finding.decided_by === 'none'
         ? 'none (needs a person)' : finding.decided_by}</span></>} className="mb-0" />
       {/* decided_by already says the model judged it; drop the repeated machine prefix. */}
-      <p>{finding.reason.replace(/^model reading: \w+;\s*/, '')}</p>
+      <p>{stripPrefix(finding.reason)}</p>
       {finding.needs.length > 0 && <div className="grid gap-2">
         <h3>What to check</h3>
         <ul className="list-disc space-y-1 pl-4">{finding.needs.map(text => <li key={text}>{text}</li>)}</ul>
       </div>}
-      {error && !override && <ErrorState error={error} retry={() => { void submit('accept') }} />}
+      {error && !override && <ErrorState error={error} onRetry={() => { void submit('accept') }} />}
       <ReviewerName />
       <div className="flex flex-wrap gap-3">
         <Button disabled={busy || !named} onClick={() => { void submit('accept') }}>{busy && !override ? 'Saving…' : 'Accept'}</Button>
@@ -112,47 +99,26 @@ function FindingDetail({ run, step, finding, requirement, reviewed }: {
   </div>
 }
 
-export default function Compliance({ run, query, retry, reviewed }: {
-  run: RunData; query: URLSearchParams; retry: () => void; reviewed: (review: Review) => void
+export default function Compliance({ run, query, onRetry, onReviewed }: {
+  run: RunData; query: URLSearchParams; onRetry: () => void; onReviewed: (review: Review) => void
 }) {
-  const rows = complianceRows(run)
-  const current = rows.find(row => row.step === query.get('step')) ?? rows.find(row => row.name === query.get('pkg')) ?? rows[0]
-  const filter = verdicts.find(value => value === query.get('verdict'))
-  const findings = problemsFirst(current?.data.findings.filter(finding => !filter || finding.verdict === filter) ?? [])
   const [compliesOpen, setCompliesOpen] = useState<string>()
-  const lastSelection = useRef({ step: current?.step, requirement: query.get('req') })
-  const selected = findings.find(finding => finding.requirement_id === query.get('req'))
-    ?? findings.find(finding => lastSelection.current.step === current?.step
-      && finding.requirement_id === lastSelection.current.requirement) ?? findings[0]
-  // Compliant rows fold away behind a toggle while there are problems to look at, unless one is selected.
-  const complying = findings.filter(finding => finding.verdict === 'complies').length
-  const foldable = !filter && complying > 0 && complying < findings.length
-  const folded = foldable && compliesOpen !== current?.step && selected?.verdict !== 'complies'
-  const shown = folded ? findings.filter(finding => finding.verdict !== 'complies') : findings
+  const initial = complianceSelection(run, query, { requirement: query.get('req') })
+  const lastSelection = useRef({ step: initial.current?.step, requirement: query.get('req') })
+  const { rows, current, filter, findings, selected, complying, foldable, folded, shown } = complianceSelection(run, query, lastSelection.current, compliesOpen)
   const extract = run.steps.extract as ExtractResult | undefined
   const requirements = new Map((extract?.requirements ?? []).map(row => [row.id, row]))
   const queryFor = (extra: Record<string, string> = {}) => ({
     step: current?.step ?? '', pkg: current?.name ?? '', ...(filter ? { verdict: filter } : {}), ...extra,
   })
-  const workspace = useRef<HTMLDivElement>(null)
-  const listScroll = useRef(0)
   const requested = query.get('req')
-  const previous = useRef(requested)
-  const select = (id: string) => {
-    listScroll.current = window.scrollY
+  const { workspace: workspace, rememberScroll } = useListDetailFocus(requested, '[role=option][aria-selected=true]')
+  const onSelect = (id: string) => {
+    rememberScroll()
     lastSelection.current = { step: current?.step, requirement: id }
     window.location.hash = href(run.id, 'compliance', queryFor({ req: id }))
   }
-  useEffect(() => {
-    if (previous.current === requested) return
-    const back = workspace.current?.querySelector<HTMLElement>('[data-back]')
-    if (requested && back?.getClientRects().length) back.focus()
-    if (!requested) {
-      workspace.current?.querySelector<HTMLElement>('[role=option][aria-selected=true]')?.focus({ preventScroll: true })
-      window.scrollTo({ top: listScroll.current })
-    }
-    previous.current = requested
-  }, [requested])
+
   const finding = current ? `${current.name} · ${fileName(current.doc)}: ${current.counts.deviates} deviates, `
     + `${current.counts.needs_human} need a person` : 'Supplier evidence against each specification requirement.'
   if (!current) return <><PageHeader title="Compliance" finding={finding} run={run} />
@@ -160,8 +126,7 @@ export default function Compliance({ run, query, retry, reviewed }: {
   return <>
     <PageHeader title="Compliance" finding={finding} run={run} />
     <div className="grid gap-3" ref={workspace}>
-      {extract?.coverage && <p className="text-xs text-muted-foreground">Specification: {extract.coverage.accounted} of
-        {' '}{extract.coverage.units} text units accounted for · {extract.coverage.requirements} requirements</p>}
+      {extract?.coverage && <p className="text-xs text-muted-foreground">Specification: {coverageText(extract.coverage)} · {extract.coverage.requirements} requirements</p>}
       <div className="grid min-w-0 gap-2">
         <Label htmlFor="supplier-document">Supplier document</Label>
         <NativeSelect id="supplier-document" value={current.step} title={`${current.name} · ${fileName(current.doc)}`}
@@ -180,7 +145,7 @@ export default function Compliance({ run, query, retry, reviewed }: {
           }} />)}
       </div>
       <StatusLegend values={verdictStates} />
-      {current.data.error ? <Card><ErrorState error={current.data.error} retry={retry} /></Card> : <ListDetail
+      {current.data.error ? <Card><ErrorState error={current.data.error} onRetry={onRetry} /></Card> : <ListDetail
         selected={!!requested && !!selected} backHref={href(run.id, 'compliance', queryFor())} backLabel="Back to requirements"
         list={<Card className="overflow-hidden p-0" aria-label="Requirements">
           <div className="px-4 pt-3"><CardHeader title="Requirements" meta={<>
@@ -196,13 +161,13 @@ export default function Compliance({ run, query, retry, reviewed }: {
               return <button className={listRow(selected?.requirement_id === finding.requirement_id)} role="option"
                 aria-selected={selected?.requirement_id === finding.requirement_id} key={finding.requirement_id}
                 tabIndex={selected?.requirement_id === finding.requirement_id ? 0 : -1}
-                onClick={() => select(finding.requirement_id)} onKeyDown={event => {
+                onClick={() => onSelect(finding.requirement_id)} onKeyDown={event => {
                   const moves: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: shown.length - 1 }
                   if (!(event.key in moves)) return
                   event.preventDefault()
                   const nextIndex = Math.max(0, Math.min(shown.length - 1, moves[event.key]))
                   // Selection follows focus only where the detail pane sits beside the list; on phones Enter opens it.
-                  if (matchMedia('(min-width: 781px)').matches) select(shown[nextIndex].requirement_id)
+                  if (matchMedia('(min-width: 781px)').matches) onSelect(shown[nextIndex].requirement_id)
                   ;(event.currentTarget.parentElement?.children[nextIndex] as HTMLElement)?.focus()
                 }}>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -230,9 +195,9 @@ export default function Compliance({ run, query, retry, reviewed }: {
             </div>}</>}
         </Card>}
         detail={<>
-          {extract?.error && <Card><ErrorState error={extract.error} retry={retry} /></Card>}
+          {extract?.error && <Card><ErrorState error={extract.error} onRetry={onRetry} /></Card>}
           {selected ? <FindingDetail key={findingKey(current.step, selected.requirement_id)} run={run} step={current.step}
-            finding={selected} requirement={requirements.get(selected.requirement_id)} reviewed={reviewed} />
+            finding={selected} requirement={requirements.get(selected.requirement_id)} onReviewed={onReviewed} />
             : <Card><EmptyState>Select a requirement to view its evidence.</EmptyState></Card>}
         </>}
       />}
