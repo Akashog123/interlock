@@ -1,4 +1,6 @@
-"""Read explicit engineering quantities without inferring missing units or ratings."""
+"""Parse and convert engineering quantities without model arithmetic.
+
+Read explicit engineering quantities without inferring missing units or ratings."""
 from __future__ import annotations
 
 import math
@@ -102,7 +104,7 @@ _CANONICAL = {norm(c): (1.0, c, d) for _, c, d in _UNITS.values()}
 # Words that make "X per <word>" a compound unit when <word> is not itself in the table.
 _DENOMINATORS = {"ton", "square", "sq", "cubic", "linear", "lb", "lbs", "pound", "pounds", "kg",
                  "gallon", "gallons", "foot", "feet", "meter", "metre", "liter", "litre"}
-_NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
+NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
 _NUMBER_WORDS = {word: str(n) for n, word in enumerate(
     ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"))}
 _UNIT = "(?:" + "|".join(
@@ -110,10 +112,10 @@ _UNIT = "(?:" + "|".join(
     for u in sorted(_UNITS.keys() | _ALIASES.keys(), key=len, reverse=True)
 ) + r")(?![a-z])"
 _TOKEN = re.compile(
-    rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{_NUMBER})"
+    rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{NUMBER})"
     # A hyphen joins number and unit only when the following token is a recognised unit.
     rf"(?:\s*-?\s*(?P<u1>{_UNIT}))?"
-    rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{_NUMBER}))?"
+    rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{NUMBER}))?"
     rf"(?:\s*(?P<u2>{_UNIT}))?", re.IGNORECASE,
 )
 
@@ -254,7 +256,7 @@ def parse(text: str) -> list[Quantity]:
     source = re.sub(r"\b(plus\s+or\s+minus\s+)?(\d+)/(2|3|4|8)(?=\s*%)",
                     lambda m: str(int(m[2]) / int(m[3])) if not m[1] and 0 < int(m[2]) < int(m[3]) else m[0],
                     source, flags=re.IGNORECASE)
-    source = re.sub(rf"\b(plus\s+or\s+)?minus\s+(?={_NUMBER})",
+    source = re.sub(rf"\b(plus\s+or\s+)?minus\s+(?={NUMBER})",
                     lambda m: m[0] if m[1] else "-", source, flags=re.IGNORECASE)
     # Word counts of objects stay words; only recognised units admit number words.
     source = re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\s+(?={_UNIT})",
@@ -298,3 +300,6 @@ def parse(text: str) -> list[Quantity]:
 def parse_value(text: str, want_dim: str | None = None) -> Quantity | None:
     """Return the first quantity of the requested dimension, if present."""
     return next((q for q in parse(text) if want_dim is None or q.dim == want_dim), None)
+
+# Compatibility for existing callers and tests.
+_NUMBER = NUMBER

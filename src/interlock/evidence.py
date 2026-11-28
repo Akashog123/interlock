@@ -1,4 +1,6 @@
-"""Verify page quotes and their numeric evidence before a value can be used."""
+"""Verify proposed quotes and numeric values on their source pages.
+
+Verify page quotes and their numeric evidence before a value can be used."""
 from __future__ import annotations
 
 import math
@@ -18,7 +20,7 @@ class CiteCheck:
     page_corrected: bool = False
 
 
-def _numbers(q: units.Quantity) -> list[float]:
+def numbers(q: units.Quantity) -> list[float]:
     """Only explicitly printed numbers count; a range does not prove its interior."""
     return [v for v in (q.value, q.low, q.high,
                         q.extra.get("line_neutral_v"), *q.extra.get("hz_set", []))
@@ -87,14 +89,14 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
         return False
     target = wanted[0]
     target_unit = target.unit or unit
-    numbers = _numbers(target)
-    if not numbers and "number" in target.extra:
-        numbers = [target.extra["number"]]
-    if len(numbers) != 1 or target.reason not in (None, "unit is missing"):
+    target_numbers = numbers(target)
+    if not target_numbers and "number" in target.extra:
+        target_numbers = [target.extra["number"]]
+    if len(target_numbers) != 1 or target.reason not in (None, "unit is missing"):
         return False
     if target.unit and unit and units.convert(1, target.unit, unit) is None:
         return False
-    expected = numbers[0]
+    expected = target_numbers[0]
     if target.unit is None and target_unit:
         canonical = units.to_canonical(expected, target_unit)
         if canonical is None:
@@ -104,7 +106,7 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
         return False
     quantities = units.parse(quote)
     if target_unit is None:
-        if any(q.reason and not _numbers(q) and q.reason != "unit is missing"
+        if any(q.reason and not numbers(q) and q.reason != "unit is missing"
                for q in quantities):
             return False
         tokens = re.findall(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", docs.norm(quote))
@@ -126,7 +128,7 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
             assert q.unit is not None
             if units.convert(1, q.unit, target_unit) is None:
                 continue
-            if any(math.isclose(n, expected, rel_tol=1e-6, abs_tol=0) for n in _numbers(q)):
+            if any(math.isclose(n, expected, rel_tol=1e-6, abs_tol=0) for n in numbers(q)):
                 return True
     return False
 
@@ -221,3 +223,6 @@ def section_ranges(pages: list[str]) -> list[tuple[str, str, int, int]]:
     if active:
         ranges.append((*active, len(pages)))
     return ranges
+
+# Compatibility for existing callers and tests.
+_numbers = numbers

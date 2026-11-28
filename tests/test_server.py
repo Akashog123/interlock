@@ -19,6 +19,23 @@ from test_service import FakeLLM, demo, fake_export, package, page_file, tiny_pr
 from test_service import tmp_path as scratch_path
 
 from interlock import server, service
+
+
+def test_cli_unexpected_error_logs_traceback(monkeypatch, caplog, capsys):
+    def broken():
+        raise RuntimeError("ours-private-cli-detail")
+    monkeypatch.setattr(service, "LLM", broken)
+    assert server.cli(["models"]) == 2
+    assert capsys.readouterr().out == "command error (RuntimeError)\n"
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_compact_findings_missing_fields_are_validation_errors():
+    from typing import get_type_hints
+
+    from pydantic import TypeAdapter, ValidationError
+    with pytest.raises(ValidationError, match="page and quote"):
+        TypeAdapter(get_type_hints(server.check_changes, include_extras=True)["findings"]).validate_python([{"id": "ours"}])
 from interlock.schema import (
     ChangeResult,
     DateRun,

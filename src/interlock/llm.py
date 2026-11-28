@@ -1,10 +1,13 @@
-"""One configurable model client; cache replay and errors work without a model."""
+"""Model requests, validated cache replay and nonfatal metadata logging.
+
+One configurable model client; cache replay and errors work without a model."""
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
-import os
+import os  # noqa: F401 - compatibility: callers inspect llm.os.environ
 import threading
 import time
 import uuid
@@ -15,7 +18,10 @@ from typing import Any
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
 
+from interlock import config as settings_config
 from interlock import trace
+from interlock.config import settings as _settings
+from interlock.plain import redact
 from interlock.providers import (
     ReplyError,
     RetryableError,
@@ -30,26 +36,6 @@ NO_MODEL = (
     "no model configured: set INTERLOCK_MODEL, INTERLOCK_API_KEY "
     "(INTERLOCK_BASE_URL is optional; see .env.example)"
 )
-
-
-def _settings() -> dict[str, str]:
-    """Read simple dotenv assignments without overriding the real environment."""
-    settings: dict[str, str] = {}
-    path = Path(".env")
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            name, sep, value = line.strip().partition("=")
-            name = name.strip()
-            if sep and (name.startswith("INTERLOCK_") or name in (
-                "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"
-            )):
-                value = value.strip()
-                if value[:1] in ("'", '"') and value.endswith(value[0]):
-                    value = value[1:-1]
-                else:
-                    value = value.split(" #", 1)[0].strip()
-                settings[name] = value
-    return {**settings, **os.environ}
 
 
 def _price(value: str | None) -> float | None:
@@ -102,7 +88,7 @@ class LLM:
         try:
             self.settings = _settings()
         except (OSError, UnicodeError) as exc:
-            self.settings = dict(os.environ)
+            self.settings = settings_config.environment()
             self._config_error = _error(exc)
         self.provider = self.settings.get("INTERLOCK_PROVIDER") or "openai"
         self.model = model if model is not None else self.settings.get("INTERLOCK_MODEL")
@@ -242,39 +228,38 @@ class LLM:
             (tokens_in * self.price_in + tokens_out * self.price_out) / 1_000_000
             if self.cost_known and self.price_in is not None and self.price_out is not None else 0.0
         )
-        record = {
-            "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
-            "prompt_hash": hashlib.sha256(json.dumps([system, user]).encode("utf-8")).hexdigest(),
-            "input_tokens": tokens_in, "output_tokens": tokens_out, "seconds": elapsed,
-            "error": _error(exc) if exc else None,
-            "cost_usd": cost, "cost_known": self.cost_known, "log_id": self.log_id,
-            "call_id": trace.call.get(), "cached": False,
-        }
-        log = Path("logs/llm.jsonl")
-        log.parent.mkdir(parents=True, exist_ok=True)
+        record = self._record(system, user, tokens_in, tokens_out, elapsed, _error(exc) if exc else None, cost)
+        log = (settings_config.logs_dir() / "llm.jsonl")
         line = json.dumps(record, ensure_ascii=False)
-        for name in ("INTERLOCK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
-            secret = self.settings.get(name)
-            if secret:
-                line = line.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "[redacted]")
+        line = redact(line, self.settings, encoded=True)
         with self._lock:
             self.input_tokens += tokens_in
             self.output_tokens += tokens_out
             self.seconds += elapsed
             self.cost_usd += cost
-            with log.open("a", encoding="utf-8") as stream:
-                stream.write(line + "\n")
+            try:
+                log.parent.mkdir(parents=True, exist_ok=True)
+                with log.open("a", encoding="utf-8") as stream:
+                    stream.write(line + "\n")
+            except OSError:
+                logging.getLogger(__name__).warning("Model audit could not be written", exc_info=True)
         trace.write('{"kind": "model", ' + line[1:])
         return parsed, entry, exc
 
     def _trace(self, system: str, user: str, cached: bool = False, error: str | None = None) -> None:
         """Trace an answer that made no request: replayed from the cache, or no model configured."""
-        trace.record({
-            "kind": "model", "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
+        trace.record({"kind": "model", **self._record(system, user, 0, 0, 0.0, error, 0.0, cached)})
+
+    def _record(self, system: str, user: str, tokens_in: int, tokens_out: int, elapsed: float,
+                error: str | None, cost: float, cached: bool = False) -> dict[str, Any]:
+        """Build identical metadata for live, replayed and unavailable model requests."""
+        return {
+            "time": datetime.now(UTC).isoformat(), "model": self.model, "provider": self.provider,
             "prompt_hash": hashlib.sha256(json.dumps([system, user]).encode("utf-8")).hexdigest(),
-            "input_tokens": 0, "output_tokens": 0, "seconds": 0.0, "error": error, "cost_usd": 0.0,
-            "cost_known": self.cost_known, "log_id": self.log_id, "call_id": trace.call.get(), "cached": cached,
-        })
+            "input_tokens": tokens_in, "output_tokens": tokens_out, "seconds": elapsed,
+            "error": error, "cost_usd": cost, "cost_known": self.cost_known,
+            "log_id": self.log_id, "call_id": trace.call.get(), "cached": cached,
+        }
 
     def run_info(self, tool: str) -> RunInfo:
         """Snapshot accumulated paid usage; cache replay adds no tokens or cost."""

@@ -14,6 +14,37 @@ from uuid import uuid4
 import pytest
 
 from interlock import docs, service
+
+
+@pytest.mark.parametrize("item", [{"id": "ours"}, {"id": "ours", "page": 1}, {"id": "ours", "quote": "text"}])
+def test_compact_findings_need_page_and_quote(item):
+    with pytest.raises(ValueError, match="page and quote"):
+        service.change_findings([item])
+
+
+@pytest.mark.parametrize("error", [PermissionError, OSError])
+def test_list_documents_contains_directory_errors(tmp_path, monkeypatch, error):
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    def broken(_):
+        raise error("ours-private-detail")
+    monkeypatch.setattr(Path, "iterdir", broken)
+    result = service.list_documents(str(tmp_path))
+    assert result["error"] == "document folder could not be read"
+    assert result["documents"] == []
+
+
+def test_check_documents_rejects_non_object_link(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    result = service.check_documents("ours_spec", [], [None])
+    assert result["error"] == "each link must be an object"
+
+
+def test_tool_exception_logs_traceback(monkeypatch, caplog):
+    def broken(*args):
+        raise RuntimeError("ours detail")
+    monkeypatch.setattr(service.dates, "date_consequence", broken)
+    service.date_consequence([])
+    assert any(record.exc_info for record in caplog.records)
 from interlock.schema import (
     CONFIDENCE,
     PARAMS,

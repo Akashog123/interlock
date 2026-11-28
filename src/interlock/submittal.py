@@ -1,9 +1,10 @@
-"""Verify supplier proposals, compare numbers in code, and expose cited ratings."""
+"""Verify supplier proposals and screen cited requirements with shared text filtering.
+
+Verify supplier proposals, compare numbers in code, and expose cited ratings."""
 from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from interlock import docs, evidence, units
 from interlock.llm import LLM
+from interlock.plain import plain as _plain
 from interlock.schema import (
     CONFIDENCE,
     NEEDS_HUMAN_BELOW,
@@ -158,13 +160,6 @@ class Ratings(BaseModel):
     values: list[Rating]
 
 
-def _plain(text: str) -> str:
-    """Remove credentials and keep explanations within the screening vocabulary."""
-    for name, value in os.environ.items():
-        if value and name.endswith(("KEY", "TOKEN", "SECRET")):
-            text = text.replace(value, "[redacted]")
-    return re.sub(r"\b(?:unsafe|fails|violation|non-compliant)\b", "requires review", text,
-                  flags=re.IGNORECASE)
 
 
 def _ask(model: LLM, prompt: str, payload: dict, shape: type[BaseModel]) -> tuple:
@@ -191,7 +186,7 @@ def _page_groups(pages: list[str], section: tuple[int, int] | None = None) -> li
     return [numbered[i:i + size] for i in range(0, len(numbered), size)]
 
 
-_LEADING_NUMBER = re.compile(rf"\s*({units._NUMBER})[^\d+\-±]*")
+_LEADING_NUMBER = re.compile(rf"\s*({units.NUMBER})[^\d+\-±]*")
 
 
 def _bare_number(value: str | None, unit: str | None) -> str | None:
@@ -598,7 +593,7 @@ def _with_page_scan(name: str, values: list[PackageValue], doc: str, pages: list
     return values or scanned[:1]
 
 
-def _rating_value(name: str, candidate: Candidate, target: str, doc: str,
+def rating_value(name: str, candidate: Candidate, target: str, doc: str,
                   pages: list[str], section: tuple[int, int] | None = None) -> PackageValue:
     """Verify a printed rating (inside `section` when given) before converting to the PARAMS unit."""
     if target == "bool":
@@ -662,7 +657,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
         return record, notes
     for name, candidates in collected.items():
         try:
-            values = [_rating_value(name, candidate, params[name], doc, pages, section) for candidate in candidates]
+            values = [rating_value(name, candidate, params[name], doc, pages, section) for candidate in candidates]
             if params[name] == "bool":
                 merged = _with_page_scan(name, values, doc, pages, section, notes)
                 if merged is None:
@@ -803,3 +798,6 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
     result.counts = {verdict: sum(f.verdict == verdict for f in result.findings)
                      for verdict in ("complies", "deviates", "missing", "needs_human")}
     return result
+
+# Compatibility for existing callers and tests.
+_rating_value = rating_value

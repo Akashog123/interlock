@@ -1,4 +1,6 @@
-"""HTTP API for the review UI. Same service layer as MCP; serves the built UI from ui/dist.
+"""Local HTTP transport and job coordination over shared run storage.
+
+HTTP API for the review UI. Same service layer as MCP; serves the built UI from ui/dist.
 
     interlock ui            # http://127.0.0.1:8770
 
@@ -23,7 +25,6 @@ Endpoints (JSON unless stated):
                                            CLI) and their model calls, same shape as a run trace (max 200)
     GET  /api/mcp                          how to connect an MCP client to this checkout, and the live tool list
     GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (header X-Highlight: found|none)
-    GET  /api/doc?doc=                     {"name", "pages"}
 
 Documents are resolved by service.resolve_doc, so only allowed folders are readable. The server binds
 127.0.0.1 by default and has no login: it is a local tool, not a hosted service.
@@ -34,16 +35,13 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
@@ -53,15 +51,26 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
+from interlock import config as settings_config
 from interlock import docs, review, server, service
 from interlock.llm import LLM
+from interlock.manifest import manifest_docs as _manifest_docs
+from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
+from interlock.paths import FILE_NAME as _FILE_NAME
+from interlock.paths import RUN_NAME as _RUN_NAME  # noqa: F401
+from interlock.paths import child_dir
+from interlock.review import DECISIONS as DECISIONS  # noqa: PLC0414
+from interlock.runs import STALE_UPLOAD_DAYS as STALE_UPLOAD_DAYS  # noqa: PLC0414
+from interlock.runs import append_review as append_review  # noqa: PLC0414
+from interlock.runs import current_report as _current_report
+from interlock.runs import load_run as _load_run
+from interlock.runs import sweep_uploads as sweep_uploads  # noqa: PLC0414
+from interlock.runs import trash as _trash
+from interlock.runs import used_by_a_run as _used_by_a_run
 
-ROOT = Path(__file__).resolve().parents[2]
-DIST = Path(os.environ.get("INTERLOCK_UI_DIST", ROOT / "ui" / "dist"))
-DECISIONS = {"accept", "override", "resolve", "reopen"}
+ROOT = settings_config.repo_root()
+DIST = settings_config.ui_dist()
 HIGHLIGHT = (0.114, 0.373, 0.749)  # #1d5fbf, the sheet's one chart hue
-_RUN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,80}")
-_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.()-]{0,115}\.pdf", re.IGNORECASE)
 MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
@@ -71,32 +80,20 @@ _lock = threading.Lock()
 
 
 def _runs_root() -> Path:
-    return Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()
+    return settings_config.runs_dir()
 
 
 def _run_dir(run: str) -> Path:
-    """A run name is one folder name under the runs root, nothing else."""
-    if not _RUN_NAME.fullmatch(run) or run in {".", ".."}:
-        raise service.InputError("bad run name")
-    path = (_runs_root() / run).resolve()
-    if path.parent != _runs_root():
-        raise service.InputError("bad run name")
-    return path
+    return child_dir(_runs_root(), run)
 
 
 def _uploads_root() -> Path:
     """Inside the data folder, which resolve_doc already allows; never configurable to elsewhere."""
-    return Path(os.environ.get("INTERLOCK_DATA", "data")).resolve() / "uploads"
+    return settings_config.data_dir().resolve() / "uploads"
 
 
 def _upload_dir(project: str) -> Path:
-    """A project is one folder name under the uploads root, like a run."""
-    if not _RUN_NAME.fullmatch(project) or project in {".", ".."}:
-        raise service.InputError("bad project name")
-    path = (_uploads_root() / project).resolve()
-    if path.parent != _uploads_root():
-        raise service.InputError("bad project name")
-    return path
+    return child_dir(_uploads_root(), project, "project")
 
 
 def _error(message: str, status: int = 400) -> JSONResponse:
@@ -163,28 +160,6 @@ async def runs(_: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
-def _load_run(folder: Path) -> tuple[dict, dict, list[dict]]:
-    """A saved run as the review UI sees it: summary, step outputs and recorded decisions."""
-    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
-    # A folder run more than once keeps earlier proof as reverify_2.json etc. and stale step files; show
-    # only what this summary's run wrote, its proof under the plain name. Older summaries list no paths.
-    written = {docs.doc_name(str(p)) for p in summary.get("paths") or []}
-    steps = {}
-    for path in sorted(folder.glob("*.json")):
-        proof = re.fullmatch(r"(reverify|scorecard)_\d+", path.stem)
-        if path.name == "summary.json" or (written and path.name not in written) or (proof and not written):
-            continue
-        key = proof[1] if proof else path.stem
-        try:
-            steps[key] = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            steps[key] = {"error": "unreadable output"}
-    reviews_file = folder / "reviews.jsonl"
-    reviews = [json.loads(line) for line in reviews_file.read_text(encoding="utf-8").splitlines() if line.strip()] \
-        if reviews_file.exists() else []
-    return summary, steps, reviews
-
-
 async def run_detail(request: Request) -> JSONResponse:
     try:
         folder = _run_dir(request.path_params["run"])
@@ -214,15 +189,21 @@ def _launch(name: str, folder: Path, manifest_path: Path, manifest: dict | None 
         if manifest is not None:
             if manifest_path.exists():
                 return _error("a manifest for this run name already exists", 409)
-            manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+            write_manifest(manifest_path, manifest)
         folder.mkdir(parents=True)
         _jobs[name] = {"state": "running", "manifest": manifest_path.name, "error": None}
 
     def work() -> None:
-        summary = service.run_project(manifest_path, folder)
-        with _lock:
-            _jobs[name] = {"state": "failed" if summary.get("error") else "done",
-                           "manifest": manifest_path.name, "error": summary.get("error")}
+        error: str | None = "project could not finish; check the server log"
+        try:
+            summary = service.run_project(manifest_path, folder)
+            error = service._plain(summary.get("error") or "") or None
+        except Exception:
+            log.exception("Project worker could not finish")
+        finally:
+            with _lock:
+                _jobs[name] = {"state": "failed" if error else "done",
+                               "manifest": manifest_path.name, "error": error}
 
     threading.Thread(target=work, daemon=True).start()
     return JSONResponse({"id": name, "state": "running"}, status_code=202)
@@ -231,6 +212,8 @@ def _launch(name: str, folder: Path, manifest_path: Path, manifest: dict | None 
 async def start_run(request: Request) -> JSONResponse:
     try:
         body = await request.json()
+        if not isinstance(body, dict):
+            raise service.InputError("request must be an object")
         name, manifest = str(body.get("name", "")), str(body.get("manifest", ""))
         folder = _run_dir(name)
         if manifest.endswith(".json") and not Path(manifest).is_absolute():
@@ -297,29 +280,6 @@ async def upload(request: Request) -> JSONResponse:
                         status_code=201)
 
 
-def _trash(path: Path) -> Path:
-    """Move an upload file or folder to data/trash/ (outside the uploads root, so no project name reaches
-    it) instead of deleting it: a removal can be undone by moving it back."""
-    trash = _uploads_root().parent / "trash"
-    stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%S}_{path.name}"
-    target = trash / stamp if path.parent == _uploads_root() else trash / path.parent.name / stamp
-    target.parent.mkdir(parents=True, exist_ok=True)
-    path.rename(target)
-    return target
-
-
-def _used_by_a_run(folder: Path, name: str) -> bool:
-    """Is this upload named by any project manifest in its folder? A finished run still shows its pages."""
-    for manifest in folder.glob("project_*.json"):
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return True  # unreadable manifest: keep everything it might name
-        if isinstance(data, dict) and name in _manifest_docs(data):
-            return True
-    return False
-
-
 async def remove_upload(request: Request) -> JSONResponse:
     """Remove one uploaded PDF that no project run uses (the New project page's "Remove file")."""
     name = request.path_params["file"]
@@ -335,52 +295,6 @@ async def remove_upload(request: Request) -> JSONResponse:
         target = _trash(folder / name)
     log.info("upload %s/%s moved to %s", folder.name, name, target)
     return JSONResponse({"removed": name})
-
-
-STALE_UPLOAD_DAYS = 7
-
-
-def sweep_uploads(now: float | None = None) -> int:
-    """At UI start: move upload folders that no run uses (no project_*.json) and nobody touched for a
-    week to the trash, so abandoned New project visits do not pile up. Returns how many were moved."""
-    import time
-
-    root, moved = _uploads_root(), 0
-    cutoff = (time.time() if now is None else now) - STALE_UPLOAD_DAYS * 86400
-    for folder in sorted(root.iterdir()) if root.is_dir() else []:
-        try:
-            if not folder.is_dir() or any(folder.glob("project_*.json")):
-                continue
-            newest = max([folder.stat().st_mtime, *(p.stat().st_mtime for p in folder.iterdir())])
-            if newest < cutoff:
-                log.info("unused upload folder %s moved to %s", folder.name, _trash(folder))
-                moved += 1
-        except OSError:
-            continue  # in use or vanished: try again at the next start
-    return moved
-
-
-def _manifest_docs(manifest: dict) -> list[object]:
-    """Every document field a manifest can name, so none can point outside the project's uploads."""
-    spec = manifest.get("spec")
-    found: list[object] = [spec.get("doc") if isinstance(spec, dict) else None]
-    packages = manifest.get("packages")
-    found += [p.get("submittal") for p in packages if isinstance(p, dict) and "submittal" in p] \
-        if isinstance(packages, list) else []
-    changes = manifest.get("changes")
-    for change in changes if isinstance(changes, list) else []:
-        if isinstance(change, dict):
-            found += [change.get("old"), change.get("new")]
-    bids = manifest.get("bids")
-    if isinstance(bids, dict) and isinstance(bids.get("bids"), list):
-        for bid in bids["bids"]:
-            if isinstance(bid, dict):
-                found += [bid.get("doc")] + [bid[key] for key in ("price_doc", "lead_time_doc") if key in bid]
-    dates = manifest.get("dates")
-    for entry in dates if isinstance(dates, list) else []:
-        if isinstance(entry, dict):
-            found += [entry[key] for key in ("lead_time_doc", "review_doc") if key in entry]
-    return found
 
 
 async def start_upload_run(request: Request) -> JSONResponse:
@@ -462,11 +376,11 @@ async def recent_trace(request: Request) -> JSONResponse:
         limit = min(max(int(request.query_params.get("limit", "50")), 1), 200)
     except ValueError:
         return _error("limit must be a whole number")
-    calls = Path("logs/calls.jsonl")
+    calls = (settings_config.logs_dir() / "calls.jsonl")
     tools = [{**r, "kind": "tool"} for r in await run_in_threadpool(_tail_records, calls)
              if isinstance(r.get("run_id"), str) and isinstance(r.get("time"), str)][-limit:]
     ids = {r["run_id"] for r in tools}
-    models = [{**r, "kind": "model"} for r in await run_in_threadpool(_tail_records, Path("logs/llm.jsonl"))
+    models = [{**r, "kind": "model"} for r in await run_in_threadpool(_tail_records, (settings_config.logs_dir() / "llm.jsonl"))
               if r.get("call_id") in ids and isinstance(r.get("time"), str)]
     records = sorted(tools + models, key=lambda r: r["time"])
     return JSONResponse({"records": records, "available": calls.is_file()})
@@ -494,7 +408,7 @@ async def mcp_info(_: Request) -> JSONResponse:
     Inside the Docker image (INTERLOCK_IN_CONTAINER=1, set by the Dockerfile) this checkout's path is the
     container's, so HTTP through compose comes first and stdio shows a placeholder for a local clone."""
     tools = await server.mcp.list_tools()
-    container = os.environ.get("INTERLOCK_IN_CONTAINER") == "1"
+    container = settings_config.in_container()
     path = "/path/to/interlock" if container else str(ROOT)
     return JSONResponse({
         "mode": "container" if container else "local",
@@ -523,36 +437,6 @@ async def run_status(request: Request) -> JSONResponse:
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _current_report(folder: Path) -> bytes:
-    """The workbook as of now: the run's outputs plus every decision recorded since, opening on the items
-    that still need a person (interlock.review, the same definition as the Needs screen)."""
-    from interlock.export import to_xlsx
-    from interlock.schema import (
-        ChangeResult,
-        ExtractResult,
-        InterfaceRun,
-        LevelResult,
-        SubmittalResult,
-    )
-
-    _, steps, reviews = _load_run(folder)
-
-    def model(name: str, kind: type[BaseModel]) -> Any:
-        return kind.model_validate(steps[name]) if isinstance(steps.get(name), dict) else None
-
-    submittals = [SubmittalResult.model_validate(v) for k, v in steps.items() if k.startswith("submittal_")]
-    handle, name = tempfile.mkstemp(suffix=".xlsx", dir=folder)
-    os.close(handle)
-    try:
-        to_xlsx(name, extract=model("extract", ExtractResult), submittals=submittals,
-                interfaces=model("interfaces", InterfaceRun), changes=model("changes", ChangeResult),
-                level=model("level", LevelResult), open_items=review.open_decisions(steps, reviews),
-                as_of=datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"))
-        return Path(name).read_bytes()
-    finally:
-        Path(name).unlink(missing_ok=True)
-
-
 async def report(request: Request) -> Response:
     try:
         folder = _run_dir(request.path_params["run"])
@@ -563,7 +447,8 @@ async def report(request: Request) -> Response:
     filename = f"interlock_{request.path_params['run']}.xlsx"
     try:
         data = await run_in_threadpool(_current_report, folder)
-    except Exception:  # noqa: BLE001 - an older run whose outputs no longer validate keeps its as-run file
+    except Exception:
+        log.exception("Current report could not be generated")
         path = folder / "interlock_report.xlsx"
         if not path.is_file():
             return _error("no report for this run", 404)
@@ -587,6 +472,8 @@ async def add_review(request: Request) -> JSONResponse:
     try:
         folder = _run_dir(request.path_params["run"])
         body = await request.json()
+        if not isinstance(body, dict):
+            raise service.InputError("request must be an object")
     except (ValueError, service.InputError) as exc:
         return _error(str(exc) or "bad request")
     if not (folder / "summary.json").exists():
@@ -602,8 +489,8 @@ async def add_review(request: Request) -> JSONResponse:
         return _error("reviewer name is required")
     record = {"time": datetime.now(UTC).isoformat(), "key": key, "decision": decision,
               "note": note, "reviewer": reviewer}
-    with _lock, (folder / "reviews.jsonl").open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with _lock:
+        append_review(folder, record)
     return JSONResponse(record, status_code=201)
 
 
@@ -651,24 +538,18 @@ async def page_image(request: Request) -> Response:
     q = request.query_params
     try:
         path = _pdf_path(q.get("doc", ""))
+    except (ValueError, service.InputError) as exc:
+        return _error(str(exc) or "document not found", 404)
+    try:
         page_no = int(q.get("page", "1"))
         count = len(docs.load(path))
         if not 1 <= page_no <= count:
             raise service.InputError("page out of range")
         png, found = _render(str(path), path.stat().st_mtime, page_no, q.get("quote", "")[:300])
     except (ValueError, service.InputError) as exc:
-        return _error(str(exc) or "bad request", 404)
+        return _error(str(exc) or "bad request", 400)
     return Response(png, media_type="image/png",
                     headers={"X-Highlight": "found" if found else "none", "Cache-Control": "private, max-age=600"})
-
-
-async def doc_meta(request: Request) -> JSONResponse:
-    try:
-        path = Path(service.resolve_doc(request.query_params.get("doc", "")))
-        pages = docs.load(path)
-    except (service.InputError, FileNotFoundError) as exc:
-        return _error(str(exc) or "document not found", 404)
-    return JSONResponse({"name": path.name, "pages": len(pages), "empty_pages": docs.empty_pages(pages)})
 
 
 async def api_not_found(_: Request) -> JSONResponse:
@@ -687,8 +568,14 @@ async def spa(request: Request) -> Response:
     return Response("UI not built. Run: cd ui && npm install && npm run build", media_type="text/plain", status_code=503)
 
 
+async def unexpected_error(_: Request, exc: Exception) -> JSONResponse:
+    """Keep unexpected HTTP errors structured and implementation details in stderr."""
+    log.error("HTTP request could not finish", exc_info=(type(exc), exc, exc.__traceback__))
+    return _error("request could not finish; check the server log", 500)
+
+
 def create_app(host: str = "127.0.0.1") -> Starlette:
-    return Starlette(routes=[
+    return Starlette(exception_handlers={Exception: unexpected_error}, routes=[
         Route("/api/config", config),
         Route("/api/runs", runs, methods=["GET"]),
         Route("/api/runs", start_run, methods=["POST"]),
@@ -701,7 +588,6 @@ def create_app(host: str = "127.0.0.1") -> Starlette:
         Route("/api/mcp", mcp_info),
         Route("/api/trace/recent", recent_trace),
         Route("/api/page", page_image),
-        Route("/api/doc", doc_meta),
         Route("/api/uploads/{project}/run", start_upload_run, methods=["POST"]),
         Route("/api/uploads/{project}/{file}", upload, methods=["PUT"]),
         Route("/api/uploads/{project}/{file}", remove_upload, methods=["DELETE"]),

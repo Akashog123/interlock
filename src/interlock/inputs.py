@@ -1,0 +1,149 @@
+"""Reverify caller-supplied values and quotes before specialist tools consume them."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+from interlock import docs, evidence, submittal, units
+from interlock.paths import InputError, resolve_doc
+from interlock.schema import PARAMS, Cite, LeadTime, Link, PackageRecord, Requirement
+
+
+def load(doc: str | Path) -> tuple[str, list[str]]:
+    """Resolve documents once and reject malformed page caches before tool code."""
+    resolved = resolve_doc(doc)
+    try:
+        pages = docs.load(resolved)
+    except FileNotFoundError:
+        raise InputError("document not found") from None
+    if not isinstance(pages, list) or not pages or not all(isinstance(p, str) for p in pages):
+        raise InputError("document must contain a nonempty list of page strings")
+    return resolved, pages
+
+
+def verify_cite(cite: Cite, value: str | None = None, unit: str | None = None) -> Cite:
+    """Recheck evidence at the service boundary; never trust a supplied flag."""
+    doc, pages = load(cite.doc)
+    check = evidence.check_cite(cite, pages, value, unit)
+    if not check.ok:
+        raise InputError(check.reason)
+    return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
+
+
+def price_cite(cite: Cite, value: float, currency: str) -> Cite:
+    """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
+    checked = verify_cite(cite)
+    matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
+    if not matches:
+        raise InputError("quote does not contain the value")
+    if not any(q.unit is None or q.unit.upper() == currency.upper() for q in matches):
+        raise InputError("price currency does not match the quote")
+    return checked
+
+
+TIME_UNIT = {"weeks": r"weeks?|wks?\.?", "days": r"(?:calendar\s+)?days?"}
+
+
+OTHER_TIME = r"(?:months?|mos?\.?|years?|yrs?\.?|hours?|hrs?\.?|(?:working|business)\s+days?)"
+
+
+SPAN = r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:-|to|through)\s*(\d+(?:\.\d+)?))?\s*"
+
+
+def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
+    """Verify a cited lead time ("weeks") or review period ("days"): on its page, and printing every
+    number it supports with that time unit attached ("30 to 38 weeks", "21 calendar days"). A number
+    that is not a time (600 A), or a time in other units (12 months, 10 working days), does not verify:
+    converting it would be our guess, so the value then counts as typed by the caller."""
+    checked = verify_cite(cite)
+    quote = docs.norm(cite.quote)
+    tied = set()
+    for match in re.finditer(SPAN + rf"(?:{TIME_UNIT[unit]})\b", quote):
+        tied |= {float(n) for n in match.groups() if n is not None}
+    if all(float(number) in tied for number in numbers):
+        return checked
+    other = re.search(SPAN + rf"({OTHER_TIME})\b", quote)
+    if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
+        raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
+    raise InputError(f"quote does not print the value in {unit}")
+
+
+def quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:
+    """A verified cite from manifest keys <prefix>_doc, _page and _quote, or None so the value counts
+    as typed by the caller. The document defaults to the package's latest submittal."""
+    doc = entry.get(f"{prefix}_doc") or default_doc
+    if doc is None or f"{prefix}_page" not in entry or f"{prefix}_quote" not in entry:
+        return None
+    try:
+        return number_cite(Cite(doc=doc, page=entry[f"{prefix}_page"], quote=entry[f"{prefix}_quote"]), numbers,
+                            "days" if prefix == "review" else "weeks")
+    except InputError:
+        return None
+
+
+def manifest_lead_time(entry: dict[str, Any], doc: str) -> LeadTime | None:
+    """A bid's lead time from manifest keys; a quote that does not check out stays visible as unverified,
+    so leveling blocks the bid instead of trusting it."""
+    if entry.get("lead_time_weeks_min") is None:
+        return None
+    low, high = entry["lead_time_weeks_min"], entry["lead_time_weeks_max"]
+    cite = Cite(doc=doc, page=entry["lead_time_page"], quote=entry["lead_time_quote"])
+    try:
+        cite = number_cite(cite, [low, high])
+    except InputError:
+        cite = cite.model_copy(update={"verified": False})
+    return LeadTime(weeks_min=low, weeks_max=high, basis=entry.get("lead_time_basis", "unknown"), cite=cite)
+
+
+def requirements(items: list[Requirement]) -> list[Requirement]:
+    """Check source quotes before passing requirements to another tool."""
+    result = []
+    for raw in items:
+        item = Requirement.model_validate(raw)
+        cite = Cite(doc=item.doc, page=item.page, quote=item.quote)
+        checked = verify_cite(cite, item.value if item.kind == "numeric" else None, item.unit)
+        if item.value_max is not None:
+            verify_cite(cite, item.value_max, item.unit)
+        result.append(item.model_copy(update={"doc": checked.doc, "page": checked.page, "verified": True}))
+    return result
+
+
+def packages(items: list[PackageRecord]) -> list[PackageRecord]:
+    """Recheck package evidence while leaving missing ratings for rule needs lists."""
+    result = []
+    for raw in items:
+        item = PackageRecord.model_validate(raw).model_copy(deep=True)
+        item.doc, pages = load(item.doc)
+        for name, value in item.values.items():
+            if value is not None:
+                if resolve_doc(value.cite.doc) != item.doc:
+                    raise InputError("package value cites a different document")
+                if PARAMS[item.type].get(name) == "bool":
+                    if value.unit != "bool":
+                        raise InputError("boolean rating needs unit bool")
+                    checked = submittal.rating_value(name, submittal.Candidate(
+                        page=value.cite.page, quote=value.cite.quote), "bool", item.doc, pages)
+                    if checked.value != value.value:
+                        raise InputError("boolean rating does not match the quote")
+                    item.values[name] = checked
+                    continue
+                unit = value.unit if units.canonical_unit(value.unit) else None
+                value.cite = verify_cite(value.cite, str(value.value), unit)
+        result.append(item)
+    return result
+
+
+def links(items: list[Link]) -> list[Link]:
+    """Document links need evidence; caller links explicitly declare their source."""
+    result = [Link.model_validate(item).model_copy(deep=True) for item in items]
+    for item in result:
+        if item.source == "document":
+            if item.cite is None:
+                raise InputError("document link needs a quote")
+            item.cite = verify_cite(item.cite)
+    return result
+
+
+cite = verify_cite
+

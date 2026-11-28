@@ -1,4 +1,6 @@
-"""Classify supplied text units, then verify and interpret proposals in code."""
+"""Extract cited requirements and account for every source text unit.
+
+Classify supplied text units, then verify and interpret proposals in code."""
 from __future__ import annotations
 
 import json
@@ -16,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from interlock import docs, evidence, units
 from interlock.llm import LLM, NO_MODEL
+from interlock.paths import page_range
 from interlock.schema import (
     CONFIDENCE,
     Cite,
@@ -254,7 +257,7 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
     for i, q in enumerate(parsed):
         for source in printed:
             if source.unit == q.unit and source.low is not None and any(
-                n in evidence._numbers(source) for n in evidence._numbers(q)
+                n in evidence.numbers(source) for n in evidence.numbers(q)
             ):
                 parsed[i] = source
                 break
@@ -290,7 +293,7 @@ def _numeric_rows(proposal: ProposedRequirement, parsed: list[units.Quantity],
     return rows
 
 
-_LEADING_MARKERS = re.compile(rf"^(?:(?:{docs._MARKER.pattern})\s+)+")
+_LEADING_MARKERS = re.compile(rf"^(?:(?:{docs.MARKER.pattern})\s+)+")
 
 def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str],
                   result: ExtractResult, heading: str, expand: bool) -> list[Requirement]:
@@ -338,7 +341,7 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
     if known:
         for q in parsed:
             assert q.unit is not None  # _comparable established canonical units.
-            for value in evidence._numbers(q):
+            for value in evidence.numbers(q):
                 problem = _value_problem(cite, pages, value, q.unit, _leading_unit(proposal.unit))
                 if problem:
                     return reject(problem)
@@ -466,12 +469,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
         pages = docs.load(doc)
         if not isinstance(pages, list) or not pages or not all(isinstance(p, str) for p in pages):
             raise ValueError("document must contain a nonempty list of page strings")
-        first = 1 if first_page is None else first_page
-        last = len(pages) if last_page is None else last_page
-        if type(first) is not int or type(last) is not int:
-            raise ValueError("page range must use integer page numbers")
-        if not 1 <= first <= last <= len(pages):
-            raise ValueError("page range is outside the document or reversed")
+        first, last = page_range(first_page, last_page, len(pages), integer_reason=True)
         result.first_page, result.last_page = first, last
         result.coverage.empty_pages = [n for n in docs.empty_pages(pages) if first <= n <= last]
         result.needs_human.extend(f"Page {n} has no usable text layer" for n in result.coverage.empty_pages)

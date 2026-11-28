@@ -27,6 +27,17 @@ class Proposal(BaseModel):
     value: int
 
 
+def test_log_write_error_keeps_paid_answer_and_cache(monkeypatch, caplog):
+    fake = FakeClient(response())
+    model = llm.LLM(client=fake)
+    Path("logs").write_text("ours file blocks log directory", encoding="utf-8")
+    assert model.json("system", "user", Proposal) == (Proposal(value=7), None)
+    assert list(model.cache_dir.glob("*.json"))
+    assert model.json("system", "user", Proposal) == (Proposal(value=7), None)
+    assert len(fake.calls) == 1
+    assert "Model audit could not be written" in caplog.text
+
+
 class PositiveProposal(BaseModel):
     value: int = Field(gt=0)
 
@@ -416,7 +427,7 @@ def test_corrupt_cache_is_a_miss(monkeypatch: pytest.MonkeyPatch) -> None:
     assert llm.LLM().json("system", "user", Proposal) == (None, llm.NO_MODEL)
 
 
-@pytest.mark.parametrize("blocked", ["logs", "cache", "dotenv"])
+@pytest.mark.parametrize("blocked", ["cache", "dotenv"])
 def test_storage_errors_are_plain_errors(blocked: str) -> None:
     if blocked == "dotenv":
         Path(".env").mkdir()
