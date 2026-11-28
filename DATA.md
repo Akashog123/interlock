@@ -18,8 +18,12 @@ Every document Interlock is tested on, where it came from, and how it is used. N
 | vre_26321313_generator_2026 | Virginia Railway Express | Section 26 32 13.13, 60 kW diesel generator set, 05/07/2026; names acceptable models | Practice set gold/vre_gen: labelled before Interlock ran on it; tuning allowed |
 | generac_mdg75df4_specsheet | Generac Mobile | MDG75DF4 mobile diesel generator spec sheet, a model the VRE spec lists | Stand-in supplier submittal for the practice set |
 | atlascopco_qas70_reference_us | Atlas Copco | QAS 70 mobile diesel generator product reference sheet (US), a model the VRE spec lists | Second stand-in supplier submittal for the practice set |
-| bed_s0110_padmount_2025 | Burlington Electric Department | RFP 059-25, 750 kVA pad-mounted transformer; material specification S0110 (4/29/25) on pp. 5-9 | Blind set gold/bed_s0110: never run before its labels are checked; scored once after feature stop |
-| cws_750_3p_12470_480y | CWS Engineering | 750 kVA three-phase pad-mounted transformer data sheet, 12470 V delta to 480Y/277 V | Stand-in supplier submittal for the blind set |
+| bed_s0110_padmount_2025 | Burlington Electric Department | RFP 059-25, 750 kVA pad-mounted transformer; material specification S0110 (4/29/25) on pp. 5-9 | Second practice set gold/bed_s0110. It was the blind set: never run before its labels were checked, first scored after feature stop on 24 Nov; scored again since, so it is no longer blind |
+| cws_750_3p_12470_480y | CWS Engineering | 750 kVA three-phase pad-mounted transformer data sheet, 12470 V delta to 480Y/277 V | Stand-in supplier submittal for the second practice set |
+| osu_263600_transfer_switches | Oregon State University | Bid exhibit 11, Section 26 36 00 Transfer Switches (4 pages): contactor ATS, 480 V, 4-pole, closed transition, bypass/isolation, transfer sequence, controller; names Cummins, substitutions allowed | Blind set 2: never run before its labels are checked; scored once |
+| cummins_nas6613_bseries_bypass | Cummins | NAS-6613 (2/2023), B-Series bypass-isolation transfer switch, PowerCommand 80 control, 1200-3000 A | Supplier submittal 1 for blind set 2 (the spec's named manufacturer) |
+| generac_psts_1600_5000a_ct | Generac | Power Series transfer switch 1,600-5,000 A, power frame type, closed transition | Supplier submittal 2 for blind set 2 (a substitution) |
+| cummins_otpc_s1270 | Cummins | S-1270 (06/18), OTPC transfer switch, open and closed transition, 40-4000 A | Supplier submittal 3 for blind set 2 |
 
 URLs and hashes: `data/sources.json`. The documents themselves are not in this repository: `scripts/fetch_data.py` downloads each from its public URL and checks its hash, so every document keeps its owner's terms.
 
