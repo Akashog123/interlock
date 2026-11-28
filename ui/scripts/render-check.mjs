@@ -1,3 +1,4 @@
+const screenFiles = {"Overview": "screens/overview.tsx", "Interfaces": "screens/interfaces.tsx", "Compliance": "screens/compliance.tsx", "Changes": "screens/changes.tsx", "Bids": "screens/bids.tsx", "Schedule": "screens/schedule.tsx", "Needs": "screens/needs.tsx", "Runs": "screens/runs.tsx"}
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
@@ -47,7 +48,7 @@ const run = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 
 // The old recording predates server drafts; supply server text without rebuilding it here.
 const serverDraft = 'OURS server-authored revision draft.\nThis screen is not a fault study.'
 run.steps.changes_1.study_update_request = serverDraft
-const { getRun } = await import('../src/api.ts')
+const { getRun } = await import('../src/api/client.ts')
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => Response.json(run)
 const decoded = await getRun('reference')
@@ -56,9 +57,9 @@ assert.ok(decoded.data)
 assert.ok(Object.values(decoded.data.steps).every(step => Array.isArray(step) || !step.error),
   'Every reference step must pass API validation')
 for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Schedule', 'Needs', 'Runs']) {
-  const Screen = (await import(`../src/${name}.tsx`)).default
+  const Screen = (await import(`../src/${screenFiles[name]}`)).default
   const html = renderToStaticMarkup(React.createElement(Screen, {
-    run: decoded.data, retry() {}, reviewed() {}, opened() {},
+    run: decoded.data, onRetry() {}, onReviewed() {}, onOpened() {},
     query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'),
   }))
   assert.ok(html.length > (['Runs', 'Schedule'].includes(name) ? 1000 : 2000), `${name} renders its real content`)
@@ -86,7 +87,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
   if (name === 'Needs') {
-    const { openItems } = await import('../src/derive.ts')
+    const { openItems } = await import('../src/domain/derive.ts')
     assert.ok(html.includes(`Open (${openItems(decoded.data).length})`), 'open count is derived from the run')
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
@@ -106,85 +107,85 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /<details[^>]*\bopen\b/)
   }
 }
-const { default: Changes } = await import('../src/Changes.tsx')
+const { default: Changes } = await import('../src/screens/changes.tsx')
 const rejected = structuredClone(decoded.data)
 rejected.steps.changes_0.addendum_like = true
 rejected.steps.changes_0.needs_human = ['Confirm the addendum instructions.']
 delete rejected.steps.changes_1
-const handoff = renderToStaticMarkup(React.createElement(Changes, { run: rejected, retry() {} }))
+const handoff = renderToStaticMarkup(React.createElement(Changes, { run: rejected, onRetry() {} }))
 assert.match(handoff, /Confirm the addendum instructions/)
 assert.doesNotMatch(handoff, /Show unchanged|<del>|<ins>|Re-pointed/)
-const { default: Needs } = await import('../src/Needs.tsx')
-const { reviewItems } = await import('../src/derive.ts')
+const { default: Needs } = await import('../src/screens/needs.tsx')
+const { reviewItems } = await import('../src/domain/derive.ts')
 const key = reviewItems(decoded.data)[0].key
 const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.',
   reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
 const inbox = renderToStaticMarkup(React.createElement(Needs, {
-  run: resolved, reviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }),
+  run: resolved, onReviewed() {}, query: new URLSearchParams({ tab: 'resolved', item: key }),
 }))
 assert.ok(inbox.includes(`Open (${reviewItems(decoded.data).length - 1})`), 'one item moved to Resolved')
 assert.match(inbox, /Resolved \(1\)/)
 assert.match(inbox, /Engineer checked the source/)
 assert.match(inbox, /Reopen/)
-const { WorkspaceNav } = await import('../src/App.tsx')
-const { default: Overview } = await import('../src/Overview.tsx')
-const { default: Interfaces } = await import('../src/Interfaces.tsx')
-const { default: Compliance } = await import('../src/Compliance.tsx')
-const { SavedRow } = await import('../src/Runs.tsx')
+const { WorkspaceNav } = await import('../src/app/nav.tsx')
+const { default: Overview } = await import('../src/screens/overview.tsx')
+const { default: Interfaces } = await import('../src/screens/interfaces.tsx')
+const { default: Compliance } = await import('../src/screens/compliance.tsx')
+const { SavedRow } = await import('../src/screens/runs.tsx')
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props))
 for (const data of [decoded.data, resolved]) {
-  const badge = render(WorkspaceNav, { run: data, runId: data.id, screen: 'needs', close() {} })
+  const badge = render(WorkspaceNav, { run: data, runId: data.id, screen: 'needs', onClose() {} })
     .match(/data-open-count[^>]*>(\d+)</)?.[1] ?? '0'
-  const open = render(Needs, { run: data, reviewed() {}, query: new URLSearchParams() }).match(/Open \((\d+)\)/)?.[1]
-  const overview = render(Overview, { run: data, retry() {} })
+  const open = render(Needs, { run: data, onReviewed() {}, query: new URLSearchParams() }).match(/Open \((\d+)\)/)?.[1]
+  const overview = render(Overview, { run: data, onRetry() {} })
   assert.equal(badge, open, 'Sidebar badge and Open tab use the same decision count, including resolved reviews')
   assert.ok(overview.includes(`${badge} open`), 'Overview agrees with the badge')
 }
-const overview = render(Overview, { run: decoded.data, retry() {} })
+const overview = render(Overview, { run: decoded.data, onRetry() {} })
 const packageTable = overview.match(/<table[^>]*aria-label="Packages"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.equal((packageTable.match(/data-package=/g) ?? []).length, 2)
 assert.match(packageTable, /replaces ours_t1_submittal_rev0.pdf/)
 assert.doesNotMatch(packageTable, /ours_bid_[abc]/)
 assert.match(overview, /3 bids for t1 · recommend A/)
-const interfaceHtml = render(Interfaces, { run: decoded.data, retry() {}, query: new URLSearchParams() })
+const interfaceHtml = render(Interfaces, { run: decoded.data, onRetry() {}, query: new URLSearchParams() })
 assert.match(interfaceHtml, /data-interface-rule=[\s\S]*aria-label="Selected interface calculation"/)
 assert.equal((interfaceHtml.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.ok(interfaceHtml.indexOf('Selected interface calculation') < interfaceHtml.indexOf('Study-update request'))
 assert.match(interfaceHtml, /Short-circuit rating/)
 assert.doesNotMatch(interfaceHtml, /sccr_ka|impedance_pct/)
-const saved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: decoded.data, choose() {} })
+const saved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: decoded.data, onChoose() {} })
 assert.match(saved, /Interlock team synthetic electrical room/)
 assert.match(saved, /18 Nov 2026, 01:46/)
 assert.match(saved, /Replayed from recorded answers/)
 assert.doesNotMatch(saved, /USD 0.000/)
 const originalCost = render(SavedRow, { row: { id: 'reference' },
-  run: { ...decoded.data, summary: { ...decoded.data.summary, original_cost_usd: 1.25 } }, choose() {} })
+  run: { ...decoded.data, summary: { ...decoded.data.summary, original_cost_usd: 1.25 } }, onChoose() {} })
 assert.match(originalCost, /Recording: USD 1.250/)
 const findingKey = 'finding:submittal_ours_t1_submittal_rev1_substitution:R013'
 for (const decision of ['accept', 'override']) {
   const props = {
     run: { ...decoded.data, reviews: [{ key: findingKey, decision, note: 'Checked',
       reviewer: 'Engineer', time: '2026-11-18T12:00:00Z' }] },
-    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'), retry() {}, reviewed() {},
+    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'), onRetry() {}, onReviewed() {},
   }
   assert.match(render(Compliance, props), new RegExp(decision === 'accept' ? 'Reviewed' : 'Overridden'))
   const reloaded = render(Compliance, { ...props, run: decoded.data })
   assert.doesNotMatch(reloaded, /data-review-mark|Checked|Engineer/)
 }
 globalThis.matchMedia = () => ({ matches: true })
-const { default: ConnectionMap } = await import('../src/ConnectionMap.tsx')
-const { latestInterfaces } = await import('../src/derive.ts')
+const { default: ConnectionMap } = await import('../src/components/connection-map.tsx')
+const { latestInterfaces } = await import('../src/domain/derive.ts')
 const phoneMap = render(ConnectionMap, { rows: latestInterfaces(decoded.data),
-  records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), select() {} })
+  records: Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : []), onSelect() {} })
 assert.match(phoneMap, /t1 transformer → msb1 switchboard/)
 assert.match(phoneMap, new RegExp(`${faultNumber} / 65.*kA`))
 assert.equal((phoneMap.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.doesNotMatch(phoneMap, /<svg|<path/)
 globalThis.matchMedia = () => ({ matches: false })
 for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', 'Schedule', 'Needs', 'Runs']) {
-  const Screen = (await import(`../src/${name}.tsx`)).default
+  const Screen = (await import(`../src/${screenFiles[name]}`)).default
   const html = renderToStaticMarkup(React.createElement(Screen, {
-    run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, retry() {}, reviewed() {}, opened() {}, query: new URLSearchParams(),
+    run: { id: 'empty', steps: {}, summary: {}, reviews: [] }, onRetry() {}, onReviewed() {}, onOpened() {}, query: new URLSearchParams(),
   }))
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
@@ -192,8 +193,8 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
 console.log('Render checks passed: seven screens, matching decision counts (8 open / 7 after resolution), ' +
   'package revisions, phone map, labels, replay costs and server-only review marks.')
 
-const { default: Runs } = await import('../src/Runs.tsx')
-const renderRun = data => render(Runs, { run: data, retry() {}, opened() {} })
+const { default: Runs } = await import('../src/screens/runs.tsx')
+const renderRun = data => render(Runs, { run: data, onRetry() {}, onOpened() {} })
 const proofHtml = renderRun(decoded.data)
 const scoreTable = html => html.match(/<table[^>]*aria-label="Scorecard"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 const reliabilityTable = html => html.match(/<table[^>]*aria-label="Reliability buckets"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
@@ -226,8 +227,8 @@ const legacyHtml = renderRun(legacyRun)
 assert.match(legacyHtml, /Not re-verified: this run was saved before the check existed\./)
 assert.match(legacyHtml, /No labelled set for this project: accuracy is not measured on this run\./)
 assert.doesNotMatch(legacyHtml, /0 of 0|Scored against|aria-label="Scorecard"/)
-assert.match(render(Overview, { run: legacyRun, retry() {} }), /Quotes re-found<\/p><div><p class="text-muted-foreground">not checked<\/p>/)
-const legacySaved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: legacyRun, choose() {} })
+assert.match(render(Overview, { run: legacyRun, onRetry() {} }), /Quotes re-found<\/p><div><p class="text-muted-foreground">not checked<\/p>/)
+const legacySaved = render(SavedRow, { row: { id: 'reference', updated: '2026-11-18T01:46:00' }, run: legacyRun, onChoose() {} })
 assert.equal(saved, legacySaved, 'Saved row, its six cells and its cost text are unchanged by proof files')
 assert.equal((saved.match(/<td\b/g) ?? []).length, 6, 'No column added to saved runs')
 
@@ -252,12 +253,12 @@ assert.doesNotMatch(incompleteHtml, /private|Labels generated with our sample do
 assert.match(incompleteHtml, /Labels pending/)
 assert.match(scoreTable(incompleteHtml), /data-score-status="not run" class="text-muted-foreground">not run/)
 assert.match(reliabilityTable(incompleteHtml), /class="[^"]*text-muted-foreground" colSpan="4">not run/i)
-assert.ok(render(Overview, { run: incompleteProof, retry() {} }).includes(`Quotes re-found</p><div><p class="text-negative">${quoteShort}`))
+assert.ok(render(Overview, { run: incompleteProof, onRetry() {} }).includes(`Quotes re-found</p><div><p class="text-negative">${quoteShort}`))
 delete incompleteProof.steps.scorecard.reliability
 assert.match(reliabilityTable(renderRun(incompleteProof)), /not run/)
 incompleteProof.steps.reverify = { total: 0, found: 0, summary: '0 of 0 quotes re-found', failures: [] }
 assert.match(renderRun(incompleteProof), /0 of 0 quotes re-found on their pages/)
-assert.match(render(Overview, { run: incompleteProof, retry() {} }), /Quotes re-found<\/p><div><p class="">0 of 0/)
+assert.match(render(Overview, { run: incompleteProof, onRetry() {} }), /Quotes re-found<\/p><div><p class="">0 of 0/)
 for (const key of ['reverify', 'scorecard']) {
   const onlyOne = structuredClone(decoded.data)
   delete onlyOne.steps[key]
@@ -273,7 +274,7 @@ assert.match(unreadableHtml, /Quote check could not be read\./)
 assert.match(unreadableHtml, /Scorecard could not be read\./)
 assert.match(unreadableHtml, /Retry/)
 assert.doesNotMatch(unreadableHtml, new RegExp(`${quoteCount}|0 of 0|Not re-verified|No labelled set`))
-assert.match(render(Overview, { run: unreadableProof, retry() {} }), /not checked/)
+assert.match(render(Overview, { run: unreadableProof, onRetry() {} }), /not checked/)
 console.log('T21 render checks passed: proof placement, all value formats, status tones, reliability, ' +
   'missing/partial/unreadable proof, overview strip and unchanged six-cell saved rows.')
 
@@ -306,22 +307,22 @@ for (const [rule, connection, labels] of [
     'Subtransient reactance', '5.01', 'kA']],
   ['ground_fault', 'transformer->board', ['Ground-fault protection', 'Secondary line-to-neutral voltage', '1,200']],
 ]) {
-  const html = render(Interfaces, { run: newRules, retry() {}, query: new URLSearchParams({ interface: `${rule}:${connection}` }) })
+  const html = render(Interfaces, { run: newRules, onRetry() {}, query: new URLSearchParams({ interface: `${rule}:${connection}` }) })
   for (const text of labels) assert.ok(html.includes(text), `${rule} renders ${text}`)
   assert.match(html, /transfer switch/)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-assert.match(render(Overview, { run: newRules, retry() {} }), /transfer switch/)
+assert.match(render(Overview, { run: newRules, onRetry() {} }), /transfer switch/)
 globalThis.matchMedia = () => ({ matches: true })
 assert.match(render(ConnectionMap, { rows: latestInterfaces(newRules),
-  records: [newRules.steps.submittal_transfer.package], select() {} }), /transfer switch/)
+  records: [newRules.steps.submittal_transfer.package], onSelect() {} }), /transfer switch/)
 globalThis.matchMedia = () => ({ matches: false })
 console.log('T22 checks passed: both new rules validate and render; transfer switch and all five parameter labels render.')
 
 // T23: one CSS-responsive DOM, one package pair, and all four selectable rules.
 const mapRows = latestInterfaces(decoded.data)
 const records = Object.values(decoded.data.steps).flatMap(step => step.package ? [step.package] : [])
-const mapProps = { rows: mapRows, records, selected: 'fault_duty:t1->msb1', select() {} }
+const mapProps = { rows: mapRows, records, selected: 'fault_duty:t1->msb1', onSelect() {} }
 const map = render(ConnectionMap, mapProps)
 assert.equal((map.match(/data-connection=/g) ?? []).length, 1)
 assert.equal((map.match(/data-interface-rule=/g) ?? []).length, 4)
@@ -351,14 +352,14 @@ assert.match(pairs, /Type not supplied/)
 assert.doesNotMatch(pairs, /undefined|NaN|<svg|<path/)
 
 const selectedHtml = render(Interfaces, {
-  run: decoded.data, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
+  run: decoded.data, onRetry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(selectedHtml, /data-back[^>]*[\s\S]*Back to interfaces/)
 assert.match(selectedHtml, new RegExp(`Result / limit[\\s\\S]*${faultNumber} / 65 kA[\\s\\S]*Margin[\\s\\S]*${marginText}`))
 assert.match(selectedHtml, /How it was calculated/)
 assert.doesNotMatch(selectedHtml, /All interfaces|<table/)
 const revisionHtml = render(Interfaces, {
-  run: decoded.data, retry() {}, query: new URLSearchParams({ revision: 'changes_0', interface: 'fault_duty:t1->msb1' }),
+  run: decoded.data, onRetry() {}, query: new URLSearchParams({ revision: 'changes_0', interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(revisionHtml, /Return to latest screenings/)
 assert.match(revisionHtml, /57.7 \/ 65 kA/)
@@ -373,19 +374,19 @@ delete unverifiedRun.steps.changes_0
 delete unverifiedRun.steps.changes_1
 delete unverifiedRun.steps.interfaces_current  // a run with no revision has no re-screened set
 const unverifiedHtml = render(Interfaces, {
-  run: unverifiedRun, retry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
+  run: unverifiedRun, onRetry() {}, query: new URLSearchParams({ interface: 'fault_duty:t1->msb1' }),
 })
 assert.match(unverifiedHtml, /Needs a person/)
 assert.match(unverifiedHtml, /inputs missing/)
 assert.doesNotMatch(unverifiedHtml, /9999|OURS hidden quote|C:\\private|57.7 \/ 65/)
 for (const Component of [Overview, Interfaces]) {
-  const empty = render(Component, { run: { id: 'empty', summary: {}, steps: {}, reviews: [] }, retry() {},
+  const empty = render(Component, { run: { id: 'empty', summary: {}, steps: {}, reviews: [] }, onRetry() {},
     query: new URLSearchParams() })
   assert.equal((empty.match(/<h1>/g) ?? []).length, 1)
   assert.doesNotMatch(empty, /undefined|NaN/)
   const brokenRun = structuredClone(decoded.data)
   brokenRun.steps.interfaces = { error: 'Screening is unavailable.' }
-  const broken = render(Component, { run: brokenRun, retry() {}, query: new URLSearchParams() })
+  const broken = render(Component, { run: brokenRun, onRetry() {}, query: new URLSearchParams() })
   assert.match(broken, /Screening is unavailable/)
   assert.match(broken, /Retry/)
 }
@@ -394,7 +395,7 @@ assert.equal((overview.match(/<h1>/g) ?? []).length, 1)
 console.log('T23 render checks passed: grouped directions, CSS map, selection, compact notes, revisions and evidence gates.')
 
 // The shell owns one theme state; controlled Radix triggers keep dialog focus restoration.
-const { default: App } = await import('../src/App.tsx')
+const { default: App } = await import('../src/app/app.tsx')
 const { ShowPage } = await import('../src/components/evidence.tsx')
 globalThis.window.location = { hash: '#/runs/reference/overview' }
 const shell = render(App, {})
@@ -411,7 +412,7 @@ assert.match(render(ShowPage, { cite: quote }), /aria-haspopup="dialog"/)
 console.log('T23 shell checks passed: page heading, loading card, menu/page triggers and OS theme defaults.')
 
 // T24: the port keeps evidence gates, route selections and clear action placement.
-const complianceProps = { run: decoded.data, retry() {}, reviewed() {}, query: new URLSearchParams({
+const complianceProps = { run: decoded.data, onRetry() {}, onReviewed() {}, query: new URLSearchParams({
   step: 'submittal_ours_t1_submittal_rev1_substitution', req: 'R013',
 }) }
 const compliance = render(Compliance, complianceProps)
@@ -463,7 +464,7 @@ assert.doesNotMatch(gated, /OURS hidden supplier quote|private\//)
 
 const repeatNeeds = structuredClone(decoded.data)
 const originalItem = reviewItems(repeatNeeds)[0]
-const queueProps = { run: repeatNeeds, reviewed() {}, query: new URLSearchParams({ item: originalItem.key }) }
+const queueProps = { run: repeatNeeds, onReviewed() {}, query: new URLSearchParams({ item: originalItem.key }) }
 const decisionHtml = render(Needs, queueProps)
 const detailHtml = decisionHtml.slice(decisionHtml.indexOf('aria-label="Selected decision"'))
 const needs = originalItem.needs.filter(text => text.trim() !== originalItem.reason.trim())
@@ -476,14 +477,14 @@ assert.match(detailHtml, /Open in Interfaces/)
 assert.match(inbox, /Reviewer[\s\S]*Engineer checked the source[\s\S]*Reopen/)
 const duplicateItem = reviewItems(decoded.data).find(item => item.needs.every(text => text === item.reason))
 assert.ok(duplicateItem, 'The reference run exercises a checklist that only repeats the reason')
-const duplicateHtml = render(Needs, { run: decoded.data, reviewed() {},
+const duplicateHtml = render(Needs, { run: decoded.data, onReviewed() {},
   query: new URLSearchParams({ item: duplicateItem.key }) })
 const duplicateDetail = duplicateHtml.slice(duplicateHtml.indexOf('aria-label="Selected decision"'))
 assert.doesNotMatch(duplicateDetail, /<h3>What to check<\/h3>/)
 assert.match(duplicateDetail, /Why it needs a person/)
 const distinctItem = reviewItems(decoded.data).find(item => item.needs.some(text => text !== item.reason))
 assert.ok(distinctItem, 'The reference run also has a distinct checklist')
-const distinctHtml = render(Needs, { run: decoded.data, reviewed() {},
+const distinctHtml = render(Needs, { run: decoded.data, onReviewed() {},
   query: new URLSearchParams({ item: distinctItem.key }) })
 assert.match(distinctHtml, /<h3>What to check<\/h3>/)
 
@@ -493,7 +494,7 @@ manyChanges.steps.changes_0.changes = Array.from({ length: 7 }, (_, i) => ({
   ...manyChanges.steps.changes_0.changes[0],
   old: { page: 1, text: `OURS old clause ${i}` }, new: { page: 2, text: `OURS new clause ${i}` },
 }))
-const capped = render(Changes, { run: manyChanges, retry() {} })
+const capped = render(Changes, { run: manyChanges, onRetry() {} })
 assert.match(capped, /View all 7 changes/)
 assert.equal((capped.match(/page 1 → 2/g) ?? []).length, 6)
 assert.match(capped, />Value · requirement<\/span>/)
@@ -501,21 +502,21 @@ assert.match(capped, /Order between/)
 const unrelated = structuredClone(rejected)
 unrelated.steps.changes_0.addendum_like = false
 unrelated.steps.changes_0.same_document = false
-assert.doesNotMatch(render(Changes, { run: unrelated, retry() {} }), /Re-pointed|<del>|<ins>/)
+assert.doesNotMatch(render(Changes, { run: unrelated, onRetry() {} }), /Re-pointed|<del>|<ins>/)
 const statusRun = structuredClone(manyChanges)
 statusRun.steps.changes_0.repointed = ['stale', 'removed', 'moved', 'unchanged'].map((status, i) => ({
   id: `OURS-${i}`, status, old_page: 1, new_page: status === 'removed' ? null : 2,
 }))
-const repointHtml = render(Changes, { run: statusRun, retry() {} })
+const repointHtml = render(Changes, { run: statusRun, onRetry() {} })
 assert.match(repointHtml, /bg-pill-warning[^>]*>stale/)
 assert.match(repointHtml, /bg-pill-negative[^>]*>removed/)
 assert.match(repointHtml, />moved</)
 assert.match(repointHtml, /Show unchanged \(1\)/)
 assert.doesNotMatch(repointHtml, /OURS-3/)
-assert.match(render(Changes, { run: decoded.data, retry() {} }), /href="#[^"]*interfaces\?revision=changes_1[^"]*"/)
+assert.match(render(Changes, { run: decoded.data, onRetry() {} }), /href="#[^"]*interfaces\?revision=changes_1[^"]*"/)
 
-const { default: Bids } = await import('../src/Bids.tsx')
-const bidsHtml = render(Bids, { run: decoded.data, retry() {} })
+const { default: Bids } = await import('../src/screens/bids.tsx')
+const bidsHtml = render(Bids, { run: decoded.data, onRetry() {} })
 const matrixHtml = bidsHtml.match(/<table[^>]*aria-label="Leveling matrix"[^>]*>([\s\S]*?)<\/table>/)?.[1] ?? ''
 assert.ok(matrixHtml.indexOf('Requirement') < matrixHtml.indexOf('Bidder A'))
 assert.ok(matrixHtml.indexOf('Bidder C') < matrixHtml.indexOf('Shared gap'))
@@ -523,33 +524,33 @@ assert.equal((bidsHtml.match(/Sources for USD/g) ?? []).length, 1)
 assert.match(bidsHtml, /aria-label="Price comparison: Bidder B: USD 398,500; Bidder C: USD 405,000; Bidder A: USD 412,000"/)
 const shared = structuredClone(decoded.data)
 shared.steps.level.rows[0].shared_gap = true
-assert.match(render(Bids, { run: shared, retry() {} }), /bg-pill-warning[^>]*>No bidder meets this/)
+assert.match(render(Bids, { run: shared, onRetry() {} }), /bg-pill-warning[^>]*>No bidder meets this/)
 shared.steps.level.award.state = 'needs_human'
 shared.steps.level.award.open_items = ['OURS qualification needs review']
-assert.match(render(Bids, { run: shared, retry() {} }), /Open items[\s\S]*OURS qualification needs review/)
+assert.match(render(Bids, { run: shared, onRetry() {} }), /Open items[\s\S]*OURS qualification needs review/)
 shared.steps.bids[0].price.cite.verified = false
 shared.steps.bids[0].price.value = 999999
-assert.match(render(Bids, { run: shared, retry() {} }), /Price quote is unverified/)
-assert.doesNotMatch(render(Bids, { run: shared, retry() {} }), /999,999/)
+assert.match(render(Bids, { run: shared, onRetry() {} }), /Price quote is unverified/)
+assert.doesNotMatch(render(Bids, { run: shared, onRetry() {} }), /999,999/)
 
 for (const value of [0, 1]) {
   const booleanRun = structuredClone(newRules)
   booleanRun.steps.interfaces.results.find(row => row.rule === 'ground_fault').inputs[1].value = value
-  const html = render(Interfaces, { run: booleanRun, retry() {},
+  const html = render(Interfaces, { run: booleanRun, onRetry() {},
     query: new URLSearchParams({ interface: 'ground_fault:transformer->board' }) })
   assert.match(html, new RegExp(`class="text-right">${value === 0 ? 'No' : 'Yes'}<`))
   assert.doesNotMatch(html, />[01] bool</)
 }
 assert.match(interfaceHtml, /1 of 4 interface screenings needs an engineer&#x27;s review/)
-const { RunSwitcher } = await import('../src/App.tsx')
+const { RunSwitcher } = await import('../src/app/nav.tsx')
 const longProject = 'OURS long project name that does not fit within the sidebar'
-const switcher = render(RunSwitcher, { selected: 'ours-selected', created: null, close() {}, resource: {
+const switcher = render(RunSwitcher, { selected: 'ours-selected', created: null, onClose() {}, resource: {
   result: { data: [{ id: 'ours-selected', project: longProject, updated: '2026-11-18T14:02:00' }] }, retry() {},
 } })
 assert.match(switcher, new RegExp(`title="${longProject} · 18 Nov 2026, 14:02"`))
 assert.match(switcher, new RegExp(`>${longProject} · 18 Nov 2026, 14:02</`))
 const createdSwitcher = render(RunSwitcher, { selected: 'ours-created', created: { id: 'ours-created', project: longProject },
-  close() {}, resource: { result: { data: [] }, retry() {} } })
+  onClose() {}, resource: { result: { data: [] }, retry() {} } })
 assert.match(createdSwitcher, new RegExp(`title="${longProject}"`))
 console.log('T24 render checks passed: selectors, evidence order, filters, evidence gates, ' +
   'queue actions, change cap, bid sources and boolean inputs.')
@@ -558,11 +559,11 @@ console.log('T24 render checks passed: selectors, evidence order, filters, evide
 assert.ok(interfaceHtml.includes(serverDraft))
 const legacyDraft = structuredClone(decoded.data)
 delete legacyDraft.steps.changes_1.study_update_request
-assert.doesNotMatch(render(Interfaces, { run: legacyDraft, retry() {}, query: new URLSearchParams() }), /Copy request/)
+assert.doesNotMatch(render(Interfaces, { run: legacyDraft, onRetry() {}, query: new URLSearchParams() }), /Copy request/)
 const earlierDraft = structuredClone(decoded.data)
 earlierDraft.steps.changes_0.study_update_request = 'OURS earlier server draft'
 earlierDraft.steps.interfaces.results[0].state = 'INVESTIGATE'
-const earlierHtml = render(Interfaces, { run: earlierDraft, retry() {}, query: new URLSearchParams({ revision: 'changes_0' }) })
+const earlierHtml = render(Interfaces, { run: earlierDraft, onRetry() {}, query: new URLSearchParams({ revision: 'changes_0' }) })
 assert.match(earlierHtml, /OURS earlier server draft/)
 assert.doesNotMatch(earlierHtml, /OURS server-authored revision draft/)
 
@@ -570,12 +571,12 @@ const disclosed = structuredClone(decoded.data)
 disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = .8123 })
 disclosed.steps.changes_0.changes.forEach(change => { change.confidence = .9123 })
 disclosed.steps.extract.run.cost_known = false
-assert.match(render(Overview, { run: disclosed, retry() {} }), /unknown \(price not set\)/)
+assert.match(render(Overview, { run: disclosed, onRetry() {} }), /unknown \(price not set\)/)
 assert.match(renderRun(disclosed), /unknown \(price not set\)/)
-assert.match(render(SavedRow, { row: { id: 'reference' }, run: disclosed, choose() {} }), /unknown \(price not set\)/)
+assert.match(render(SavedRow, { row: { id: 'reference' }, run: disclosed, onChoose() {} }), /unknown \(price not set\)/)
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Specification[\s\S]*Confidence 0\.8123/)
-assert.match(render(Bids, { run: disclosed, retry() {} }), /Confidence 0\.8123/)
-assert.match(render(Changes, { run: disclosed, retry() {} }), /Confidence 0\.9123/)
+assert.match(render(Bids, { run: disclosed, onRetry() {} }), /Confidence 0\.8123/)
+assert.match(render(Changes, { run: disclosed, onRetry() {} }), /Confidence 0\.9123/)
 disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = 0 })
 assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confidence 0</)
 disclosed.steps.extract.requirements.forEach(requirement => { requirement.confidence = null })
@@ -583,7 +584,7 @@ assert.match(render(Compliance, { ...complianceProps, run: disclosed }), /Confid
 console.log('T33 render checks passed: server drafts, revision selection, confidence and unknown prices.')
 
 // Synthetic fields cover cases the tracked recording does not contain.
-const Schedule = (await import('../src/Schedule.tsx')).default
+const Schedule = (await import('../src/screens/schedule.tsx')).default
 const scheduled = structuredClone(decoded.data)
 const deliveryRow = (item, state, rank) => ({
   item, state, rank, action: `Submit ${item} for approval today.`,
@@ -594,35 +595,35 @@ const deliveryRow = (item, state, rank) => ({
   calc: 'required on site: 2027-06-01; calendar days, no holidays',
 })
 scheduled.steps.dates.results = [deliveryRow('Later item', 'at_risk', 3), deliveryRow('Urgent item', 'past_order_by', 1), deliveryRow('Ready item', 'on_track', 2)]
-const scheduleHtml = render(Schedule, { run: scheduled, retry() {} })
+const scheduleHtml = render(Schedule, { run: scheduled, onRetry() {} })
 assert.ok(scheduleHtml.indexOf('Urgent item') < scheduleHtml.indexOf('Ready item'))
 assert.ok(scheduleHtml.indexOf('Ready item') < scheduleHtml.indexOf('Later item'))
 for (const value of ['Submit Urgent item for approval today.', 'Submit by', '2026-11-05', 'Approve by', '2026-12-05', 'Required on site', '2027-06-01', 'Review cycles', 'Manufacture: 140 days', 'Review: 28 days', 'On track', 'At risk', 'Past order-by']) assert.ok(scheduleHtml.includes(value), value)
-const scheduleOverview = render(Overview, { run: { ...scheduled, steps: { dates: scheduled.steps.dates } }, retry() {} })
+const scheduleOverview = render(Overview, { run: { ...scheduled, steps: { dates: scheduled.steps.dates } }, onRetry() {} })
 assert.ok(scheduleOverview.indexOf('Submit Urgent item') < scheduleOverview.indexOf('Submit Later item'))
 assert.match(scheduleOverview, /reference\/schedule/)
-const navHtml = render(WorkspaceNav, { run: scheduled, runId: scheduled.id, screen: 'schedule', close() {} })
+const navHtml = render(WorkspaceNav, { run: scheduled, runId: scheduled.id, screen: 'schedule', onClose() {} })
 assert.ok(navHtml.indexOf('/bids') < navHtml.indexOf('/schedule') && navHtml.indexOf('/schedule') < navHtml.indexOf('/needs'))
 assert.match(navHtml, /schedule"[^>]*aria-current="page"/)
-assert.match(render(Schedule, { run: { ...scheduled, steps: {} }, retry() {} }), /No delivery dates in this run\./)
+assert.match(render(Schedule, { run: { ...scheduled, steps: {} }, onRetry() {} }), /No delivery dates in this run\./)
 // A run recorded before the time chain: strip the newer date fields from the reference rows.
 const oldDates = structuredClone(decoded.data)
 for (const row of oldDates.steps.dates.results) for (const key of ['approve_by', 'submit_by', 'cycles', 'drivers', 'action', 'rank']) delete row[key]
-const oldDateHtml = render(Schedule, { run: oldDates, retry() {} })
+const oldDateHtml = render(Schedule, { run: oldDates, onRetry() {} })
 assert.match(oldDateHtml, /not computed/)
 assert.match(oldDateHtml, /Required on site/)
 const scheduleError = structuredClone(scheduled)
 scheduleError.steps.dates.error = 'OURS schedule unavailable'
-assert.match(render(Schedule, { run: scheduleError, retry() {} }), /OURS schedule unavailable/)
+assert.match(render(Schedule, { run: scheduleError, onRetry() {} }), /OURS schedule unavailable/)
 
 const linkedFinding = scheduled.steps.level.rows.flatMap(row => row.cells).find(cell => cell.finding.verdict !== 'complies')
 scheduled.steps.dates.results[0].drivers.push(`Open ${linkedFinding.finding.requirement_id}: review needed`)
-assert.match(render(Schedule, { run: scheduled, retry() {} }), new RegExp(`compliance\\?[^" ]*req=${linkedFinding.finding.requirement_id}`))
+assert.match(render(Schedule, { run: scheduled, onRetry() {} }), new RegExp(`compliance\\?[^" ]*req=${linkedFinding.finding.requirement_id}`))
 const bidders = scheduled.steps.bids.slice(0, 2)
 scheduled.steps.level.delivery = bidders.map((bid, i) => deliveryRow(bid.bidder, i ? 'on_track' : 'past_order_by', i + 1))
 for (const bid of bidders) bid.lead_time = { weeks_min: 18, weeks_max: 20, basis: 'approval', cite: { ...bid.price.cite, quote: 'OURS lead time: 18 to 20 weeks from approval.' } }
 scheduled.steps.level.award = { state: 'needs_human', bidder: null, reasons: ['Choose price against delivery.'], open_items: ['Confirm the delivery premium.'], confidence: .95 }
-const deliveryHtml = render(Bids, { run: scheduled, retry() {} })
+const deliveryHtml = render(Bids, { run: scheduled, onRetry() {} })
 assert.match(deliveryHtml, />Delivery</)
 assert.match(deliveryHtml, /18 to 20 weeks · approval basis/)
 assert.match(deliveryHtml, /Price and delivery options/)
@@ -634,9 +635,9 @@ assert.match(deliveryHtml, /page 1/)
 const oldBids = structuredClone(decoded.data)
 for (const bid of oldBids.steps.bids) delete bid.lead_time
 delete oldBids.steps.level.delivery
-assert.match(render(Bids, { run: oldBids, retry() {} }), /lead time not stated/)
+assert.match(render(Bids, { run: oldBids, onRetry() {} }), /lead time not stated/)
 scheduled.steps.bids[0].lead_time.cite.verified = false
-assert.match(render(Bids, { run: scheduled, retry() {} }), /Lead time quote is unverified/)
+assert.match(render(Bids, { run: scheduled, onRetry() {} }), /Lead time quote is unverified/)
 
 // New nested fields must cross the same transport boundary as the old fields.
 globalThis.fetch = async () => Response.json(scheduled)
@@ -657,12 +658,12 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
 
 // CF3: every decision carries a person's name.
 {
-  const { setReviewer, reviewerLabel } = await import('../src/reviewer.ts')
-  const { default: ComplianceScreen } = await import('../src/Compliance.tsx')
-  const { default: NeedsScreen } = await import('../src/Needs.tsx')
+  const { setReviewer, reviewerLabel } = await import('../src/state/reviewer.ts')
+  const { default: ComplianceScreen } = await import('../src/screens/compliance.tsx')
+  const { default: NeedsScreen } = await import('../src/screens/needs.tsx')
   const screens = () => [
-    renderToStaticMarkup(React.createElement(ComplianceScreen, { run: decoded.data, query: new URLSearchParams(), retry() {}, reviewed() {} })),
-    renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), reviewed() {} })),
+    renderToStaticMarkup(React.createElement(ComplianceScreen, { run: decoded.data, query: new URLSearchParams(), onRetry() {}, onReviewed() {} })),
+    renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), onReviewed() {} })),
   ]
   const action = /<button[^>]*>(?:Accept|Resolve…)<\/button>/
   for (const html of screens()) {
@@ -683,13 +684,13 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
 
 // CF2: the export says how many decisions are still open, on Bids and on Needs.
 {
-  const { default: BidsScreen } = await import('../src/Bids.tsx')
-  const { default: NeedsScreen } = await import('../src/Needs.tsx')
-  const { openItems } = await import('../src/derive.ts')
+  const { default: BidsScreen } = await import('../src/screens/bids.tsx')
+  const { default: NeedsScreen } = await import('../src/screens/needs.tsx')
+  const { openItems } = await import('../src/domain/derive.ts')
   const open = openItems(decoded.data).length
-  const bids = renderToStaticMarkup(React.createElement(BidsScreen, { run: decoded.data, retry() {} }))
+  const bids = renderToStaticMarkup(React.createElement(BidsScreen, { run: decoded.data, onRetry() {} }))
   assert.ok(bids.includes(`data-open-decisions="${open}">${open} open decisions`) && bids.includes('Export to Excel'))
-  const needs = renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), reviewed() {} }))
+  const needs = renderToStaticMarkup(React.createElement(NeedsScreen, { run: decoded.data, query: new URLSearchParams(), onReviewed() {} }))
   assert.match(needs, /<header[\s\S]*?Export to Excel[\s\S]*?<\/header>/, 'Needs offers the export in its header')
   assert.doesNotMatch(needs, /data-open-decisions/, 'the header already states the count')
   console.log('Export checks passed: open count beside the download on Bids, download on Needs.')
@@ -697,7 +698,7 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
 
 // CF4: inside Docker the MCP card leads with HTTP and shows no container path.
 {
-  const { McpBlocks } = await import('../src/Trace.tsx')
+  const { McpBlocks } = await import('../src/components/trace.tsx')
   const stdio = path => ({ mcpServers: { interlock: { command: 'uv', args: ['--directory', path, 'run', 'interlock', 'serve'] } } })
   const url = 'http://127.0.0.1:8765/mcp'
   const docker = renderToStaticMarkup(React.createElement(McpBlocks, { info: { mode: 'container', stdio: stdio('/path/to/interlock'),
@@ -712,7 +713,7 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
 
 // CF8: calls made over MCP outside a project run are listed newest first, each with its model calls.
 {
-  const { TraceCard } = await import('../src/Trace.tsx')
+  const { TraceCard } = await import('../src/components/trace.tsx')
   const tool = (id, t, name) => ({ kind: 'tool', run_id: id, tool: name, time: t, seconds: 1, cost_usd: 0, error: null, parent_id: null })
   const records = [tool('a', '2026-11-27T10:00:00Z', 'extract_requirements'), tool('b', '2026-11-27T11:00:00Z', 'level_bids'),
     { kind: 'model', call_id: 'a', time: '2026-11-27T09:59:59Z', seconds: 1, cost_usd: 0.01, cost_known: true, input_tokens: 5, output_tokens: 3, cached: false }]
@@ -722,7 +723,7 @@ console.log('T39 render checks passed: ranked Schedule cards, actions, submit-by
   assert.match(html, /returned to the caller/)
   assert.match(html, /2 tool calls · 1 model calls/)
   assert.doesNotMatch(html, /not linked to a tool call/)
-  const runs = renderToStaticMarkup(React.createElement((await import('../src/Runs.tsx')).default, { run: decoded.data, opened() {}, retry() {} }))
+  const runs = renderToStaticMarkup(React.createElement((await import('../src/screens/runs.tsx')).default, { run: decoded.data, onOpened() {}, onRetry() {} }))
   assert.match(runs, /Recent MCP calls/)
   console.log('Recent MCP calls checks passed: newest first, model calls linked, card on Runs.')
 }

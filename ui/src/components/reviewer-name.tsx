@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
-import { setReviewer, useReviewer, validName } from '../reviewer'
-import { Button } from './ui/button'
-import { Input, Label } from './ui/form'
+import { setReviewer, useReviewer, validName } from '../state/reviewer.ts'
+import { Button } from './ui/button.tsx'
+import { Input, Label } from './ui/form.tsx'
 
 /** Shown next to review actions: asks for a name until one is set, then says whose name is recorded. */
 export function ReviewerName() {

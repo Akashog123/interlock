@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { getConfig, getPage, getRun, getRuns, saveReview } from '../src/api.ts'
+import { getConfig, getPage, getRun, getRuns, saveReview } from '../src/api/client.ts'
 
 // Use only a disposable copy of the reference run; this check appends reviews.
 const base = process.env.UI_CHECK_URL ?? 'http://127.0.0.1:8773'

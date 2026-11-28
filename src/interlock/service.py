@@ -1,4 +1,6 @@
-"""Shared, audited tool wiring for MCP, CLI and future HTTP callers.
+"""Audited tool wiring and project orchestration; compatibility seams stay local.
+
+Shared, audited tool wiring for MCP, CLI and future HTTP callers.
 
 Project manifests use this format (document paths are relative to the manifest):
 {"project": "name", "spec": {"doc": "path or id", "first_page": 1, "last_page": 9},
@@ -17,35 +19,63 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import re
+import logging
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextvars import ContextVar, copy_context
+from contextvars import copy_context
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from interlock import (
     changes,
     dates,
     docs,
-    evidence,
     interfaces,
     leveling,
     review,
     submittal,
     trace,
-    units,
 )
+from interlock import config as settings_config
 from interlock import extract as extraction
+from interlock.inputs import OTHER_TIME as _OTHER_TIME  # noqa: F401
+from interlock.inputs import SPAN as _SPAN  # noqa: F401
+from interlock.inputs import TIME_UNIT as _TIME_UNIT  # noqa: F401
+from interlock.inputs import cite as _cite
+from interlock.inputs import links as _links
+from interlock.inputs import load as _load
+from interlock.inputs import manifest_lead_time as _manifest_lead_time
+from interlock.inputs import number_cite as _number_cite
+from interlock.inputs import packages as _packages
+from interlock.inputs import price_cite as _price_cite
+from interlock.inputs import quoted as _quoted
+from interlock.inputs import requirements as _requirements
 from interlock.llm import LLM
+from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
+from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
+from interlock.manifest import build_manifest as build_manifest  # noqa: PLC0414
+from interlock.manifest import manifest_fields as _manifest_fields
+from interlock.manifest import project_reason as _project_reason
+from interlock.manifest import route_requirements as route_requirements  # noqa: PLC0414
+from interlock.manifest import validate_manifest as validate_manifest  # noqa: PLC0414
+from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
+from interlock.paths import PACKAGE_NAME as _NAME  # noqa: F401
+from interlock.paths import InputError as InputError  # noqa: PLC0414
+from interlock.paths import doc_roots as _doc_roots
+from interlock.paths import folder as _folder
+from interlock.paths import inside as inside  # noqa: PLC0414
+from interlock.paths import page_range as _page_range
+from interlock.paths import resolve_doc as resolve_doc  # noqa: PLC0414
+from interlock.paths import resolve_out_dir as resolve_out_dir  # noqa: PLC0414
+from interlock.paths import slug as slug  # noqa: PLC0414
+from interlock.plain import plain as _plain
 from interlock.reverify import reverify
 from interlock.schema import (
     PARAMS,
@@ -60,7 +90,6 @@ from interlock.schema import (
     Finding,
     InterfaceResult,
     InterfaceRun,
-    LeadTime,
     LevelResult,
     Link,
     PackageRecord,
@@ -69,15 +98,11 @@ from interlock.schema import (
     RunInfo,
     SubmittalResult,
 )
-from interlock.submittal import _plain
+from interlock.schema import (
+    LeadTime as LeadTime,  # noqa: PLC0414
+)
 
-_folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
-_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")  # package names become parts of output file names
 _audit_lock = threading.Lock()
-
-
-class InputError(ValueError):
-    """An intentionally plain input error that can be returned to callers."""
 
 
 def _json(value: object) -> str:
@@ -99,7 +124,8 @@ def _call[T: ToolResult](tool: str, inputs: dict, output: T, action: Callable[[]
     token = trace.call.set(run_id)
     try:
         output = action()
-    except Exception as exc:  # noqa: BLE001 - the public contract contains every tool exception
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Contained service error")
         output.error = str(exc) if isinstance(exc, InputError) else f"tool error ({type(exc).__name__})"
         if hasattr(output, "needs_human"):
             output.needs_human.append(output.error)
@@ -110,7 +136,8 @@ def _call[T: ToolResult](tool: str, inputs: dict, output: T, action: Callable[[]
     output.run.seconds = time.perf_counter() - started
     try:
         _audit(tool, inputs, output, run_id, output.run.cost_usd, output.run.seconds, output.error, parent)
-    except Exception:  # noqa: BLE001 - audit storage must not crash a tool caller
+    except Exception:
+        logging.getLogger(__name__).exception("Contained service error")
         output.error = "call audit could not be written"
     return output
 
@@ -123,181 +150,11 @@ def _audit(tool: str, inputs: dict, output: object, run_id: str,
             "input_sha256": hashlib.sha256(_json(inputs).encode("utf-8")).hexdigest(),
             "output_sha256": hashlib.sha256(_json(output).encode("utf-8")).hexdigest(),
             "cost_usd": cost, "seconds": seconds, "error": error}
-    path = Path("logs/calls.jsonl")
+    path = (settings_config.logs_dir() / "calls.jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     with _audit_lock, path.open("a", encoding="utf-8") as stream:
         stream.write(_json(line) + "\n")
     trace.write(_json({"kind": "tool", **line}))
-
-
-def _doc_roots() -> list[Path]:
-    """The folders documents may be read from: the data folder, INTERLOCK_ALLOWED_DIRS, the manifest's."""
-    roots = [Path(os.environ.get("INTERLOCK_DATA", "data")).resolve()]
-    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
-    folder = _folder.get()
-    if folder is not None:
-        roots.append(folder)
-    return roots
-
-
-def resolve_doc(doc: str | Path) -> str:
-    """Allow bare ids or resolved paths inside the configured and manifest roots."""
-    if not isinstance(doc, (str, Path)) or not str(doc).strip():
-        raise InputError("document is missing")
-    if docs.foreign_absolute(doc):
-        raise InputError("document outside allowed folders")
-    path = docs.doc_path(doc)
-    roots = _doc_roots()
-    if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
-        return str(path)
-    # Resolve before checking containment, including symlinks and parent segments.
-    resolved = (path if path.is_absolute() else (_folder.get() or Path.cwd()) / path).resolve()
-    if not any(resolved.is_relative_to(root) for root in roots):
-        raise InputError("document outside allowed folders")
-    if path.suffix.lower() not in (".pdf", ".json"):
-        raise InputError("document must be a PDF, page JSON, or bare id")
-    return str(resolved)
-
-
-def resolve_out_dir(out_dir: str | Path) -> Path:
-    """Tools may write only under the runs folder or an allowed folder (MCP callers pick the path)."""
-    roots = [Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()]
-    roots.extend(Path(p).resolve() for p in os.environ.get("INTERLOCK_ALLOWED_DIRS", "").split(os.pathsep) if p)
-    resolved = Path(out_dir).resolve()
-    if not any(resolved.is_relative_to(root) for root in roots):
-        raise InputError("output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS")
-    return resolved
-
-
-def _load(doc: str | Path) -> tuple[str, list[str]]:
-    """Resolve documents once and reject malformed page caches before tool code."""
-    resolved = resolve_doc(doc)
-    try:
-        pages = docs.load(resolved)
-    except FileNotFoundError:
-        raise InputError("document not found") from None
-    if not isinstance(pages, list) or not pages or not all(isinstance(p, str) for p in pages):
-        raise InputError("document must contain a nonempty list of page strings")
-    return resolved, pages
-
-
-def _cite(cite: Cite, value: str | None = None, unit: str | None = None) -> Cite:
-    """Recheck evidence at the service boundary; never trust a supplied flag."""
-    doc, pages = _load(cite.doc)
-    check = evidence.check_cite(cite, pages, value, unit)
-    if not check.ok:
-        raise InputError(check.reason)
-    return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
-
-
-def _price_cite(cite: Cite, value: float, currency: str) -> Cite:
-    """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
-    checked = _cite(cite)
-    matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
-    if not matches:
-        raise InputError("quote does not contain the value")
-    if not any(q.unit is None or q.unit.upper() == currency.upper() for q in matches):
-        raise InputError("price currency does not match the quote")
-    return checked
-
-
-_TIME_UNIT = {"weeks": r"weeks?|wks?\.?", "days": r"(?:calendar\s+)?days?"}
-_OTHER_TIME = r"(?:months?|mos?\.?|years?|yrs?\.?|hours?|hrs?\.?|(?:working|business)\s+days?)"
-_SPAN = r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:-|to|through)\s*(\d+(?:\.\d+)?))?\s*"
-
-
-def _number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
-    """Verify a cited lead time ("weeks") or review period ("days"): on its page, and printing every
-    number it supports with that time unit attached ("30 to 38 weeks", "21 calendar days"). A number
-    that is not a time (600 A), or a time in other units (12 months, 10 working days), does not verify:
-    converting it would be our guess, so the value then counts as typed by the caller."""
-    checked = _cite(cite)
-    quote = docs.norm(cite.quote)
-    tied = set()
-    for match in re.finditer(_SPAN + rf"(?:{_TIME_UNIT[unit]})\b", quote):
-        tied |= {float(n) for n in match.groups() if n is not None}
-    if all(float(number) in tied for number in numbers):
-        return checked
-    other = re.search(_SPAN + rf"({_OTHER_TIME})\b", quote)
-    if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
-        raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
-    raise InputError(f"quote does not print the value in {unit}")
-
-
-def _quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:
-    """A verified cite from manifest keys <prefix>_doc, _page and _quote, or None so the value counts
-    as typed by the caller. The document defaults to the package's latest submittal."""
-    doc = entry.get(f"{prefix}_doc") or default_doc
-    if doc is None or f"{prefix}_page" not in entry or f"{prefix}_quote" not in entry:
-        return None
-    try:
-        return _number_cite(Cite(doc=doc, page=entry[f"{prefix}_page"], quote=entry[f"{prefix}_quote"]), numbers,
-                            "days" if prefix == "review" else "weeks")
-    except InputError:
-        return None
-
-
-def _manifest_lead_time(entry: dict[str, Any], doc: str) -> LeadTime | None:
-    """A bid's lead time from manifest keys; a quote that does not check out stays visible as unverified,
-    so leveling blocks the bid instead of trusting it."""
-    if entry.get("lead_time_weeks_min") is None:
-        return None
-    low, high = entry["lead_time_weeks_min"], entry["lead_time_weeks_max"]
-    cite = Cite(doc=doc, page=entry["lead_time_page"], quote=entry["lead_time_quote"])
-    try:
-        cite = _number_cite(cite, [low, high])
-    except InputError:
-        cite = cite.model_copy(update={"verified": False})
-    return LeadTime(weeks_min=low, weeks_max=high, basis=entry.get("lead_time_basis", "unknown"), cite=cite)
-
-
-def _requirements(items: list[Requirement]) -> list[Requirement]:
-    """Check source quotes before passing requirements to another tool."""
-    result = []
-    for raw in items:
-        item = Requirement.model_validate(raw)
-        cite = Cite(doc=item.doc, page=item.page, quote=item.quote)
-        checked = _cite(cite, item.value if item.kind == "numeric" else None, item.unit)
-        if item.value_max is not None:
-            _cite(cite, item.value_max, item.unit)
-        result.append(item.model_copy(update={"doc": checked.doc, "page": checked.page, "verified": True}))
-    return result
-
-
-def _packages(items: list[PackageRecord]) -> list[PackageRecord]:
-    """Recheck package evidence while leaving missing ratings for rule needs lists."""
-    result = []
-    for raw in items:
-        item = PackageRecord.model_validate(raw).model_copy(deep=True)
-        item.doc, pages = _load(item.doc)
-        for name, value in item.values.items():
-            if value is not None:
-                if resolve_doc(value.cite.doc) != item.doc:
-                    raise InputError("package value cites a different document")
-                if PARAMS[item.type].get(name) == "bool":
-                    if value.unit != "bool":
-                        raise InputError("boolean rating needs unit bool")
-                    checked = submittal._rating_value(name, submittal.Candidate(
-                        page=value.cite.page, quote=value.cite.quote), "bool", item.doc, pages)
-                    if checked.value != value.value:
-                        raise InputError("boolean rating does not match the quote")
-                    item.values[name] = checked
-                    continue
-                unit = value.unit if units.canonical_unit(value.unit) else None
-                value.cite = _cite(value.cite, str(value.value), unit)
-        result.append(item)
-    return result
-
-
-def _links(items: list[Link]) -> list[Link]:
-    """Document links need evidence; caller links explicitly declare their source."""
-    result = [Link.model_validate(item).model_copy(deep=True) for item in items]
-    for item in result:
-        if item.source == "document":
-            if item.cite is None:
-                raise InputError("document link needs a quote")
-            item.cite = _cite(item.cite)
-    return result
 
 
 def extract(doc: str, first_page: int | None = None, last_page: int | None = None) -> ExtractResult:
@@ -306,9 +163,7 @@ def extract(doc: str, first_page: int | None = None, last_page: int | None = Non
                           coverage=Coverage(units=0, accounted=0), run=RunInfo(tool="extract_requirements"))
     def action() -> ExtractResult:
         resolved, pages = _load(doc)
-        first, last = first_page if first_page is not None else 1, last_page if last_page is not None else len(pages)
-        if type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(pages):
-            raise InputError("page range is outside the document or reversed")
+        first, last = _page_range(first_page, last_page, len(pages))
         return extraction.extract_requirements(resolved, first, last)
     return _call("extract_requirements", {"doc": doc, "first_page": first_page, "last_page": last_page}, empty, action)
 
@@ -333,9 +188,7 @@ def build_package_result(doc: str, package: str, package_type: str, supplier_doc
             raise InputError("package name or type is missing or unknown")
         section = None
         if first_page is not None or last_page is not None:
-            first, last = first_page or 1, last_page or len(pages)
-            if type(first) is not int or type(last) is not int or not 1 <= first <= last <= len(pages):
-                raise InputError("page range is outside the document or reversed")
+            first, last = _page_range(first_page or 1, last_page or len(pages), len(pages))
             section = (first, last)
         model = LLM()
         record, notes = submittal.build_package(resolved, package, package_type, llm=model,
@@ -352,9 +205,7 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
         results = interfaces.check_interfaces(_packages(packages), _links(links),
                                              _packages([utility])[0] if utility else None, series_forbidden, iec)
         output = InterfaceRun(results=results, run=RunInfo(tool="check_interfaces"))
-        if any(item.state == "INVESTIGATE" for item in results):
-            from interlock.export import study_update_request
-            output.study_update_request = study_update_request(results, project)
+        output.study_update_request = _study_request(results, project)
         return output
     return _call("check_interfaces", inputs, InterfaceRun(run=RunInfo(tool="check_interfaces")), action)
 
@@ -403,6 +254,8 @@ def change_findings(value: Any) -> list[Finding]:
     result = []
     for item in value or []:
         if isinstance(item, dict) and "id" in item:
+            if "page" not in item or "quote" not in item:
+                raise ValueError("quote reference needs page and quote")
             item = Finding(requirement_id=item["id"], doc="", verdict="needs_human",
                            confidence=0.0, reason="quote reference only; no verdict assessed", decided_by="none",
                            evidence=Evidence(doc="", page=item["page"], quote=item["quote"]))
@@ -441,7 +294,7 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
             if not output.same_document:
                 output.needs_human.append("not versions of the same document")
             else:
-                items = [{"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
+                items = [_finding_ref(f)
                          for f in change_findings(findings) if f.evidence]
                 output.changes = changes.link_findings(changes.diff_versions(old, new), items)
                 output.repointed = changes.repoint(items, old, new)
@@ -465,9 +318,7 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
             for change in output.changes:
                 if change.class_ != "layout":
                     change.affected_interfaces = [_key(r) for r in output.rerun]
-        if any(item.state == "INVESTIGATE" for item in output.rerun):
-            from interlock.export import study_update_request
-            output.study_update_request = study_update_request(output.rerun, project)
+        output.study_update_request = _study_request(output.rerun, project)
         output.counts = dict(Counter(c.class_ for c in output.changes) + Counter(r.status for r in output.repointed))
         return output
     return _call("check_changes", inputs, empty, action)
@@ -576,7 +427,7 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
                 # The CLI, the UI server and the Docker image all run from a checkout whose root is
                 # not on sys.path, so the checkout's eval/ is made importable when it is there.
                 import sys
-                root = Path(__file__).resolve().parents[2]
+                root = settings_config.repo_root()
                 if (root / "eval" / "scorecard.py").is_file() and str(root) not in sys.path:
                     sys.path.append(str(root))
                 from eval.scorecard import score_set
@@ -589,7 +440,8 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
                     step["error"] = None
     except ImportError:
         step["skipped"] = "scorecard is unavailable outside the repository"
-    except Exception as exc:  # noqa: BLE001 - labels or storage errors only skip scoring
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Contained service error")
         step["skipped"] = f"scorecard could not be written ({type(exc).__name__})"
     summary["steps"].append(step)
 
@@ -599,119 +451,12 @@ def _post_steps(dest: Path, manifest: Path | None, config: dict, summary: Projec
     step: ProjectStep = {"step": "reverify", "tool": "reverify", "error": None}
     try:
         _save_proof(dest, summary, "reverify", reverify(dest, files=[Path(p) for p in summary["paths"]]))
-    except Exception as exc:  # noqa: BLE001 - post-step errors must not escape to callers
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Contained service error")
         step["error"] = f"quote reverification could not finish ({type(exc).__name__})"
     summary["steps"].append(step)
 
     _scorecard(dest, manifest, config, summary)
-
-
-def route_requirements(requirements: list[Requirement], sections: dict[str, str]
-                       ) -> tuple[dict[str, list[Requirement]], list[Requirement]]:
-    """Give each package the requirements of its spec section, and return the ones no section owns.
-
-    A requirement's package is its nearest heading, often a subheading ("Engine", "B. Battery
-    charger") that names no package. Specs run section by section, so such a requirement belongs
-    to the section matched last before it. When every package names the same section, the whole
-    page range is that section. Requirements before the first matched heading stay unrouted and
-    are reported, never dropped silently.
-    """
-    keys = {name: docs.norm(section) for name, section in sections.items()}
-    routed: dict[str, list[Requirement]] = {name: [] for name in sections}
-    distinct = {key for key in keys.values() if key}
-    if len(distinct) == 1:
-        for name, key in keys.items():
-            routed[name] = list(requirements) if key else []
-        return routed, []
-    unrouted: list[Requirement] = []
-    current: set[str] = set()
-    for r in requirements:
-        matched = {key for key in distinct if key in docs.norm(r.package)}
-        current = matched or current
-        if not current:
-            unrouted.append(r)
-            continue
-        for name, key in keys.items():
-            if key in current:
-                routed[name].append(r)
-    return routed, unrouted
-
-
-def _manifest_fields(config: dict) -> None:
-    """Name malformed manifest fields before orchestration dereferences them."""
-    def fields(value: object, where: str, required: dict, optional: dict | None = None) -> None:
-        if not isinstance(value, dict):
-            raise InputError(f"{where} must be an object")
-        for name, kind in (required | (optional or {})).items():
-            if name not in value:
-                if name in required:
-                    verb = "is missing" if where == "manifest" else "has no"
-                    raise InputError(f"{where} {verb} '{name}'")
-                continue
-            if type(value[name]) is not kind:
-                description = {dict: "an object", list: "a list", str: "text", int: "an integer", bool: "true or false"}
-                raise InputError(f"{where} '{name}' must be {description[kind]}")
-
-    fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
-           "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool})
-    fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
-    if "as_of" in config:
-        try:
-            date.fromisoformat(config["as_of"])
-        except (TypeError, ValueError):
-            raise InputError("manifest 'as_of' must be a date written YYYY-MM-DD") from None
-    names = set()
-    for index, entry in enumerate(config.get("packages", [])):
-        where = f"package '{entry['name']}'" if isinstance(entry, dict) and "name" in entry else f"package {index + 1}"
-        fields(entry, where, {"name": str, "type": str, "spec_section": str}, {"submittal": str})
-        if not _NAME.fullmatch(entry["name"]) or entry["name"] in {".", ".."}:
-            raise InputError(f"{where} name must be 1-40 letters, digits, dot, dash or underscore")
-        if entry["type"] not in PARAMS:
-            raise InputError(f"{where} has unknown type '{entry['type']}'")
-        names.add(entry["name"])
-    for index, entry in enumerate(config.get("links", [])):
-        fields(entry, f"link {index + 1}", {"from": str, "to": str})
-        for name in (entry["from"], entry["to"]):
-            if name not in names:
-                raise InputError(f"link {index + 1} names unknown package '{name}'")
-    for index, entry in enumerate(config.get("changes", [])):
-        fields(entry, f"change {index + 1}", {"old": str, "new": str}, {"package": str})
-    if config.get("bids"):
-        fields(config["bids"], "bids", {"package": str, "bids": list})
-        for index, entry in enumerate(config["bids"]["bids"]):
-            where = f"bid {index + 1}"
-            fields(entry, where, {"bidder": str, "doc": str})
-            if entry.get("price") is not None:
-                if type(entry["price"]) not in (int, float):
-                    raise InputError(f"{where} 'price' must be a number")
-                fields(entry, where, {"currency": str, "price_page": int, "price_quote": str})
-            if entry.get("lead_time_weeks_min") is not None:
-                for key in ("lead_time_weeks_min", "lead_time_weeks_max"):
-                    if type(entry.get(key)) not in (int, float):
-                        raise InputError(f"{where} '{key}' must be a number")
-                fields(entry, where, {"lead_time_page": int, "lead_time_quote": str}, {"lead_time_basis": str})
-                if entry.get("lead_time_basis", "unknown") not in ("approval", "order", "unknown"):
-                    raise InputError(f"{where} 'lead_time_basis' must be approval, order or unknown")
-
-
-def validate_manifest(config: object) -> None:
-    """Public check of a manifest's shape: the same one run_project applies before reading any document."""
-    if not isinstance(config, dict):
-        raise InputError("manifest must be an object")
-    _manifest_fields(config)
-
-
-def _project_reason(exc: Exception) -> str:
-    """Expose input field problems while keeping unexpected implementation details private."""
-    if isinstance(exc, InputError):
-        return _plain(str(exc))
-    if isinstance(exc, KeyError):
-        return _plain(f"manifest is missing '{exc.args[0]}'")
-    if isinstance(exc, ValidationError):
-        error = exc.errors(include_url=False, include_input=False)[0]
-        field = ".".join(str(part) for part in error["loc"]) or "value"
-        return _plain(f"manifest field '{field}': {error['msg']}")
-    return "project could not finish; check the manifest and document files"
 
 
 class ProjectStep(TypedDict):
@@ -758,7 +503,8 @@ def _attempt[T: ToolResult](empty: T, action: Callable[[], T]) -> T:
     """Contain preparation errors so independent project steps can continue."""
     try:
         return action()
-    except Exception as exc:  # noqa: BLE001 - contain preparation errors at the project boundary
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Contained service error")
         empty.error = _project_reason(exc)
         return empty
 
@@ -837,10 +583,7 @@ class _Project:
 
     def checks(self) -> None:
         """Read supplier and bid documents concurrently with the manifest context."""
-        try:
-            workers = max(1, int(os.environ.get("INTERLOCK_PROJECT_CONCURRENCY", "3")))
-        except ValueError:
-            workers = 3
+        workers = settings_config.project_concurrency()
         with ThreadPoolExecutor(max_workers=workers) as pool:
 
             def submit(name: str | None, doc: str) -> Future[SubmittalResult]:
@@ -920,6 +663,12 @@ class _Project:
         except InputError:
             return False
 
+    def screen_interfaces(self) -> InterfaceRun:
+        """Use identical settings for the initial and revised package screens."""
+        return check_interfaces(self.screen_records(self.packages), self.links,
+                                series_forbidden=self.config.get("series_forbidden", False),
+                                iec=self.config.get("iec", False), project=self.config.get("project", ""))
+
     def interfaces(self) -> None:
         """Screen declared connections, including placeholders for missing ratings."""
         self.links = [
@@ -927,13 +676,7 @@ class _Project:
         ]
         self.interface_run = self.save(
             "interfaces",
-            check_interfaces(
-                self.screen_records(self.packages),
-                self.links,
-                series_forbidden=self.config.get("series_forbidden", False),
-                iec=self.config.get("iec", False),
-                project=self.config.get("project", ""),
-            ),
+            self.screen_interfaces(),
         )
         self.screens = self.interface_run.results
 
@@ -947,13 +690,7 @@ class _Project:
         assert self.interface_run is not None
         current = self.save(
             "interfaces_current",
-            check_interfaces(
-                self.screen_records(self.packages),
-                self.links,
-                series_forbidden=self.config.get("series_forbidden", False),
-                iec=self.config.get("iec", False),
-                project=self.config.get("project", ""),
-            ),
+            self.screen_interfaces(),
         )
         if current.error:
             return chained
@@ -990,7 +727,7 @@ class _Project:
         """Repoint spec requirements or the findings supported by the old supplier document."""
         assert self.extracted is not None
         findings = [
-            {"id": f.requirement_id, "page": f.evidence.page, "quote": f.evidence.quote}
+            _finding_ref(f)
             for result in self.checked
             if not result.error and self.same_doc(result.doc, old_doc)
             for f in result.findings
@@ -1150,7 +887,8 @@ class _Project:
                 level=self.level,
             )
             self.summary["paths"].append(str(workbook))
-        except Exception:  # noqa: BLE001 - report storage must not crash a tool caller
+        except Exception:
+            logging.getLogger(__name__).exception("Contained service error")
             self.summary["steps"].append(
                 {"step": "interlock_report", "tool": "to_xlsx", "error": "workbook could not be written"}
             )
@@ -1166,7 +904,8 @@ class _Project:
                                            [dict(r) for r in self.summary.get("revisions", [])])
             report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths
             self.summary["results"] = {**results, "report": report}  # type: ignore[typeddict-item]
-        except Exception:  # noqa: BLE001 - a summary problem must not crash a tool caller
+        except Exception:
+            logging.getLogger(__name__).exception("Contained service error")
             self.summary["steps"].append({"step": "results", "tool": "run_project",
                                           "error": "results summary could not be built"})
 
@@ -1222,7 +961,8 @@ class _Project:
                 self.summary["error"],
             )
             path.write_text(_json(self.summary), encoding="utf-8")
-        except Exception:  # noqa: BLE001 - report storage must not crash a tool caller
+        except Exception:
+            logging.getLogger(__name__).exception("Contained service error")
             self.summary["error"] = "project summary could not be written"
         return
 
@@ -1230,15 +970,7 @@ class _Project:
 def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummary:
     """Run ordered specialist steps and save proof without raising to the caller."""
     started = time.perf_counter()
-    summary: ProjectSummary = {
-        "paths": [],
-        "steps": [],
-        "counts": {},
-        "cost_usd": 0.0,
-        "cost_known": True,
-        "seconds": 0.0,
-        "error": None,
-    }
+    summary = _empty_summary()
     project = _Project(summary)
     token = trace_token = None
     try:
@@ -1256,7 +988,8 @@ def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummar
         project.changes()
         project.bids()
         project.dates()
-    except Exception as exc:  # noqa: BLE001 - manifest errors use the summary error field
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Contained service error")
         summary["error"] = _project_reason(exc)
     finally:
         if project.dest is not None:
@@ -1297,7 +1030,7 @@ def list_documents(folder: str) -> DocumentList:
             raise InputError("folder outside allowed folders")
         path = Path(folder)
         resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
-        if not any(resolved.is_relative_to(root) for root in _doc_roots()):
+        if not inside(resolved, _doc_roots()):
             raise InputError("folder outside allowed folders")
         if not resolved.is_dir():
             raise InputError("folder not found")
@@ -1309,24 +1042,14 @@ def list_documents(folder: str) -> DocumentList:
                 title = next((line.strip() for line in "\n".join(pages[:1]).splitlines() if line.strip()), "")
                 out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": len(pages),
                                          "empty_pages": docs.empty_pages(pages), "title": title[:120]})
-            except Exception:  # noqa: BLE001 - one bad file must not hide the others
+            except Exception:
+                logging.getLogger(__name__).exception("Contained service error")
                 out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": 0, "empty_pages": [],
                                          "title": "could not be read as a PDF"})
-    except InputError as exc:
-        out["error"] = str(exc)
+    except (InputError, OSError) as exc:
+        logging.getLogger(__name__).exception("Document folder could not be listed")
+        out["error"] = str(exc) if isinstance(exc, InputError) else "document folder could not be read"
     return out
-
-
-class DocumentPackage(TypedDict):
-    name: str
-    type: str
-    submittal: NotRequired[str]
-    spec_section: NotRequired[str]
-
-
-class PackageLink(TypedDict):
-    from_package: str
-    to_package: str
 
 
 def check_documents(spec: str, packages: list[DocumentPackage], links: list[PackageLink] | None = None,
@@ -1335,40 +1058,36 @@ def check_documents(spec: str, packages: list[DocumentPackage], links: list[Pack
     """Run a project from PDFs: build and validate the manifest in code (as the UI's New project does),
     save it beside the run as project.json, and run it. Documents must be in allowed folders."""
     started = time.perf_counter()
-    failed: ProjectSummary = {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "cost_known": True,
-                              "seconds": 0.0, "error": None}
+    failed = _empty_summary()
     try:
-        manifest: dict[str, Any] = {"project": str(project or "")[:200] or Path(str(spec)).stem,
-                                    "spec": {"doc": resolve_doc(spec)}}
-        if spec_first_page is not None:
-            manifest["spec"]["first_page"] = spec_first_page
-        if spec_last_page is not None:
-            manifest["spec"]["last_page"] = spec_last_page
-        manifest["packages"] = []
-        for entry in packages or []:
-            if not isinstance(entry, dict):
-                raise InputError("each package must be an object")
-            row = {"name": str(entry.get("name", "")), "type": str(entry.get("type", "")),
-                   "spec_section": str(entry.get("spec_section") or entry.get("type", ""))}
-            if entry.get("submittal"):
-                row["submittal"] = resolve_doc(str(entry["submittal"]))
-            manifest["packages"].append(row)
-        if links:
-            manifest["links"] = [{"from": str(link.get("from_package", "")), "to": str(link.get("to_package", ""))}
-                                 for link in links]
-        validate_manifest(manifest)
-        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", manifest["project"]).strip("-.")[:40] or "project"
-        runs = Path(os.environ.get("INTERLOCK_RUNS", "runs")).resolve()
+        manifest = build_manifest(spec, packages, links, spec_first_page, spec_last_page, project)
+        name = slug(manifest["project"])
+        runs = settings_config.runs_dir()
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        dest, n = runs / f"{slug}-{stamp}", 1
+        dest, n = runs / f"{name}-{stamp}", 1
         while dest.exists():  # two calls in one second get two folders
             n += 1
-            dest = runs / f"{slug}-{stamp}-{n}"
+            dest = runs / f"{name}-{stamp}-{n}"
         dest.mkdir(parents=True)
         manifest_path = dest / "project.json"  # kept so the run can be reproduced with run_project
-        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        write_manifest(manifest_path, manifest)
     except (InputError, OSError) as exc:
         failed["error"] = _plain(str(exc)) if isinstance(exc, InputError) else "run folder could not be created"
         failed["seconds"] = time.perf_counter() - started
         return failed
     return run_project(manifest_path, dest)
+
+def _empty_summary() -> ProjectSummary:
+    """Fresh project accounting for both project entry points."""
+    return {"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0, "cost_known": True,
+            "seconds": 0.0, "error": None}
+
+def _finding_ref(finding: Finding) -> dict[str, Any]:
+    """Pass only the evidence fields consumed by change rules."""
+    assert finding.evidence is not None
+    return {"id": finding.requirement_id, "page": finding.evidence.page, "quote": finding.evidence.quote}
+
+def _study_request(results: list[InterfaceResult], project: str) -> str | None:
+    """Draft a request only when a screen calls for investigation."""
+    from interlock.export import study_update_request
+    return study_update_request(results, project) if any(r.state == "INVESTIGATE" for r in results) else None

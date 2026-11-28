@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { cn } from '../../lib/utils'
+import { cn } from '../../lib/utils.ts'
 
 // Hairline card: 1px border, radius 12, padding 20, a near-invisible lift in light mode.
 export function Card({ className, ...props }: ComponentProps<'section'>) {

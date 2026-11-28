@@ -1,4 +1,6 @@
-"""Typed MCP tools and the interlock command line, both backed by service."""
+"""MCP and CLI entry points sharing the audited service tools.
+
+Typed MCP tools and the interlock command line, both backed by service."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +14,7 @@ from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BeforeValidator
 
+from interlock import config as settings_config
 from interlock import service
 from interlock.schema import (
     Bid,
@@ -232,15 +235,13 @@ def cli(argv: list[str] | None = None) -> int:
                 mcp.run(transport="stdio")
             return 0
         if args.command == "ui":
-            import os
 
             import uvicorn
 
             from interlock import api
 
             allowed = [str(api.ROOT / "examples"), *map(str, args.allow)]
-            existing = os.environ.get("INTERLOCK_ALLOWED_DIRS", "")
-            os.environ["INTERLOCK_ALLOWED_DIRS"] = os.pathsep.join([*filter(None, existing.split(os.pathsep)), *allowed])
+            settings_config.allow(allowed)
             moved = api.sweep_uploads()
             if moved:
                 print(f"Moved {moved} upload folder(s) unused for {api.STALE_UPLOAD_DAYS} days to data/trash/")
@@ -274,7 +275,8 @@ def cli(argv: list[str] | None = None) -> int:
         proof = verify_run(args.directory)
         print(proof["summary"])
         return 2 if proof["failures"] else 0
-    except Exception as exc:  # noqa: BLE001 - CLI errors have a consistent exit code
+    except Exception as exc:
+        logging.getLogger(__name__).exception("CLI command could not finish")
         print(f"command error ({type(exc).__name__})")
         return 2
 

@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '../../lib/utils'
+import { cn } from '../../lib/utils.ts'
 
 const dot = 'before:size-1.5 before:shrink-0 before:rounded-full before:bg-current before:opacity-80'
 

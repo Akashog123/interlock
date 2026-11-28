@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { cn } from '../../lib/utils'
+import { cn } from '../../lib/utils.ts'
 
 const control = 'w-full rounded-md border border-input bg-card px-3 text-sm shadow-card transition-colors placeholder:text-faint hover:border-faint/60 focus-visible:border-ring disabled:opacity-60'
 

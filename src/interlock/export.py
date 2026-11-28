@@ -1,7 +1,8 @@
-"""Render checked tool results as a workbook or an engineer's update request."""
+"""Render checked tool results with shared screening vocabulary.
+
+Render checked tool results as a workbook or an engineer's update request."""
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -11,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
 from interlock.leveling import to_table
+from interlock.plain import BANNED as _BANNED
 from interlock.schema import (
     Bid,
     ChangeResult,
@@ -37,7 +39,6 @@ _COLORS = {
     "deviates": "FFEB9C", "INVESTIGATE": "FFEB9C",
     "missing": "D9D9D9", "needs_human": "D9D9D9", "INDETERMINATE": "D9D9D9",
 }
-_BANNED = re.compile(r"\b(?:unsafe|fails|violation|non-compliant)\b", re.IGNORECASE)
 
 
 

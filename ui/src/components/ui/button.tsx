@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Slot } from 'radix-ui'
-import { cn } from '../../lib/utils'
+import { cn } from '../../lib/utils.ts'
 
 // One filled primary per screen; everything else is secondary (outlined) or a quiet link.
 const buttonVariants = cva(
