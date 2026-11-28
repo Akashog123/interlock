@@ -1,0 +1,312 @@
+{"requirement": "G001", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G002", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Submittal procedure under another section; the data sheet says nothing about it."}
+{"requirement": "G003", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 7, "quote": "Enclosure dimensions", "why": "The data sheet shows overall dimensions (height, width, depth) in its dimension tables."}
+{"requirement": "G004", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 6, "quote": "Mechanical cable lug capacity", "why": "The data sheet shows the power cable connections (lug sizes and cables per phase)."}
+{"requirement": "G005", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Up to 600 Vac, 50 or 60 Hz", "why": "The data sheet shows the electrical ratings (voltage, frequency, amperes, withstand)."}
+{"requirement": "G006", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Up to 95 % relative, non-condensing", "why": "The data sheet shows environmental requirements (operating temperature; humidity/altitude where stated)."}
+{"requirement": "G007", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "Cummins is a registered trademark of Cummins Inc.", "why": "Cummins product; the spec's 'Cummings' is read as a misspelling of Cummins (judgement call, see notes)."}
+{"requirement": "G008", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G009", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "All switches are UL 1008 Listed", "why": "States all switches UL 1008 listed."}
+{"requirement": "G010", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "All switches comply with NEMA ICS 10.", "why": "States NEMA ICS 10 compliance for all switches."}
+{"requirement": "G011", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 5, "quote": "IEEE C62.41 (Category B3) and IEEE C62.45", "why": "Sheet cites IEEE C62.41/C62.45 surge testing (ANSI-approved IEEE standards) but never names ANSI; a related form that might count."}
+{"requirement": "G012", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "All switches comply with NFPA 20, 70, 99 and 110 (Level 1).", "why": "States NFPA 20/70/99/110 compliance."}
+{"requirement": "G013", "doc": "cummins_nas6613_bseries_bypass", "verdict": "deviates", "page": 12, "quote": "IBC® Coming Soon", "why": "IBC certification is listed as 'Coming Soon', i.e. not held at the sheet's issue date."}
+{"requirement": "G014", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 2, "quote": "mechanism is electrically operated and mechanically held", "why": "ATS mechanism electrically operated."}
+{"requirement": "G015", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 2, "quote": "mechanism is electrically operated and mechanically held", "why": "ATS mechanism mechanically held in both positions."}
+{"requirement": "G016", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 4, "quote": "Encapsulated contactor design", "why": "States an encapsulated contactor design in the power cassettes."}
+{"requirement": "G017", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "use any upstream overcurrent protective device to protect the transfer switch", "why": "Says an upstream overcurrent device protects the switch, which implies but does not state that the switch has no integral overcurrent protection."}
+{"requirement": "G018", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "rated for motor loads or total system load transfer", "why": "Rated for motor loads or total system load; 'total system load' might be what the spec calls 'Combination'."}
+{"requirement": "G019", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No tungsten lamp load rating stated."}
+{"requirement": "G020", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No electric discharge lamp rating stated."}
+{"requirement": "G021", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "rated for motor loads or total system load transfer", "why": "Motor-load rating is a related (inductive) form; 'inductive' is not named."}
+{"requirement": "G022", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No resistive load rating stated."}
+{"requirement": "G023", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Up to 600 Vac, 50 or 60 Hz", "why": "Rated up to 600 Vac, which covers a 480 V system (480 V is also a listed voltage code)."}
+{"requirement": "G024", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 9, "quote": "CBRF_A090-7 3-phase, 3-wire (no neutral)", "why": "Both phase choices offered (3-wire, 4-wire) are 3-phase."}
+{"requirement": "G025", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Up to 600 Vac, 50 or 60 Hz", "why": "Rated 50 or 60 Hz; 60 Hz is also the [STANDARD] frequency code."}
+{"requirement": "G026", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No interrupting capacity (percent of rating) stated."}
+{"requirement": "G027", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 9, "quote": "CBRF_A029-7 4-poles, switched neutral", "why": "4-pole is a selectable alternative; 3-pole is marked [STANDARD]."}
+{"requirement": "G028", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 9, "quote": "CBRF_A079-7 Closed transition", "why": "Closed transition is a selectable transfer mode; open transition/in-phase is marked [STANDARD]."}
+{"requirement": "G029", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 2, "quote": "are UL 1008 certified", "why": "Both ATS and bypass (BTS) mechanisms are UL 1008 certified."}
+{"requirement": "G030", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "All switches comply with NEMA ICS 10.", "why": "States NEMA ICS 10 compliance for all switches."}
+{"requirement": "G031", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 5, "quote": "IEEE C62.41 (Category B3) and IEEE C62.45", "why": "Sheet cites IEEE C62.41/C62.45 surge testing (ANSI-approved IEEE standards) but never names ANSI; a related form that might count."}
+{"requirement": "G032", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 12, "quote": "All switches comply with NFPA 20, 70, 99 and 110 (Level 1).", "why": "States NFPA 20/70/99/110 compliance."}
+{"requirement": "G033", "doc": "cummins_nas6613_bseries_bypass", "verdict": "deviates", "page": 12, "quote": "IBC® Coming Soon", "why": "IBC certification is listed as 'Coming Soon', i.e. not held at the sheet's issue date."}
+{"requirement": "G034", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 1, "quote": "draw-out automatic transfer switch", "why": "Combines a draw-out ATS with isolation mechanism."}
+{"requirement": "G035", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 4, "quote": "In the test position, the automatic switch power terminals are isolated, but the control receives power.", "why": "Control stays powered in the draw-out 'test' position, but the sheet does not tie this to bypass mode."}
+{"requirement": "G036", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 4, "quote": "In the test position, the automatic switch power terminals are isolated, but the control receives power.", "why": "A 'test' draw-out position exists, but testing the ATS while in bypass mode is not stated."}
+{"requirement": "G037", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 4, "quote": "In the isolated position, the automatic switch is completely isolated.", "why": "Isolated position completely isolates the ATS (unlike the test position where control keeps power)."}
+{"requirement": "G038", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Sheet says bypass needs no interior door opening, but says nothing about isolating without opening the door."}
+{"requirement": "G039", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 4, "quote": "transfer switch is isolated and removed", "why": "ATS can be isolated and removed."}
+{"requirement": "G040", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 4, "quote": "utilize the same innovative high performance power cassettes", "why": "ATS and bypass use the same power cassettes, implying equal ratings, but matching ratings are not stated."}
+{"requirement": "G041", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No voltage sensing settings stated (refers to the PC80 control sheet)."}
+{"requirement": "G042", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No time delay settings stated."}
+{"requirement": "G043", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No voltage sensing settings stated."}
+{"requirement": "G044", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No frequency sensing settings stated."}
+{"requirement": "G045", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "the load is automatically transferred back", "why": "Retransfers when the preferred source returns and stabilizes; voltage and frequency criteria are not stated."}
+{"requirement": "G046", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No time delay settings stated."}
+{"requirement": "G047", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G048", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 1, "quote": "fully featured microprocessor-based control", "why": "PowerCommand 80 microprocessor-based control with display."}
+{"requirement": "G049", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Password protection not stated."}
+{"requirement": "G050", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "Door-mounted controls are field", "why": "Controls are door-mounted; that they are operable with the door closed is not stated."}
+{"requirement": "G051", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 3, "quote": "Modbus® RS485 and TCP/IP communications", "why": "Integrated Modbus RS485 (open protocol)."}
+{"requirement": "G052", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 3, "quote": "Modbus® RS485 and TCP/IP communications", "why": "Modbus RS485 integrated."}
+{"requirement": "G053", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 3, "quote": "power event history, and source statistics", "why": "Event logging, power event history and source statistics."}
+{"requirement": "G054", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G055", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No exerciser stated."}
+{"requirement": "G056", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No exerciser stated."}
+{"requirement": "G057", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No test switch stated."}
+{"requirement": "G058", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 9, "quote": "CBRF_A077-7 Open transition/in-phase [STANDARD]", "why": "Open transition/in-phase is the standard transfer mode."}
+{"requirement": "G059", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "In-phase angle window not stated."}
+{"requirement": "G060", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G061", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G062", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "signals the generator set to start", "why": "Control signals the generator to start; a start contact closing on normal failure is not described."}
+{"requirement": "G063", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G064", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G065", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G066", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Two isolated contacts (one for each source) indicating switch position", "why": "One N.O. contact per source, closes to indicate connection."}
+{"requirement": "G067", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 5, "quote": "Rated at 10 A continuous", "why": "10 A continuous."}
+{"requirement": "G068", "doc": "cummins_nas6613_bseries_bypass", "verdict": "deviates", "page": 5, "quote": "250 Vac maximum", "why": "Auxiliary contacts rated 250 Vac maximum, below 480 V."}
+{"requirement": "G069", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Contact frequency rating not stated."}
+{"requirement": "G070", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "Door-mounted controls are field", "why": "Controls are door-mounted; test switches, status lights and a hinged door are not itemised."}
+{"requirement": "G071", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "plug-and-play control with minimized point-to-point connections", "why": "Plug-and-play control connections; a flexible harness is not stated."}
+{"requirement": "G072", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No source-available contact stated."}
+{"requirement": "G073", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "No source-available contact stated."}
+{"requirement": "G074", "doc": "cummins_nas6613_bseries_bypass", "verdict": "deviates", "page": 5, "quote": "Contacts are normally open", "why": "Position contacts are normally open (form A), not form C."}
+{"requirement": "G075", "doc": "cummins_nas6613_bseries_bypass", "verdict": "deviates", "page": 5, "quote": "Contacts are normally open", "why": "Position contacts are normally open (form A), not form C."}
+{"requirement": "G076", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G077", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G078", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 1, "quote": "LED backlit colored LCD display", "why": "Colour LCD display."}
+{"requirement": "G079", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Character capacity not stated."}
+{"requirement": "G080", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "tactile-feel soft-buttons", "why": "Soft buttons, a related form that might count as a keypad."}
+{"requirement": "G081", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Display content for ATS position/source availability not stated."}
+{"requirement": "G082", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G083", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G084", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G085", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 4, "quote": "Bypass of the automatic switch is accomplished with permanently mounted, mechanically operated devices", "why": "Manual bypass switch bypasses the ATS power path; an override switch for the automatic controls is not stated."}
+{"requirement": "G086", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 3, "quote": "Modbus® RS485 and TCP/IP communications", "why": "TCP/IP communications (normally Ethernet), but Ethernet is not named."}
+{"requirement": "G087", "doc": "cummins_nas6613_bseries_bypass", "verdict": "complies", "page": 9, "quote": "CBRF_B001-7 Type 1: Indoor use, provides some protection against dirt (similar to IEC type IP30) [STANDARD]", "why": "Type 1 is the standard cabinet."}
+{"requirement": "G088", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Finish colour not stated."}
+{"requirement": "G089", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G090", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G091", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G092", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G093", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G094", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G095", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G096", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G097", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G098", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G099", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G100", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G101", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G102", "doc": "cummins_nas6613_bseries_bypass", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G103", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 1, "quote": "1200 A - 3000 A", "why": "Offered 1200-3000 A; the required continuous rating is on the drawings, which are not in the set."}
+{"requirement": "G104", "doc": "cummins_nas6613_bseries_bypass", "verdict": "unclear", "page": 6, "quote": "All 0.05 seconds (3-cycle) ratings are the short-circuit WCR.", "why": "3-cycle WCR 100-150 kA by frame; the available fault current is on the one-line drawing, which is not in the set."}
+{"requirement": "G001", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G002", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Submittal procedure under another section; the data sheet says nothing about it."}
+{"requirement": "G003", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 9, "quote": "Dimensions - transfer switch in UL type 1 enclosure", "why": "The data sheet shows overall dimensions (height, width, depth) in its dimension tables."}
+{"requirement": "G004", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 8, "quote": "Transfer switch lug capacities", "why": "The data sheet shows the power cable connections (lug sizes and cables per phase)."}
+{"requirement": "G005", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "600 VAC, 50 or 60 Hz.", "why": "The data sheet shows the electrical ratings (voltage, frequency, amperes, withstand)."}
+{"requirement": "G006", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "Up to 95% relative, non-condensing", "why": "The data sheet shows environmental requirements (operating temperature; humidity/altitude where stated)."}
+{"requirement": "G007", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 12, "quote": "Cummins is a registered trademark of Cummins Inc.", "why": "Cummins product; the spec's 'Cummings' is read as a misspelling of Cummins (judgement call, see notes)."}
+{"requirement": "G008", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G009", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 12, "quote": "All switches are UL 1008 Listed", "why": "States all switches UL 1008 listed."}
+{"requirement": "G010", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 12, "quote": "All switches comply with NEMA ICS 10.", "why": "States NEMA ICS 10 compliance for all switches."}
+{"requirement": "G011", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 2, "quote": "IEEE C62.41 (Category B3) and IEEE C62.45", "why": "Sheet cites IEEE C62.41/C62.45 surge testing (ANSI-approved IEEE standards) but never names ANSI; a related form that might count."}
+{"requirement": "G012", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 12, "quote": "All switches comply with NFPA 70, 99 and 110 (Level 1).", "why": "States NFPA 70/99/110 compliance."}
+{"requirement": "G013", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "A080 Seismic certification", "why": "Only an optional 'seismic certification' (A080) is offered; IBC 2009 is not named."}
+{"requirement": "G014", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "electrically operated and mechanically held", "why": "Transfer mechanism electrically operated."}
+{"requirement": "G015", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "electrically operated and mechanically held", "why": "Mechanically held in both source positions."}
+{"requirement": "G016", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Contactor type is not stated (only a linear-actuator mechanism)."}
+{"requirement": "G017", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 6, "quote": "OTPC transfer switches must be protected by circuit breakers or fuses", "why": "Says the switch must be protected by breakers or fuses, which implies but does not state that it has no integral overcurrent protection."}
+{"requirement": "G018", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "rated for motor loads or total system load transfer", "why": "Rated for motor loads or total system load; 'total system load' might be what the spec calls 'Combination'."}
+{"requirement": "G019", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "Tungsten loads not to exceed 30%", "why": "Tungsten loads allowed only up to 30% of switch rating; whether that limited rating meets the spec is a judgement call."}
+{"requirement": "G020", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "No electric discharge lamp rating stated."}
+{"requirement": "G021", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "rated for motor loads or total system load transfer", "why": "Motor-load rating is a related (inductive) form; 'inductive' is not named."}
+{"requirement": "G022", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "No resistive load rating stated."}
+{"requirement": "G023", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "600 VAC, 50 or 60 Hz.", "why": "Rated 600 VAC, which covers a 480 V system (R026 480 V is a listed voltage)."}
+{"requirement": "G024", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "A042 Three Phase, 3-wire or 4-wire", "why": "Three-phase is one selectable system option (single phase A041 also offered below 1200 A)."}
+{"requirement": "G025", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "600 VAC, 50 or 60 Hz.", "why": "Rated 50 or 60 Hz."}
+{"requirement": "G026", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "No interrupting capacity stated."}
+{"requirement": "G027", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "A029 Poles - 4 (switched neutral)", "why": "4-pole is one of two selectable pole configurations."}
+{"requirement": "G028", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 3, "quote": "Closed transition is only available as an option on OTPC models from 1000-4000 amps", "why": "Closed transition is only an option, and only 1000-4000 A."}
+{"requirement": "G029", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G030", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G031", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G032", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G033", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G034", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G035", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G036", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G037", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G038", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G039", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G040", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G041", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 4, "quote": "Dropout: 75% to 98% of pickup setting", "why": "Normal undervoltage pickup 85-100% of nominal, dropout 75-98% of pickup, so a dropout at 80% of nominal can be set (e.g. 90% x 89%)."}
+{"requirement": "G042", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 4, "quote": "Transfer normal to emergency: 0 to 120 sec", "why": "Adjustable 0-120 s, which covers 0-60 s."}
+{"requirement": "G043", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 4, "quote": "Pickup: 85% to 100% of nominal voltage", "why": "Emergency (1-phase L1 / 3-phase L2) undervoltage pickup adjustable 85-100%, covers 90%."}
+{"requirement": "G044", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 4, "quote": "Pickup: ±5% to ±20% of nominal frequency", "why": "Frequency pickup ±5-20% would allow 95%, but the sheet does not say which source the frequency sensing monitors."}
+{"requirement": "G045", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "returns the load to the primary power source when the utility returns and stabilizes", "why": "Retransfer on utility return is stated; frequency monitoring of the normal source is not."}
+{"requirement": "G046", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 4, "quote": "Re-transfer emergency to normal: 0 to 30 min", "why": "Adjustable 0-30 min = 0-1800 s."}
+{"requirement": "G047", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Override buttons bypass delays for system checkout; bypassing the retransfer delay automatically when the emergency source fails is not stated."}
+{"requirement": "G048", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 3, "quote": "PowerCommand controls are microprocessor based", "why": "Microprocessor-based control developed for ATS operation."}
+{"requirement": "G049", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 5, "quote": "Password protection limits access to adjustments to authorized personnel", "why": "Password protection is on the digital display, which is optional with Level 1 and standard only with Level 2 control."}
+{"requirement": "G050", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "Door-mounted controls are field-programmable", "why": "Controls are door-mounted; that they are operable with the door closed is not stated."}
+{"requirement": "G051", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "M031 LonWorks network communications module (FTT-10)", "why": "LonWorks communication is via an optional module (M031)."}
+{"requirement": "G052", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "RS-485 not stated (only optional LonWorks FTT-10)."}
+{"requirement": "G053", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 4, "quote": "Date/time-stamped event recording: 50 events", "why": "Events are recorded, but the digital display to view them is optional with Level 1 control."}
+{"requirement": "G054", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 3, "quote": "On-board battery maintains the real-time clock setting", "why": "On-board battery maintains the real-time clock."}
+{"requirement": "G055", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 4, "quote": "Programmable genset exerciser: One event/schedule with or w/o load", "why": "Exerciser with or without load."}
+{"requirement": "G056", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Exercise schedule interval (weekly) not stated."}
+{"requirement": "G057", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 4, "quote": "Test/exercise/override buttons", "why": "Test buttons exist; Test-Load-No Load positions are not stated."}
+{"requirement": "G058", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 3, "quote": "Initiates open transition transfer when in-phase monitor senses both sources are in phase", "why": "In-phase monitor exists, but open transition/in-phase is one of three selectable transfer modes."}
+{"requirement": "G059", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "In-phase angle window not stated."}
+{"requirement": "G060", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G061", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G062", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "signals generator set startup", "why": "Switch signals generator startup; a start contact closing on normal failure is not described."}
+{"requirement": "G063", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G064", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G065", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G066", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "Two isolated contacts (one for each source) indicating switch position", "why": "One N.O. contact per source, closes to indicate connection."}
+{"requirement": "G067", "doc": "cummins_otpc_s1270", "verdict": "complies", "page": 2, "quote": "Rated at 10 amps Continuous", "why": "10 A continuous."}
+{"requirement": "G068", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "contacts rated 10 amps at 600 VAC", "why": "Standard auxiliary contacts are 250 VAC max (deviates); optional auxiliary relays rated 10 A at 600 VAC would comply."}
+{"requirement": "G069", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Contact frequency rating not stated."}
+{"requirement": "G070", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "Door-mounted controls are field-programmable", "why": "Controls are door-mounted; test switches, status lights and a hinged door are not itemised."}
+{"requirement": "G071", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "Single-plug harness connection", "why": "A single-plug harness is stated; that it is flexible and runs control panel to switch is not."}
+{"requirement": "G072", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 5, "quote": "source 1 connected/available", "why": "Source-available relay output only with the optional relay signal module (M023); form not stated."}
+{"requirement": "G073", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 5, "quote": "source 2 connected/available", "why": "Source-available relay output only with the optional relay signal module (M023); form not stated."}
+{"requirement": "G074", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "L103 24 VDC coil - normal position", "why": "Standard position contacts are N.O. only; optional auxiliary relays (2 N.O. + 2 N.C.) would provide changeover contacts."}
+{"requirement": "G075", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "L102 24 VDC coil - emergency position", "why": "Standard position contacts are N.O. only; optional auxiliary relays (2 N.O. + 2 N.C.) would provide changeover contacts."}
+{"requirement": "G076", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G077", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "re-transfer inhibit", "why": "Re-transfer inhibit is an optional terminal block (N020)."}
+{"requirement": "G078", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Display technology not stated."}
+{"requirement": "G079", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G080", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Only test/exercise/override function buttons are stated; no keypad is described."}
+{"requirement": "G081", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 3, "quote": "LED lamps indicate source availability, source connected", "why": "Shown by LED lamps, not stated on the display."}
+{"requirement": "G082", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 4, "quote": "Same functions as above, for preferred and alternate source", "why": "Preferred/alternate source only for utility-to-utility application."}
+{"requirement": "G083", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "re-transfer inhibit", "why": "Re-transfer inhibit is an optional terminal block (N020)."}
+{"requirement": "G084", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G085", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Override buttons bypass time delays; a switch that bypasses the automatic transfer controls is not stated."}
+{"requirement": "G086", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "No Ethernet; only optional LonWorks."}
+{"requirement": "G087", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 11, "quote": "B001 Type 1: Indoor use", "why": "Type 1 is one of six selectable enclosures."}
+{"requirement": "G088", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Finish colour not stated."}
+{"requirement": "G089", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G090", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G091", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G092", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G093", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G094", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G095", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G096", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G097", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G098", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G099", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G100", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G101", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G102", "doc": "cummins_otpc_s1270", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G103", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 1, "quote": "40 - 4000 Amp", "why": "Offered 40-4000 A; the required continuous rating is on the drawings, which are not in the set."}
+{"requirement": "G104", "doc": "cummins_otpc_s1270", "verdict": "unclear", "page": 7, "quote": "3-cycle ratings", "why": "3-cycle WCR 25-100 kA by rating; the available fault current is on the one-line drawing, which is not in the set."}
+{"requirement": "G001", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G002", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Submittal procedure under another section; the data sheet says nothing about it."}
+{"requirement": "G003", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 4, "quote": "UNIT DIMENSIONS", "why": "The data sheet shows overall dimensions (height, width, depth) in its dimension tables."}
+{"requirement": "G004", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 4, "quote": "Load Side, Normal and Standby Source", "why": "The data sheet shows the power cable connections (lug sizes and cables per phase)."}
+{"requirement": "G005", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "Up to 600 VAC, 50/60 Hz", "why": "The data sheet shows the electrical ratings (voltage, frequency, amperes, withstand)."}
+{"requirement": "G006", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 2, "quote": "Operating Temperature -4 ° to 158 °F", "why": "The data sheet shows environmental requirements (operating temperature; humidity/altitude where stated)."}
+{"requirement": "G007", "doc": "generac_psts_1600_5000a_ct", "verdict": "deviates", "page": 5, "quote": "Generac Power Systems, Inc.", "why": "Manufacturer is Generac, not the listed manufacturer; acceptable only through the 2.01.B substitution process."}
+{"requirement": "G008", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Contract/procurement process item; the data sheet says nothing about it."}
+{"requirement": "G009", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "UL1008 Listed", "why": "Cover bullet states UL 1008 listed."}
+{"requirement": "G010", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "NEMA ICS10, MG1, 250, ICS6, AB1", "why": "NEMA ICS10/250 listed in the Codes and Standards box under the caveat 'Not all codes and standards apply to all configurations', so it cannot be confirmed for the offered configuration."}
+{"requirement": "G011", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "ANSI C62.41", "why": "ANSI C62.41 listed in the Codes and Standards box under the caveat 'Not all codes and standards apply to all configurations', so it cannot be confirmed for the offered configuration."}
+{"requirement": "G012", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "NFPA 37, 70, 99, 110", "why": "NFPA 70/110 listed in the Codes and Standards box under the caveat 'Not all codes and standards apply to all configurations', so it cannot be confirmed for the offered configuration."}
+{"requirement": "G013", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "IBC 2009, CBC 2010, IBC 2012", "why": "IBC 2009 listed in the Codes and Standards box under the caveat 'Not all codes and standards apply to all configurations', so it cannot be confirmed for the offered configuration."}
+{"requirement": "G014", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Operating method of the transfer mechanism is not stated."}
+{"requirement": "G015", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Whether the mechanism is mechanically held is not stated."}
+{"requirement": "G016", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 3, "quote": "Drawout Power Case Switch or Breaker is Optional", "why": "Power Frame / power-case switch construction (breaker optional); whether this counts as contactor type is a judgement call."}
+{"requirement": "G017", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 3, "quote": "Drawout Power Case Switch or Breaker is Optional", "why": "A breaker (integral overcurrent) version is optional; the standard device is not stated either way."}
+{"requirement": "G018", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No load-type ratings stated."}
+{"requirement": "G019", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No load-type ratings stated."}
+{"requirement": "G020", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No load-type ratings stated."}
+{"requirement": "G021", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No load-type ratings stated."}
+{"requirement": "G022", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No load-type ratings stated."}
+{"requirement": "G023", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "Up to 600 VAC, 50/60 Hz", "why": "Rated up to 600 VAC, which covers a 480 V system."}
+{"requirement": "G024", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Three Phase Under and Over Voltage Sensing on Normal and Emergency Sources", "why": "Three-phase sensing and 3/4 poles imply three-phase, but the switch rating is not stated as three-phase and sensing is selectable single or three phase."}
+{"requirement": "G025", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "Up to 600 VAC, 50/60 Hz", "why": "Rated 50/60 Hz."}
+{"requirement": "G026", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No interrupting capacity stated."}
+{"requirement": "G027", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "3 or 4 Poles", "why": "Offered as 3 or 4 poles; which is supplied is a configuration choice."}
+{"requirement": "G028", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "An automatic closed transition transfer switch (make-before-break)", "why": "The product is a closed-transition switch."}
+{"requirement": "G029", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G030", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G031", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G032", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G033", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G034", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Drawout Construction", "why": "Drawout construction is listed under CONFIGURABLE OPTIONS (p2, confirmed on the rendered page), not as standard; no bypass/isolation switch is offered."}
+{"requirement": "G035", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G036", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G037", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G038", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G039", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Drawout Construction", "why": "A drawout (removable) switch is only a configurable option (p2); an isolation mode is not described."}
+{"requirement": "G040", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Spec 2.03 calls for an automatic transfer switch with bypass/isolation switch; this sheet offers a plain ATS and says nothing about a bypass/isolation switch or this property of it."}
+{"requirement": "G041", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Under-voltage sensing on normal is listed with no setpoint range."}
+{"requirement": "G042", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No transfer time delay range stated."}
+{"requirement": "G043", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Emergency voltage sensing is listed with no setpoint range."}
+{"requirement": "G044", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Frequency sensing on emergency is listed with no setpoint range."}
+{"requirement": "G045", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Automatic retransfer criteria are not stated."}
+{"requirement": "G046", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "No retransfer time delay range stated."}
+{"requirement": "G047", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "'Bypass Timers' is a control input that bypasses timers on command; bypassing the retransfer delay automatically when the emergency source fails is not stated."}
+{"requirement": "G048", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "programming, routine operation, data presentation, and setting adjustments", "why": "The standard ATC-900 controller's colour display handles programming, routine operation, data presentation and setting adjustments."}
+{"requirement": "G049", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Password protection not stated."}
+{"requirement": "G050", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Controller location/access not stated."}
+{"requirement": "G051", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 1, "quote": "Standard features include Modbus® RTU", "why": "Modbus RTU (open protocol) standard."}
+{"requirement": "G052", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "Standard features include Modbus® RTU", "why": "Modbus RTU is usually carried on RS-485, but the physical interface is not stated."}
+{"requirement": "G053", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 2, "quote": "Event Logging and Recording 450 Time-Stamped Events", "why": "450 time-stamped event log."}
+{"requirement": "G054", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Time-stamped events imply a clock; battery backup not stated."}
+{"requirement": "G055", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "'Programmable Plant Exerciser' listed; load/no-load selection not stated."}
+{"requirement": "G056", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Exercise schedule interval not stated."}
+{"requirement": "G057", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "System TEST Pushbutton", "why": "A test pushbutton exists; Test-Load-No Load positions are not stated."}
+{"requirement": "G058", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "phase angles must be within 8 electrical degrees", "why": "Only a closed-transition sync check is described; no in-phase monitor for open transfer (it falls back to open transition on sync failure)."}
+{"requirement": "G059", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "phase angles must be within 8 electrical degrees", "why": "8 degrees applies to closed-transition sync, not an in-phase monitor for open transfer."}
+{"requirement": "G060", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G061", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G062", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Engine Start Contact Status", "why": "An engine start contact status output implies a start contact; its operation is not described."}
+{"requirement": "G063", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G064", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Start contact rating not stated."}
+{"requirement": "G065", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G066", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 2, "quote": "Source-1 Position, 1-N.O. and 1-N.C.", "why": "Source-1 and Source-2 position contacts (1 N.O. + 1 N.C. each)."}
+{"requirement": "G067", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Contact ratings not stated."}
+{"requirement": "G068", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Contact ratings not stated."}
+{"requirement": "G069", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Contact ratings not stated."}
+{"requirement": "G070", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Mounting of controls not stated."}
+{"requirement": "G071", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G072", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Source-1 Present, 1-N.O. and 1-N.C.", "why": "1 N.O. + 1 N.C. source-available contact; form C (common changeover) is not stated."}
+{"requirement": "G073", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Source-2 Present, 1-N.O. and 1-N.C.", "why": "1 N.O. + 1 N.C. source-available contact; form C is not stated."}
+{"requirement": "G074", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Source-1 Position, 1-N.O. and 1-N.C.", "why": "1 N.O. + 1 N.C. position contact; form C is not stated."}
+{"requirement": "G075", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Source-2 Position, 1-N.O. and 1-N.C.", "why": "1 N.O. + 1 N.C. position contact; form C is not stated."}
+{"requirement": "G076", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 2, "quote": "Emergency Inhibit", "why": "Emergency Inhibit is a standard control input function."}
+{"requirement": "G077", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Manual Retransfer On/Off", "why": "Manual retransfer on/off holds the load on emergency, a related form of inhibiting retransfer."}
+{"requirement": "G078", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Display technology not stated ('color display')."}
+{"requirement": "G079", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G080", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Not stated."}
+{"requirement": "G081", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Mimic Diagram with Source Available and Connected LED Indication", "why": "Mimic diagram with LED indication; whether it is on the display is unclear."}
+{"requirement": "G082", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Preferred Source Selection", "why": "Preferred source selection input, a related form."}
+{"requirement": "G083", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Manual Retransfer On/Off", "why": "Manual retransfer on/off holds the load on emergency, a related form of inhibiting retransfer."}
+{"requirement": "G084", "doc": "generac_psts_1600_5000a_ct", "verdict": "complies", "page": 2, "quote": "Emergency Inhibit", "why": "Emergency Inhibit is a standard control input function."}
+{"requirement": "G085", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Maintenance Selector Switch", "why": "Maintenance selector switch is a configurable option."}
+{"requirement": "G086", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 2, "quote": "Ethernet Connectivity", "why": "Ethernet connectivity is a configurable option."}
+{"requirement": "G087", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "NEMA 1 or 3R", "why": "NEMA 1 or 3R is a configuration choice."}
+{"requirement": "G088", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Finish colour not stated."}
+{"requirement": "G089", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G090", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G091", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G092", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G093", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G094", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 4, "quote": "Seismic mounting brace adds an additional 3 inches", "why": "A seismic mounting brace is mentioned in the dimension notes; whether it is supplied, and that it is seismically engineered for this installation, is not stated."}
+{"requirement": "G095", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G096", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G097", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G098", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G099", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G100", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G101", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G102", "doc": "generac_psts_1600_5000a_ct", "verdict": "missing", "why": "Installation/field item; the data sheet says nothing about it."}
+{"requirement": "G103", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 1, "quote": "1,600 – 5,000 A", "why": "Offered 1,600-5,000 A; the required continuous rating is on the drawings, which are not in the set."}
+{"requirement": "G104", "doc": "generac_psts_1600_5000a_ct", "verdict": "unclear", "page": 5, "quote": "3 Cycle 600 V (kA)", "why": "3-cycle WCR 100 kA at 600 V; the available fault current is on the one-line drawing, which is not in the set."}

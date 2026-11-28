@@ -1,0 +1,11 @@
+{
+  "project": "OSU transfer switch (public spec) against three ATS data sheets",
+  "spec": {"doc": "osu_263600_transfer_switches", "first_page": 1, "last_page": 4},
+  "packages": [
+    {"name": "ats_cummins_b", "type": "ats", "spec_section": "transfer", "submittal": "cummins_nas6613_bseries_bypass"},
+    {"name": "ats_generac", "type": "ats", "spec_section": "transfer", "submittal": "generac_psts_1600_5000a_ct"},
+    {"name": "ats_cummins_otpc", "type": "ats", "spec_section": "transfer", "submittal": "cummins_otpc_s1270"}
+  ],
+  "links": [],
+  "gold": "."
+}
