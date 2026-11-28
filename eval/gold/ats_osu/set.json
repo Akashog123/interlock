@@ -2,7 +2,7 @@
   "set": "ats_osu",
   "blind": true,
   "labelled_by": "AI draft from the PDFs only, before any Interlock run",
-  "checked_by": "independent AI review (Claude Opus), every row read against the PDFs",
+  "checked_by": "Interlock team, 29 Nov: AI-assisted review of every row against the PDFs; 104 rows fixed with reasons (CHECK_ats_osu.xlsx)",
   "date": "2026-11-29",
   "code_at": "f7747de",
   "spec": {
