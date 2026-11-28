@@ -213,7 +213,12 @@ assert.match(scoreTable(proofHtml), /see per-tool table/)
 assert.match(scoreTable(proofHtml), /A4<\/td><td[^>]*>Dangerous errors<\/td><td[^>]*>0<\/td>/, 'A4 is a count, not a percentage')
 assert.doesNotMatch(scoreTable(proofHtml), /\[object Object\]|cost_usd|check_changes/)
 assert.match(scoreTable(proofHtml), /bg-pill-neutral[^>]*data-score-status="PASS">PASS/)
-assert.match(scoreTable(proofHtml), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/)
+// The demo set is synthetic, so T2 is shown but not scored, with the reason under its name.
+assert.match(scoreTable(proofHtml), /Confidence reliability<p[^>]*>synthetic set: calibration is scored on real labels only<\/p>/)
+assert.match(scoreTable(proofHtml), /data-score-status="not run"[^>]*>not run/)
+const failedRun = structuredClone(decoded.data)
+failedRun.steps.scorecard.metrics.A3.status = 'FAIL'
+assert.match(scoreTable(renderRun(failedRun)), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/, 'a failed row is shown as negative')
 assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*70%/)
 assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)

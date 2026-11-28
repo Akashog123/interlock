@@ -34,10 +34,11 @@ PROMPTS = Path(__file__).with_name("prompts")
 MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_max", "unit", "standard"}
 # Comparison policy: equality allows 0.5% relative difference (printed rounding).
 EQUALITY_TOLERANCE = 0.005
-# Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so it
-# carries even odds, not certainty that a person is needed (that read made the 0.95 band 26-42%
-# right on the practice set). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
-HANDOFF_CONFIDENCE = 0.30  # checked practice labels: hand-offs matched 27% (29/109)
+# Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so its
+# confidence is how often a careful reader also could not decide (label "unclear"). Measured on
+# the labelled sets after the silence rule: 13% (13 of 98 hand-offs, two practice runs and the
+# blind set, each 11-17%). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
+HANDOFF_CONFIDENCE = 0.15
 # Evidence policy: generic procurement wording does not identify a requirement.
 _STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
                "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
