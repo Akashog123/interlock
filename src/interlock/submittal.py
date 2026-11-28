@@ -194,6 +194,7 @@ def _bare_number(value: str | None, unit: str | None) -> str | None:
     """Store "3000 kVA" or "13.8 kV delta" as the verified number alone, as the evidence contract expects.
     Trimmed only when the value starts with its one number and reads as the same quantity as that number
     in the stated unit ("13.8 kV" with unit "V" is kept as written); signs, ranges and fractions are kept."""
+    value = re.sub(r"^\s*" + units.CEILING_PREFIX, "", value or "", flags=re.IGNORECASE) if value else value
     match = _LEADING_NUMBER.fullmatch(value or "")
     if not match or value is None:
         return value
@@ -211,7 +212,7 @@ def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = T
     cite = Cite.model_construct(doc=doc, page=candidate.page or 0, quote=candidate.quote)
     if numeric and (candidate.value is None or not candidate.unit):
         raise ValueError("value or unit is missing")
-    check = evidence.check_cite(cite, pages, candidate.value if numeric else None,
+    check = evidence.check_cite(cite, pages, _bare_number(candidate.value, candidate.unit) if numeric else None,
                                 candidate.unit if numeric else None, section)
     if not check.ok:
         raise ValueError(check.reason)
@@ -280,16 +281,36 @@ def _standard_pattern(designation: str) -> str | None:
 # "UL 891 label optional", "testing to IEEE C57.12.90 at extra cost").
 _DENIED = re.compile(r"\b(?:not|no|without|never|excluded|excluding|except|none|n/a|unavailable|optional|"
                      r"by others|extra cost|additional cost|upon request|on request|if required|pending)\b|n't\b")
-# Words that put a feature outside the standard scope of supply. Used only for a model's positive
-# words reading, so "PMG available as an option" is not read as the standard design.
-_OPTIONAL = re.compile(r"\b(?:options?|optional|available|kits?|extra cost|additional cost|upon request|"
-                       r"on request|if required)\b")
+# Scope qualifiers exclude application classes and ordinary availability statements.
+_OPTIONAL = re.compile(r"\b(?:options?|optional(?!\s+standby\b)|kits?|extra cost|additional cost|upon request|"
+                       r"on request|configurable option|available(?:\s+\w+){0,3}\s+"
+                       r"(?:options?|optionally|as an option|with option))\b")
+# A spec can defer a value to another design document, including a bare "as scheduled".
+_DRAWINGS = re.compile(
+    r"\b(?:(?:as|where)\s+(?:indicated|shown|scheduled|specified)|"
+    r"(?:indicated|shown|scheduled|specified))\b"
+    r"(?:\s+(?:on|in)\s+(?:the\s+)?(?:drawings?|plans?|one[- ]line(?:\s+drawings?)?|schedules?)\b|"
+    r"[^.;:\n]{0,100}?\s+(?:on|in)\s+(?:the\s+)?(?:drawings?|plans?|one[- ]line(?:\s+drawings?)?|schedules?)\b)"
+    r"|\b(?:as|where)\s+scheduled\b"
+)
 # A standard counts as met by code only when the text affirms it: a listing or certification claim,
 # a compliance verb, or a "Standards:" / "Certifications:" line on a data sheet.
 _AFFIRMED = re.compile(r"\b(?:listed|labell?ed|certified|certification|complies|comply|compliant|compliance|"
                        r"conforms?|conformance|conforming|meets?|in accordance with|according to|per|"
                        r"built to|designed to|tested to|manufactured to|rated to|approved|"
                        r"standards?|certifications?|listings?|approvals?)\b")
+
+
+def _drawings_deferred(quote: str) -> bool:
+    """Only a value deferred in its own sentence needs the missing design document."""
+    value = re.compile(r"\b(?:rating|current|capacity|size|voltage|amperes|amps|ka|kva|withstand|"
+                       r"fault|setting|length|quantity|number)\b")
+    for sentence in re.split(r"[.;\n]", docs.norm(quote)):
+        match = _DRAWINGS.search(sentence)
+        if match and (value.search(sentence[:match.start()]) or
+                      re.match(r"^\s*[a-z][\w /()-]*:\s*$", sentence[:match.start()])):
+            return True
+    return False
 
 
 def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
@@ -385,12 +406,57 @@ def _compare(req: Requirement, actual: float) -> tuple[bool, str]:
     raise ValueError("numeric operator is not supported")
 
 
+def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candidate
+                 ) -> tuple[bool, str, Evidence] | None:
+    """Compare printed dual frequencies or range endpoints, with independently checked evidence."""
+    target = req.unit or ""
+    quantities = [q for q in units.parse(candidate.quote)
+                  if q.unit and units.convert(1, q.unit, target) is not None]
+    if len(quantities) != 1:
+        return None
+    quantity = quantities[0]
+    ratings = quantity.extra.get("hz_set")
+    if (req.operator == "=" and quantity.dim == "frequency" and ratings
+            and any(q.extra.get("hz_set") == ratings for line in candidate.quote.splitlines()
+                    for q in units.parse(line))):
+        required = _scalar(req.value, req.unit, target)
+        endpoint = required if required in ratings else ratings[0]
+        cite = _checked(candidate.model_copy(update={"value": f"{endpoint:g}", "unit": "Hz"}), doc, pages)
+        return required in ratings, "rated for " + " and ".join(f"{v:g}" for v in ratings) + " Hz", cite
+    if (req.operator == "range" and quantity.low is not None and quantity.high is not None
+            and quantity.reason == "range has no nominal value"):
+        assert quantity.unit is not None
+        low = units.convert(quantity.low, quantity.unit, target)
+        high = units.convert(quantity.high, quantity.unit, target)
+        assert low is not None and high is not None
+        required = _scalar(req.value, req.unit, target)
+        upper = _scalar(req.value_max, req.unit, target)
+        if upper < required:
+            raise ValueError("range lower bound exceeds upper bound")
+        printed_unit = candidate.unit or quantity.unit
+        printed_low = units.convert(quantity.low, quantity.unit, printed_unit)
+        printed_high = units.convert(quantity.high, quantity.unit, printed_unit)
+        if printed_low is None or printed_high is None:
+            raise ValueError("units not comparable")
+        cite = _checked(candidate.model_copy(update={"value": f"{printed_low:.15f}".rstrip("0").rstrip("."),
+                                                     "unit": printed_unit}), doc, pages)
+        _checked(candidate.model_copy(update={"value": f"{printed_high:.15f}".rstrip("0").rstrip("."),
+                                              "unit": printed_unit}), doc, pages)
+        covers = (low <= required or math.isclose(low, required, rel_tol=1e-9)) and (
+            high >= upper or math.isclose(high, upper, rel_tol=1e-9))
+        reason = (f"adjustable range {low:g}-{high:g} {target} "
+                  f"{'covers' if covers else 'does not cover'} the required {required:g}-{upper:g} {target}")
+        return covers, reason, cite
+    return None
+
+
 def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
     """Reject ambiguity before applying the requirement's operator in code."""
     found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
     if not found:
         return _missing(req, doc)
     checked = []
+    sets = []
     try:
         if not req.unit:
             raise ValueError("value or unit is missing")
@@ -399,6 +465,11 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             if not candidates:
                 raise ValueError("found value has no candidate evidence")
             for candidate in candidates:
+                compared = _numeric_set(req, doc, pages, candidate) if not any(
+                    item.in_exceptions_list for item in found) else None
+                if compared is not None:
+                    sets.append(compared)
+                    continue
                 cite = _checked(candidate, doc, pages)
                 printed = _scalar(candidate.value, candidate.unit, req.unit or "")
                 checked.append((_wire_count(req, cite.quote, printed), cite))
@@ -408,8 +479,33 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
                            confidence=CONFIDENCE["code_exact"], evidence=cite,
                            reason="listed in the supplier's exceptions", decided_by="model")
+        if sets:
+            outcomes = {verdict for verdict, _, _ in sets} | {
+                _compare(req, number)[0] for number, _ in checked}
+            if (checked and req.operator == "range") or len(outcomes) > 1:
+                return _human(req, doc, "different candidate ratings need confirmation")
+            complies, reason, cite = sets[0]
+            return Finding(requirement_id=req.id, doc=doc, verdict="complies" if complies else "deviates",
+                           confidence=CONFIDENCE["code_exact"], evidence=cite, reason=reason, decided_by="code")
         alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
         different = len({number for number, _ in checked}) > 1
+        maxima = [_is_maximum(cite) for _, cite in checked]
+        if any(maxima) and (not all(maxima) or req.operator != "<="):
+            actual, cite = checked[0]
+            if not all(maxima) or req.operator not in {"=", ">="} or units.parse(f"1 {req.unit}")[0].dim not in {"voltage", "voltage_dc"}:
+                return _human(req, doc, f"the document states a maximum (up to {actual:g}), not the value; confirm").model_copy(
+                    update={"evidence": cite})
+            required = _scalar(req.value, req.unit, req.unit)
+            if len({required <= number for number, _ in checked}) > 1:
+                return _human(req, doc, f"different candidate values give different answers: {alternatives}")
+            conflict = _unreported_conflict(req, doc, pages, checked, actual)
+            if conflict:
+                return _human(req, doc, conflict).model_copy(update={"evidence": cite})
+            within = required <= actual
+            return Finding(requirement_id=req.id, doc=doc, verdict="complies" if within else "deviates",
+                           confidence=CONFIDENCE["code_exact"], evidence=cite, decided_by="code",
+                           reason=f"equipment rated up to {actual:g}; {required:g} is "
+                           + ("within its rating" if within else "above its rating"))
         verdicts = {number: _compare(req, number) for number, _ in checked}
         if len({complies for complies, _ in verdicts.values()}) > 1:
             # 5.75 % and 8 % against "6 % maximum": which one is supplied decides the answer.
@@ -472,6 +568,51 @@ _GENERIC_PROPERTY_TERMS = _support_terms(
     "requirement feature option provision system")
 
 
+def _property_support(req: Requirement, quote: str) -> tuple[bool, float]:
+    """Share the words relevance gate and its coverage score with the optional-feature scan."""
+    required = _support_terms(req.quote)
+    quoted = _expanded(_support_terms(quote, min_len=1))
+    restatement = len(required & quoted) / len(required) if required else 0.0
+    terms = _support_terms(req.parameter.replace("_", " ")) - _GENERIC_PROPERTY_TERMS
+    terms = _expanded(terms or required)
+    shared = len(terms & quoted)
+    coverage = shared / len(terms) if terms else 0.0
+    supported = (len(required) >= 3 and restatement >= 0.8) or (
+        bool(terms) and shared >= min(2, len(terms)) and shared * 2 >= len(terms))
+    return supported, max(restatement if len(required) >= 3 else 0.0, coverage)
+
+
+def _option_support(req: Requirement, quote: str) -> bool:
+    """An optional offer must identify most of the requested property, or restate the quote."""
+    required = _support_terms(req.quote)
+    quoted = _expanded(_support_terms(quote, min_len=1))
+    terms = _expanded(_support_terms(req.parameter.replace("_", " ")) - _GENERIC_PROPERTY_TERMS)
+    return (len(required) >= 3 and len(required & quoted) / len(required) >= 0.8) or (
+        len(terms & quoted) >= max(2, math.ceil(2 * len(terms) / 3)))
+
+
+def _missing_option(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
+    """A verified optional offer qualifies absence for every kind of requirement."""
+    if finding.verdict != "missing":
+        return finding
+    best: tuple[float, Evidence] | None = None
+    for page, text in enumerate(pages, 1):
+        for line in text.splitlines():
+            _, score = _property_support(req, line)
+            if not _option_support(req, line) or not _OPTIONAL.search(docs.norm(line)):
+                continue
+            try:
+                cite = _checked(Candidate(page=page, quote=line), finding.doc, pages, False)
+            except ValueError:
+                continue
+            if best is None or score > best[0]:
+                best = score, cite
+    if best is None:
+        return finding
+    return _human(req, finding.doc, "offered as an option; confirm it is in the quoted scope").model_copy(
+        update={"evidence": best[1]})
+
+
 def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
     """Require property support and unqualified scope for a model's positive words reading."""
     if req.kind != "words" or finding.verdict != "complies" or finding.decided_by != "model":
@@ -484,13 +625,7 @@ def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Find
         reason = "offered as an option; confirm it is in the quoted scope"
     else:
         property_name = req.parameter.replace("_", " ").strip() or req.quote
-        required = _support_terms(req.quote)
-        quoted = _expanded(_support_terms(quote, min_len=1))
-        restated = len(required) >= 3 and len(required & quoted) >= 0.8 * len(required)
-        terms = _support_terms(req.parameter.replace("_", " ")) - _GENERIC_PROPERTY_TERMS
-        terms = _expanded(terms or required)
-        shared = len(terms & quoted)
-        if restated or (shared >= min(2, len(terms)) and shared * 2 >= len(terms)):
+        if _property_support(req, quote)[0]:
             return finding
         reason = f"the cited text does not state {property_name}; check it"
     return _human(req, finding.doc, reason, "model").model_copy(update={"evidence": cite})
@@ -646,6 +781,15 @@ def _with_page_scan(name: str, values: list[PackageValue], doc: str, pages: list
     return values or scanned[:1]
 
 
+def _is_maximum(cite: Evidence) -> bool:
+    """Read the ceiling from the verified quote, even when the model proposes a bare number."""
+    if cite.value is None or not cite.unit:
+        return False
+    number = _scalar(cite.value, cite.unit, cite.unit)
+    return any(q.extra.get("maximum") and q.value is not None and q.unit is not None
+               and units.convert(q.value, q.unit, cite.unit) == number for q in units.parse(cite.quote))
+
+
 def rating_value(name: str, candidate: Candidate, target: str, doc: str,
                   pages: list[str], section: tuple[int, int] | None = None) -> PackageValue:
     """Verify a printed rating (inside `section` when given) before converting to the PARAMS unit."""
@@ -658,6 +802,8 @@ def rating_value(name: str, candidate: Candidate, target: str, doc: str,
         value = f"{number:g}" if name == "secondary_v" and "/" in (candidate.value or "") else candidate.value
         unit = target if value != candidate.value else candidate.unit
         cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages, True, section)
+        if _is_maximum(cite):
+            raise ValueError("maximum rating; system value is not stated; confirm the parameter")
         if name == "secondary_ln_v":
             neutral = {q.extra["line_neutral_v"] for q in units.parse(candidate.quote)
                        if q.extra.get("wye") and "line_neutral_v" in q.extra}
@@ -837,7 +983,10 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
                         and (req.kind == "words") == words]
             findings.extend(_search(selected, str(doc), pages, model, words))
         indexed = {finding.requirement_id: finding for finding in findings}
-        result.findings = [indexed[req.id] for req in requirements]
+        result.findings = [
+            _human(req, str(doc), "the required value is on the drawings, which are not in this document set; "
+                   "confirm against them") if _drawings_deferred(req.quote)
+            else _missing_option(req, indexed[req.id], pages) for req in requirements]
         result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
         result.needs_human.extend(notes)
         for finding in result.findings:

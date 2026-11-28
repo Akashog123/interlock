@@ -20,6 +20,7 @@ class QuantityExtra(TypedDict, total=False):
     tolerance_pct: tuple[float, float]
     phases: float | None
     wires: float | None
+    maximum: bool
 
 
 @dataclass
@@ -94,7 +95,7 @@ _ALIASES = {
     "inches": "inch", "feet": "ft", "foot": "ft",
     "days": "day", "weeks": "week", "wk": "week", "wks": "week",
     "months": "month", "years": "year", "yr": "year", "yrs": "year",
-    "hours": "hour", "hr": "hour", "hrs": "hour", "minutes": "minute", "seconds": "second", "sec": "second",
+    "hours": "hour", "hr": "hour", "hrs": "hour", "minutes": "minute", "seconds": "second", "sec": "second", "s": "second", "min": "minute",
     "mils": "mil", "microns": "micron", "µm": "micron",
     "psig": "psi", "pounds per square inch": "psi", "lps": "l/s", "r/min": "rpm", "bhp": "hp",
 }
@@ -105,11 +106,13 @@ _CANONICAL = {norm(c): (1.0, c, d) for _, c, d in _UNITS.values()}
 _DENOMINATORS = {"ton", "square", "sq", "cubic", "linear", "lb", "lbs", "pound", "pounds", "kg",
                  "gallon", "gallons", "foot", "feet", "meter", "metre", "liter", "litre"}
 NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"
+# Supplier ceiling qualifiers bind only to the immediately following number.
+CEILING_PREFIX = r"(?:\b(?:up\s+to|maximum|not\s+exceeding)\b|\bmax\.|<=|≤)\s*"
 _NUMBER_WORDS = {word: str(n) for n, word in enumerate(
     ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"))}
 _UNIT = "(?:" + "|".join(
     re.escape(u).replace(r"\ ", r"\s+")
-    for u in sorted(_UNITS.keys() | _ALIASES.keys(), key=len, reverse=True)
+    for u in sorted((_UNITS.keys() | _ALIASES.keys()) - {"s"}, key=len, reverse=True)
 ) + r")(?![a-z])"
 _TOKEN = re.compile(
     rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{NUMBER})"
@@ -272,6 +275,12 @@ def parse(text: str) -> list[Quantity]:
     # quantity and is left in place, so it does not parse and goes to a person.
     source = re.sub(r"(\d)\s+(?:rms\s+)?(?:symmetrical|sym\.?)?\s*(?:rms\s+)?(?=(?:amperes|ampere|amps|amp|kaic|ka|a)\b)",
                     r"\1 ", source, flags=re.IGNORECASE)
+    # Single-letter s is time only in an explicit range, avoiding prose and current qualifiers.
+    source = re.sub(rf"({NUMBER}[ \t]*(?:to|-)[ \t]*{NUMBER})[ \t]+s\b",
+                    r"\1 seconds", source, flags=re.IGNORECASE)
+    # Dual frequency ratings share a unit on one line; other alternatives remain catalogue choices.
+    source = re.sub(rf"(?<![\w.,])({NUMBER})[ \t]*(?:Hz[ \t]*)?(?:or|&)[ \t]*({NUMBER})[ \t]*Hz\b",
+                    r"\1/\2 Hz", source, flags=re.IGNORECASE)
     quantities = []
     previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):
@@ -282,6 +291,8 @@ def parse(text: str) -> list[Quantity]:
             and (match["u2"] or match["u1"] or "").lower() == "w"
         )
         q = _quantity(match, source, wires)
+        if q.value is not None and re.search(CEILING_PREFIX + r"$", source[:match.start()], re.IGNORECASE):
+            q.extra["maximum"] = True
         if q.reason == "range units have different dimensions" and match["sep"] and {
                 (_unit(match["u1"]) or (0, "", ""))[2], (_unit(match["u2"]) or (0, "", ""))[2]} == {"voltage", "voltage_dc"}:
             # "24 VDC to 120 VAC" names two values (a relay's input and output), not a range.
