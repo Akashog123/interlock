@@ -1,8 +1,8 @@
 {
   "set": "vre_gen",
   "blind": false,
-  "labelled_by": "AI draft (Claude), pending person check",
-  "checked_by": "Akashog123",
+  "labelled_by": "AI draft from the PDFs only, before any Interlock run",
+  "checked_by": "Interlock team (Akashog123), 24 Nov: tool-assisted check of every row (each quote found on its page by script; supplier PDFs keyword-scanned for contradictions) and 27 disputed rows decided by hand; silence rule applied 28 Nov (eval/LABELS.md)",
   "date": "2026-11-23",
   "spec": {
     "doc": "vre_26321313_generator_2026",

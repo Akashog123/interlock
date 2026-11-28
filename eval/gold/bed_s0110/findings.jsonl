@@ -26,7 +26,7 @@
 {"requirement": "G030", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "clause applies to wye-wye units; data sheet offers a delta primary (no primary neutral), so it is not triggered as written; the real gap is the primary connection"}
 {"requirement": "G031", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G032", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G033", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet gives 'Insulation 220 °C' (a temperature class) but does not say thermally upgraded paper/oil/enamel"}
+{"requirement": "G033", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet gives 'Insulation 220 °C' (a temperature class) but does not say thermally upgraded paper/oil/enamel [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G034", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G035", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G036", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
@@ -52,7 +52,7 @@
 {"requirement": "G056", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G057", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G058", "doc": "cws_750_3p_12470_480y", "verdict": "complies", "page": 1, "quote": "Dead Front, Loop Feed"}
-{"requirement": "G059", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet says 'Loop Feed' but not the C57.12.34 Figure 16 arrangement or rating"}
+{"requirement": "G059", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet says 'Loop Feed' but not the C57.12.34 Figure 16 arrangement or rating [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G060", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G061", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet lists 'Primary Termination (Std) Spade Terminals' (live-front style) yet also 'Safe Break Bushings' and 'Dead Front'; self-contradictory, so bushing-well/loadbreak-insert design cannot be decided"}
 {"requirement": "G062", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
@@ -63,7 +63,7 @@
 {"requirement": "G067", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G068", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G069", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G070", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "data sheet says 'Secondary Termination (Std) Spade Terminals' but not NEMA ten-hole, Figure 19 dimensions or externally removable"}
+{"requirement": "G070", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet says 'Secondary Termination (Std) Spade Terminals' but not NEMA ten-hole, Figure 19 dimensions or externally removable [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G071", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G072", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G073", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "data sheet says only 'Fused'; fuse type not stated"}
@@ -78,7 +78,7 @@
 {"requirement": "G082", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G083", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G084", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
-{"requirement": "G085", "doc": "cws_750_3p_12470_480y", "verdict": "unclear", "why": "'5 Taps Center @ 100%' is consistent with C57.12.34 Section 4.3 count, but tap step and full-capacity rating are not stated"}
+{"requirement": "G085", "doc": "cws_750_3p_12470_480y", "verdict": "missing", "why": "'5 Taps Center @ 100%' is consistent with C57.12.34 Section 4.3 count, but tap step and full-capacity rating are not stated [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G086", "doc": "cws_750_3p_12470_480y", "verdict": "deviates", "page": 1, "quote": "5 Taps Center @ 100%", "why": "centre tap at 100% of a 12470 V primary, not the 13800 V system voltage (RFQ p1 and 2b)"}
 {"requirement": "G087", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}
 {"requirement": "G088", "doc": "cws_750_3p_12470_480y", "verdict": "missing"}

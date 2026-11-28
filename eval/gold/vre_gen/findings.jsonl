@@ -3,7 +3,7 @@
 {"requirement": "G003", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Both the skid frame and the trailer mount the same way and can be interchanged", "why": "Trailer is one of two undercarriage formats and the document says skid and trailer 'can be interchanged'; whether a permanent trailer assembly is supplied is not stated."}
 {"requirement": "G004", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G005", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "Capacity of fuel tank US Gal 110", "why": "Spec 1.1.A says 'a sub-base, 100-gallon fuel tank' with no 'minimum'/'at least'; read literally as an exact size. Submitted tank is 110 gal; larger, so likely acceptable to the owner, but a literal deviation that needs the engineer's acceptance."}
-{"requirement": "G006", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2."}
+{"requirement": "G006", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G007", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 7, "quote": "Superior level of rain ingress protection"}
 {"requirement": "G008", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G009", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -23,7 +23,7 @@
 {"requirement": "G042", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 4, "quote": "When using at altitude and high ambient conditions the engine and alternator will de-rate as per chart below"}
 {"requirement": "G043", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "Atlas Copco QAS 70 ID T4F generators"}
 {"requirement": "G044", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 2, "quote": "Rated Standby Power 3Ø"}
-{"requirement": "G045", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Meets all US EPA, CARB and Environment Canada exhaust legislations", "why": "States EPA Tier 4 Final and 'Meets all US EPA' exhaust legislation but does not cite 40 CFR 60 Subpart IIII (stationary NSPS)."}
+{"requirement": "G045", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 7, "quote": "Meets all US EPA, CARB and Environment Canada exhaust legislations", "why": "States EPA Tier 4 Final and 'Meets all US EPA' exhaust legislation but does not cite 40 CFR 60 Subpart IIII (stationary NSPS). [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G046", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G047", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G048", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -87,14 +87,14 @@
 {"requirement": "G106", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G107", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G108", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
-{"requirement": "G109", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Larger 110 gallon, polyethylene fuel tank", "why": "Single 110 gal polyethylene tank inside a 110% containment frame; double wall and sub-base location are not stated."}
+{"requirement": "G109", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 7, "quote": "Larger 110 gallon, polyethylene fuel tank", "why": "Single 110 gal polyethylene tank inside a 110% containment frame; double wall and sub-base location are not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G110", "doc": "atlascopco_qas70_reference_us", "verdict": "deviates", "page": 7, "quote": "plastic fuel tank", "why": "Tank is plastic (polyethylene), not steel."}
 {"requirement": "G111", "doc": "atlascopco_qas70_reference_us", "verdict": "complies", "page": 1, "quote": "110% fluid containment"}
-{"requirement": "G112", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Fuel level sensor", "why": "Lists a fuel level sensor and lockable fill cap only; gauge, vent, drain and pressure relief connections not stated."}
+{"requirement": "G112", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 7, "quote": "Fuel level sensor", "why": "Lists a fuel level sensor and lockable fill cap only; gauge, vent, drain and pressure relief connections not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G113", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G114", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G115", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
-{"requirement": "G116", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Low fuel shut down feature (programmable level)", "why": "Low fuel shutdown exists (programmable level); contacts for remote alarm are not stated."}
+{"requirement": "G116", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 7, "quote": "Low fuel shut down feature (programmable level)", "why": "Low fuel shutdown exists (programmable level); contacts for remote alarm are not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G117", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G118", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear"}
 {"requirement": "G119", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -135,7 +135,7 @@
 {"requirement": "G154", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G155", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G156", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
-{"requirement": "G157", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 5, "quote": "potentiometer located on the control panel", "why": "Fine voltage adjustment potentiometer is stated; gain control is not."}
+{"requirement": "G157", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 5, "quote": "potentiometer located on the control panel", "why": "Fine voltage adjustment potentiometer is stated; gain control is not. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G158", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G159", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G160", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -166,7 +166,7 @@
 {"requirement": "G185", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G186", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 8, "quote": "Telematics system (DSE Webnet System)", "why": "Telematics (DSE Webnet) is only offered as a configurable option, not in the standard scope shown."}
 {"requirement": "G187", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
-{"requirement": "G188", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 2, "quote": "Electrical System (Negative Ground) V 12", "why": "No remote annunciator offered; electrical system is 12 V, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage."}
+{"requirement": "G188", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 2, "quote": "Electrical System (Negative Ground) V 12", "why": "No remote annunciator offered; electrical system is 12 V, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G189", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G190", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G191", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -184,10 +184,10 @@
 {"requirement": "G203", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G204", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G205", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "powder coated galvanealed steel", "why": "Page 1 says the enclosure is 'powder coated galvanealed steel' but page 7 says 'galvaneal coated polyethylene'; the document contradicts itself."}
-{"requirement": "G206", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 7, "quote": "Pad-lockable doors and fuelcap", "why": "Doors are pad-lockable; key locks and two locking points not stated."}
+{"requirement": "G206", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 7, "quote": "Pad-lockable doors and fuelcap", "why": "Doors are pad-lockable; key locks and two locking points not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G207", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G208", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
-{"requirement": "G209", "doc": "atlascopco_qas70_reference_us", "verdict": "unclear", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated; the spec list under this item is empty."}
+{"requirement": "G209", "doc": "atlascopco_qas70_reference_us", "verdict": "missing", "page": 1, "quote": "sound attenuated enclosure fabricated from powder coated galvanealed steel", "why": "Enclosure is sound attenuated (67.1 dB(A) @ 7 m at 75% load) but no 'Level 2' rating is stated; the spec list under this item is empty. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G210", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G211", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
 {"requirement": "G212", "doc": "atlascopco_qas70_reference_us", "verdict": "missing"}
@@ -249,7 +249,7 @@
 {"requirement": "G003", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Single 6,000 lb (2,722 kg) Axle"}
 {"requirement": "G004", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G005", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Total: 165 (625)", "why": "Spec 1.1.A says 'a sub-base, 100-gallon fuel tank' with no 'minimum'/'at least'; read literally as an exact size. Submitted tank is 165 gal total / 146 gal usable standard (optional double wall 128 gal total); larger, so likely acceptable to the owner, but a literal deviation that needs the engineer's acceptance."}
-{"requirement": "G006", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2."}
+{"requirement": "G006", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated and the spec gives no dB value for Level 2. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G007", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G008", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G009", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -269,7 +269,7 @@
 {"requirement": "G042", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G043", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 1, "quote": "MDG75DF4"}
 {"requirement": "G044", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 3, "quote": "Standby: Applicable to varying emergency load for the duration of a utility power outage"}
-{"requirement": "G045", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 1, "quote": "EPA Emissions Certification: Tier 4 Final", "why": "States EPA Tier 4 Final certification but does not cite 40 CFR 60 Subpart IIII (stationary NSPS); a trailer unit is likely certified as nonroad, so applicability needs the engineer."}
+{"requirement": "G045", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 1, "quote": "EPA Emissions Certification: Tier 4 Final", "why": "States EPA Tier 4 Final certification but does not cite 40 CFR 60 Subpart IIII (stationary NSPS); a trailer unit is likely certified as nonroad, so applicability needs the engineer. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G046", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G047", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Coupling Direct Flexible Disc"}
 {"requirement": "G048", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -283,22 +283,22 @@
 {"requirement": "G056", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 1, "quote": "60 kW, 75 kVA, 60 Hz"}
 {"requirement": "G057", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G058", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 4, "quote": "Intake Air Method Turbocharged & Aftercooled", "why": "Turbocharged, not naturally aspirated."}
-{"requirement": "G059", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Fuel Type Ultra Low Sulfur Diesel", "why": "Fuel is Ultra Low Sulfur Diesel per EN 590 / ASTM D975; the D975 grade (No. 1 or No. 2) is not stated."}
+{"requirement": "G059", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Fuel Type Ultra Low Sulfur Diesel", "why": "Fuel is Ultra Low Sulfur Diesel per EN 590 / ASTM D975; the D975 grade (No. 1 or No. 2) is not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G060", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G061", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G062", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G063", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 4, "quote": "Direct Injection High Pressure Common Rail", "why": "Common-rail system with a single high-pressure pump (Denso HP3), not an individual pump per cylinder."}
-{"requirement": "G064", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Denso (HP3)", "why": "Common-rail Denso HP3 pump; 'Fuel Pump Type: Engine Gear Driven' but constant-stroke cam actuation per spec is not stated."}
+{"requirement": "G064", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Denso (HP3)", "why": "Common-rail Denso HP3 pump; 'Fuel Pump Type: Engine Gear Driven' but constant-stroke cam actuation per spec is not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G065", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G066", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G067", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Oil Pump Gear Driven", "why": "Sheet says oil pump is 'Gear Driven' (drive method); whether it is a gear-type pump is not stated."}
+{"requirement": "G067", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Oil Pump Gear Driven", "why": "Sheet says oil pump is 'Gear Driven' (drive method); whether it is a gear-type pump is not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G068", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G069", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Spin-On Cartridge, Full Flow"}
 {"requirement": "G070", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G071", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Spin-On Cartridge, Full Flow", "why": "Full-flow spin-on cartridge, but filter media (resin-impregnated cellulose) not stated."}
+{"requirement": "G071", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Spin-On Cartridge, Full Flow", "why": "Full-flow spin-on cartridge, but filter media (resin-impregnated cellulose) not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G072", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G073", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G074", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Fuel Pump Type Engine Gear Driven", "why": "'Fuel Pump Type: Engine Gear Driven' confirms engine drive; whether it is a gear-type transfer pump is not stated."}
+{"requirement": "G074", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Fuel Pump Type Engine Gear Driven", "why": "'Fuel Pump Type: Engine Gear Driven' confirms engine drive; whether it is a gear-type transfer pump is not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G075", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G076", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G077", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -312,7 +312,7 @@
 {"requirement": "G085", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Remote 2-wire Start/Stop Contacts"}
 {"requirement": "G086", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G087", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Capable of Operating at 107"}
-{"requirement": "G088", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "Water Pump Type Engine Belt Driven", "why": "Water pump is 'Engine Belt Driven'; centrifugal type and thermostatic valve not stated."}
+{"requirement": "G088", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "Water Pump Type Engine Belt Driven", "why": "Water pump is 'Engine Belt Driven'; centrifugal type and thermostatic valve not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G089", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Cooling System Type Radiator and CAC"}
 {"requirement": "G090", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G091", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Fan Type Pusher"}
@@ -338,9 +338,9 @@
 {"requirement": "G111", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Containment Pan - for use with standard single", "why": "Standard tank is single wall without containment; containment pan and double wall tank are options."}
 {"requirement": "G112", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G113", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G114", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fuel Level: Warning", "why": "Controller has a low fuel level warning; contacts for remote alarm are not stated."}
+{"requirement": "G114", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Fuel Level: Warning", "why": "Controller has a low fuel level warning; contacts for remote alarm are not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G115", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Fuel Level: Warning", "why": "Low fuel warning is set at 15% (shutdown 5%), not 50%. The controller lists configurable alarms, so it may be adjustable."}
-{"requirement": "G116", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "15%; Shutdown", "why": "Low fuel shutdown at 5% exists; contacts for remote alarm are not stated."}
+{"requirement": "G116", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "15%; Shutdown", "why": "Low fuel shutdown at 5% exists; contacts for remote alarm are not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G117", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Engine Fluid & Fuel Leak Detection Sensor", "why": "Leak detection sensor is only offered as a configurable option, not in the standard scope shown (requires double wall tank option); remote contacts not stated."}
 {"requirement": "G118", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "One 12 V, 720 CCA, Wet Cell Battery"}
 {"requirement": "G119", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -348,7 +348,7 @@
 {"requirement": "G121", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G122", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G123", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G124", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Battery Voltage: Over", "why": "Controller alarms on battery over/under voltage, but these are not charger malfunction contacts; weak battery and charger failure not stated."}
+{"requirement": "G124", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Battery Voltage: Over", "why": "Controller alarms on battery over/under voltage, but these are not charger malfunction contacts; weak battery and charger failure not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G125", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Brushless"}
 {"requirement": "G126", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 4, "quote": "Poles 4"}
 {"requirement": "G127", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -381,7 +381,7 @@
 {"requirement": "G154", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G155", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G156", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G157", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Voltage adjustment ±10%", "why": "Voltage adjustment (+/-10%) is stated; gain control is not."}
+{"requirement": "G157", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Voltage adjustment ±10%", "why": "Voltage adjustment (+/-10%) is stated; gain control is not. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G158", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Voltage adjustment ±10%"}
 {"requirement": "G159", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G160", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -393,7 +393,7 @@
 {"requirement": "G166", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G167", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G168", "doc": "generac_mdg75df4_specsheet", "verdict": "complies", "page": 2, "quote": "Voltage adjustment ±10%"}
-{"requirement": "G169", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Configurable Start/Stop Timers", "why": "Start/stop timers are configurable, but no cool-down range is stated."}
+{"requirement": "G169", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Configurable Start/Stop Timers", "why": "Start/stop timers are configurable, but no cool-down range is stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G170", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G171", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G172", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Overspeed Protection: Shutdown", "why": "Controller shows this on an LCD alarm list; the spec asks for an indicating light."}
@@ -412,7 +412,7 @@
 {"requirement": "G185", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G186", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 3, "quote": "Telemetry", "why": "Telemetry is only offered as a configurable option, not in the standard scope shown; web-based interface not stated."}
 {"requirement": "G187", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G188", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 4, "quote": "System Voltage: VDC 12", "why": "No remote annunciator offered; starting battery system is 12 VDC, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage."}
+{"requirement": "G188", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 4, "quote": "System Voltage: VDC 12", "why": "No remote annunciator offered; starting battery system is 12 VDC, so a 24 VDC panel cannot be battery powered. Spec 3.5.B.2.b says verify circuit voltage to match battery voltage. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G189", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G190", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G191", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
@@ -430,10 +430,10 @@
 {"requirement": "G203", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G204", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G205", "doc": "generac_mdg75df4_specsheet", "verdict": "deviates", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure", "why": "Enclosure is aluminum, not sheet steel."}
-{"requirement": "G206", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Fully Lockable Enclosure", "why": "'Fully Lockable Enclosure' stated; key locks and two locking points per side panel not stated."}
+{"requirement": "G206", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Fully Lockable Enclosure", "why": "'Fully Lockable Enclosure' stated; key locks and two locking points per side panel not stated. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G207", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G208", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
-{"requirement": "G209", "doc": "generac_mdg75df4_specsheet", "verdict": "unclear", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated; the spec list under this item is empty."}
+{"requirement": "G209", "doc": "generac_mdg75df4_specsheet", "verdict": "missing", "page": 2, "quote": "Aluminum, Sound Attenuated Enclosure, Insulated", "why": "Enclosure is sound attenuated (74 dB(A) @ 23 ft at prime) but no 'Level 2' rating is stated; the spec list under this item is empty. [relabelled 28 Nov (silence rule): the document does not state this property -> missing]"}
 {"requirement": "G210", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G211", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
 {"requirement": "G212", "doc": "generac_mdg75df4_specsheet", "verdict": "missing"}
