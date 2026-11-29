@@ -13,7 +13,7 @@ import type { InterfaceInput, RunData } from '../domain/types.ts'
 import { Quote } from '../components/evidence.tsx'
 import { Fact, ListDetail } from '../components/layout.tsx'
 import { PageHeader } from '../components/page-header.tsx'
-import { EmptyState, ErrorState } from '../components/states.tsx'
+import { CopyStatus, EmptyState, ErrorState } from '../components/states.tsx'
 import { Confidence, StatusBadge } from '../components/status.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { Card, CardHeader } from '../components/ui/card.tsx'
@@ -91,7 +91,7 @@ function StudyRequest({ request }: { request: string }) {
   }
   return <Card id="study-request">
     <CardHeader title="Study-update request" meta={request && <div className="flex flex-wrap items-center gap-3">
-      <span role="status">{message}</span>
+      <CopyStatus message={message} />
       <Button variant="primary" onClick={() => { void copyRequest() }}>Copy request</Button>
       <Button onClick={download}>Download .txt</Button>
     </div>} />

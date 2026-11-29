@@ -1,15 +1,17 @@
 // Owns routing and the responsive application shell.
-import { Brand, WorkspaceNav, RunSwitcher, ModelLine, ThemeToggle } from './nav.tsx'
+import { Brand, WorkspaceNav, RunSwitcher, ModelLine, ThemeToggle, SidebarToggle } from './nav.tsx'
 import { useTheme } from './use-theme.ts'
+import { useSidebar } from './use-sidebar.ts'
 import { useAppData } from './app-data-context.ts'
 import { ErrorBoundary } from './error-boundary.tsx'
 import type { Resource } from '../state/use-resource.ts'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { FilePlus2, Menu } from 'lucide-react'
 import { getRun, RUNNING } from '../api/client.ts'
 import { EmptyState, ErrorState, Loading } from '../components/states.tsx'
 import { PageHeader } from '../components/page-header.tsx'
 import { Button } from '../components/ui/button.tsx'
+import { Tooltip } from '../components/ui/tooltip.tsx'
 import { Card } from '../components/ui/card.tsx'
 import { Dialog } from '../components/ui/dialog.tsx'
 import { useResource } from '../state/use-resource.ts'
@@ -76,6 +78,7 @@ function RunContent({ resource, screen, query, onOpened }: {
 
 export default function App() {
   const { theme, toggle } = useTheme()
+  const sidebar = useSidebar()
   const [createdRun, setCreatedRun] = useState<{ id: string; project: string } | null>(null)
   const { runs, config, refresh } = useAppData()
   const hash = useHash()
@@ -102,18 +105,29 @@ export default function App() {
     const known = runs.result?.data?.some(run => run.id === route?.run) || createdRun?.id === route?.run
     if (latest && (!route || !known)) window.location.replace(href(latest.id, 'overview'))
   }, [runs.result, route, createdRun, creating])
-  const navigation = <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-    <div className="flex items-center justify-between gap-2 pl-1"><Brand /><ThemeToggle theme={theme} onToggle={toggle} /></div>
-    <RunSwitcher resource={runs} selected={creating ? undefined : selected?.id} created={createdRun} onClose={() => setMenu(false)} />
-    <a href={newProjectHref} onClick={() => setMenu(false)} aria-current={creating ? 'page' : undefined}
-      className={cn('flex h-8 items-center gap-2.5 rounded-md border border-border bg-card px-2 text-sm font-medium shadow-card transition-colors hover:border-input max-[1100px]:h-11', creating && 'bg-active ring-1 ring-foreground')}>
-      <FilePlus2 className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-      <span>New project</span>
-    </a>
+  // One navigation, two homes: the desktop aside (which can collapse to a 56px icon rail) and the phone sheet (always full).
+  const navigation = (collapsed: boolean) => <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    <div className={cn('flex items-center justify-between gap-2', collapsed ? 'flex-col' : 'pl-1')}>
+      <Brand compact={collapsed} />
+      <div className={cn('flex items-center gap-0.5', collapsed && 'flex-col')}>
+        <ThemeToggle theme={theme} onToggle={toggle} />
+        {/* The phone sheet has its own close button; collapsing only applies to the desktop aside. */}
+        <span className="contents max-[1100px]:hidden"><SidebarToggle collapsed={collapsed} onToggle={sidebar.toggle} /></span>
+      </div>
+    </div>
+    <RunSwitcher resource={runs} selected={creating ? undefined : selected?.id} created={createdRun} collapsed={collapsed} onClose={() => setMenu(false)} />
+    {(() => {
+      const link = <a href={newProjectHref} onClick={() => setMenu(false)} aria-current={creating ? 'page' : undefined}
+        className={cn('flex h-8 items-center gap-2.5 rounded-md border border-border bg-card px-2 text-sm font-medium shadow-card transition-colors hover:border-input max-[1100px]:h-11', collapsed && 'justify-center px-0', creating && 'bg-active ring-1 ring-foreground')}>
+        <FilePlus2 className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+        <span className={cn(collapsed && 'sr-only')}>New project</span>
+      </a>
+      return collapsed ? <Tooltip content="New project" side="right">{link}</Tooltip> : link
+    })()}
     <WorkspaceNav
-      run={resource.result?.data} screen={creating ? undefined : screen} runId={selected?.id ?? route?.run ?? runs.result?.data?.[0]?.id ?? ''} onClose={() => setMenu(false)}
+      run={resource.result?.data} screen={creating ? undefined : screen} runId={selected?.id ?? route?.run ?? runs.result?.data?.[0]?.id ?? ''} collapsed={collapsed} onClose={() => setMenu(false)}
     />
-    <div className="mt-auto px-2 pt-6 text-xs text-muted-foreground"><ModelLine resource={config} /></div>
+    <div className={cn('mt-auto pt-6 text-xs text-muted-foreground', collapsed ? 'flex justify-center' : 'px-2')}><ModelLine resource={config} collapsed={collapsed} /></div>
   </div>
   return <>
     <a
@@ -124,16 +138,18 @@ export default function App() {
     <div className="sticky top-0 z-40 flex h-12 items-center justify-between border-b bg-background px-4 min-[1101px]:hidden">
       <Brand />
       <Dialog
-        side="left" open={menu} onOpenChange={setMenu} title="Project navigation"
+        side="left" open={menu} onOpenChange={setMenu} title="Project navigation" className="sidebar-doodles"
         trigger={<Button size="sm" aria-label="Open navigation"><Menu />Menu</Button>}
-      >{navigation}</Dialog>
+      >{navigation(false)}</Dialog>
     </div>
-    <div className="min-h-svh min-[1101px]:grid min-[1101px]:grid-cols-[232px_minmax(0,1fr)]">
-      <aside aria-label="Project navigation" className="sticky top-0 hidden h-svh flex-col overflow-y-auto px-3 py-4 min-[1101px]:flex">
-        {navigation}
+    {/* --sidebar drives the grid column and the doodle inset (index.css), so both glide together. */}
+    <div style={{ '--sidebar': sidebar.collapsed ? '56px' : '232px' } as CSSProperties}
+      className="min-h-svh min-[1101px]:grid min-[1101px]:grid-cols-[var(--sidebar)_minmax(0,1fr)] min-[1101px]:transition-[grid-template-columns] min-[1101px]:duration-250 min-[1101px]:ease-[cubic-bezier(0.22,1,0.36,1)]">
+      <aside aria-label="Project navigation" data-collapsed={sidebar.collapsed || undefined} className="sidebar-doodles sticky top-0 hidden h-svh flex-col overflow-x-hidden overflow-y-auto px-3 py-4 min-[1101px]:flex">
+        {navigation(sidebar.collapsed)}
       </aside>
       <div className="min-w-0 min-[1101px]:py-2 min-[1101px]:pr-2">
-      <div className="min-w-0 min-[1101px]:min-h-[calc(100svh-16px)] min-[1101px]:rounded-xl min-[1101px]:border min-[1101px]:bg-panel">
+      <div className="doodles min-w-0 min-[1101px]:min-h-[calc(100svh-16px)] min-[1101px]:rounded-xl min-[1101px]:border min-[1101px]:bg-panel">
       <main id="main" tabIndex={-1} className="mx-auto focus:outline-none w-full min-w-0 max-w-[1600px] p-4 min-[640px]:p-6 min-[1101px]:px-8 min-[1101px]:py-7">
         <ErrorBoundary key={hash}>
         {creating ? <NewProject onOpened={openedNew} /> : selected ? <RunContent

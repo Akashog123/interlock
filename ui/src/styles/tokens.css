@@ -41,6 +41,7 @@
   --font: "Inter", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, monospace;
   --sidebar-width: 232px;
+  --doodle-opacity: .1;
 }
 
 :root[data-theme="dark"] {
@@ -76,4 +77,5 @@
   --elev-pop: 0 0 0 1px #2c2e34, 0 16px 48px -8px rgb(0 0 0 / .7);
   --chart-2: #7a7f88;
   --chart-3: #5b8fe0;
+  --doodle-opacity: .05;
 }

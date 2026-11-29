@@ -7,7 +7,7 @@ export function Meter({ value, limit }: { value: number; limit: number }) {
   const at = (x: number) => `${(x / max) * 100}%`
   return <span aria-hidden="true" className="relative inline-block h-4 w-[120px] shrink-0">
     <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-raised ring-1 ring-border ring-inset" />
-    <span className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-chart" style={{ width: at(value) }} />
+    <span className="absolute top-1/2 left-0 h-1.5 origin-left -translate-y-1/2 animate-[meter-fill_400ms_cubic-bezier(0.22,1,0.36,1)] rounded-full bg-chart" style={{ width: at(value) }} />
     <span className="absolute inset-y-0 w-px bg-foreground" style={{ left: at(limit) }} />
     <span className="absolute inset-y-0 border-l border-dashed border-muted-foreground" style={{ left: at(limit * PASS_FRACTION) }} />
   </span>

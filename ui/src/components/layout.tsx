@@ -1,4 +1,6 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+import { animate, useReducedMotion } from 'motion/react'
+import { ease } from '../lib/motion.ts'
 import { ChevronLeft } from 'lucide-react'
 import { cn } from '../lib/utils.ts'
 
@@ -59,8 +61,29 @@ export function StatFilter({ label, value, pressed, ...props }: ComponentProps<'
     pressed && 'border-primary bg-active ring-1 ring-primary hover:bg-active',
   )} {...props}>
     <span className="text-[13px] text-muted-foreground">{label}</span>
-    <strong className="text-xl leading-7 font-semibold tracking-tight tabular-nums">{value}</strong>
+    <strong className="text-xl leading-7 font-semibold tracking-tight tabular-nums"><CountUp value={value} /></strong>
   </button>
+}
+
+/** Integer that counts to its value on mount and from the old value on change (Animate UI's Counting Number
+ *  approach: written to the DOM, not state). React's own text node is updated in place, so markup and
+ *  later renders stay correct; the final value is always what renders. */
+function CountUp({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const shown = useRef(0) // the number currently on screen; the next count starts here
+  const reduce = useReducedMotion()
+  useEffect(() => {
+    const text = ref.current?.firstChild
+    if (!text || reduce || shown.current === value) { shown.current = value; return }
+    const controls = animate(shown.current, value, {
+      duration: 0.455, ease,
+      onUpdate: latest => { shown.current = Math.round(latest); text.nodeValue = String(shown.current) },
+    })
+    // Unmount or value change: stop and show the true value. A change mid-count resumes from `shown`;
+    // StrictMode's instant re-run finds `shown` untouched and counts again from the start.
+    return () => { controls.stop(); text.nodeValue = String(value) }
+  }, [value, reduce])
+  return <span ref={ref}>{value}</span>
 }
 
 /** Small grey label over a value, for one-row summary strips. */

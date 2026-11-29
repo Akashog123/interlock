@@ -89,7 +89,36 @@
   .table-stack td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
 }
 
-@keyframes dialog-in { from { opacity: 0; } }
+/* Hand-drawn equipment doodles in the panel's ink, fixed to the viewport so they stay put while
+   the content scrolls. Cards are opaque, so the doodles only show in the gaps. The desktop inset
+   matches the panel box: the sidebar width (--sidebar, set by the shell), 8px gutter, 1px border. */
+.doodles { isolation: isolate; }
+.doodles::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--text); opacity: var(--doodle-opacity);
+  /* A 2x2 super-tile (original sheet, two new sheets, original again) so the pattern repeats every 1440px, not 720px. */
+  mask: url("./doodles-tile.png") 0 0 / 1440px auto repeat;
+}
+@media (min-width: 1101px) {
+  .doodles::before { inset: 9px 9px 9px calc(var(--sidebar, 232px) + 1px); border-radius: 11px; transition: left 250ms cubic-bezier(0.22,1,0.36,1); }
+}
+/* The sidebar carries the same super-tile down its full height, offset so it doesn't read as the panel's
+   pattern continuing, and lighter because nav text sits directly on it (panel cards are opaque). */
+.sidebar-doodles { isolation: isolate; }
+.sidebar-doodles::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--text); opacity: calc(var(--doodle-opacity) * .7);
+  mask: url("./doodles-tile.png") -380px -210px / 1440px auto repeat;
+}
+@media print { .doodles::before, .sidebar-doodles::before { display: none; } }
+
+/* Shared entrances: state messages fade up 4px; meter bars fill from the left; skeletons pulse once a second. */
+@keyframes fade-in { from { opacity: 0; translate: 0 4px; } }
+@keyframes meter-fill { from { scale: 0 1; } }
+@keyframes skeleton-pulse { 50% { opacity: .55; } }
+
+/* Scroll reveals start transparent; paper and PDF exports must show everything. */
+@media print { [data-reveal] { opacity: 1 !important; transform: none !important; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }

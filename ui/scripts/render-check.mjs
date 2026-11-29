@@ -28,7 +28,8 @@ registerHooks({
     return next(url, context)
   },
 })
-globalThis.window = {}
+// motion treats any `window` as a browser; its layout tracking needs listener methods.
+globalThis.window = { addEventListener() {}, removeEventListener() {} }
 globalThis.document = { createElement: () => ({ style: {} }) }
 globalThis.matchMedia = () => ({ matches: false })
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
@@ -406,7 +407,8 @@ globalThis.window.location = { hash: '#/runs/reference/overview' }
 const shell = render(App, {})
 assert.match(shell, /aria-label="Open navigation"[^>]*aria-haspopup="dialog"/)
 assert.match(shell, /h-12[\s\S]*Menu/)
-assert.match(shell, /grid-cols-\[232px_minmax\(0,1fr\)\]/)
+// Expanded by default at 232px; the column reads --sidebar so the rail can collapse it.
+assert.match(shell, /style="--sidebar:232px"[^>]*grid-cols-\[var\(--sidebar\)_minmax\(0,1fr\)\]/)
 assert.equal((shell.match(/<h1>/g) ?? []).length, 1)
 assert.match(shell, /Switch to dark theme/)
 assert.match(shell, /<main[^>]*>[\s\S]*aria-label="Loading"/)

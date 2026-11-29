@@ -6,7 +6,7 @@ import type { TraceRow } from '../domain/derive.ts'
 import type { McpInfo, RunData, TraceRecord } from '../domain/types.ts'
 import type { Resource } from '../state/use-resource.ts'
 import { useResource } from '../state/use-resource.ts'
-import { EmptyState, ErrorState, Loading } from './states.tsx'
+import { CopyStatus, EmptyState, ErrorState, Loading } from './states.tsx'
 import { Badge } from './ui/badge.tsx'
 import { Button } from './ui/button.tsx'
 import { Card, CardHeader } from './ui/card.tsx'
@@ -107,7 +107,7 @@ function CopyBlock({ label, text }: { label: string; text: string }) {
   return <div className="grid gap-1.5">
     <div className="flex items-center justify-between gap-3">
       <h3>{label}</h3>
-      <span className="flex items-center gap-2 text-xs text-muted-foreground"><span role="status">{state}</span>
+      <span className="flex items-center gap-2 text-xs text-muted-foreground"><CopyStatus message={state} />
         <Button size="sm" onClick={() => { void copy() }}>Copy</Button></span>
     </div>
     <pre ref={block} className="overflow-x-auto rounded-md bg-muted p-3 text-xs"><code>{text}</code></pre>
