@@ -68,6 +68,8 @@ def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, rep
     award = summary["results"]["award"]
     assert (award["state"], award["bidder"]) == ("needs_human", None)
     assert any("R011" in item for item in award["open_items"])
+    assert any('"Sound level shall be 64 dB maximum." is now "Sound level shall be 62 dB maximum."' in item
+               for item in award["open_items"])
     assert any("oil sampling port" in item for item in award["open_items"])
     assert summary["results"]["award"]["confidence"] == saved_steps(summary)["level"]["award"]["confidence"]
     assert [row["confidence"] for row in summary["results"]["dates"]] == [
