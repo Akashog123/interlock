@@ -224,6 +224,8 @@ These numbers show that the pipeline works as designed on documents we wrote. Th
 
 ### Real public documents
 
+Every number in this section can be re-graded from a clone: the saved runs are in [`eval/evidence/`](eval/evidence/README.md), with the exact command for each.
+
 The labels were drafted from the PDFs before any Interlock run and checked by our team on 24 Nov. The check was tool-assisted: a script found every quote on its page and scanned the supplier PDFs for contradictions, and a person decided every disputed row (27 practice, 10 blind). On 28 Nov a written rule settled what a silent data sheet means: if it says nothing about the property, the verdict is `missing` (`eval/LABELS.md`, applied from each label's own reason, never from Interlock's output). `DATA.md` records both steps.
 
 | Set | Recall | Precision | Verdicts | **Dangerous errors** | Quotes re-found | Confidence |

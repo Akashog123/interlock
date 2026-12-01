@@ -1,0 +1,219 @@
+{
+  "sets": [
+    {
+      "set": "ats_osu",
+      "gold": "ats_osu",
+      "pred": "ats_osu_blind",
+      "metrics": {
+        "A1": {
+          "id": "A1",
+          "outcome": "Requirement recall",
+          "value": 0.7980769230769231,
+          "target": ">= 95%",
+          "status": "FAIL",
+          "reason": "",
+          "matched": 83,
+          "total": 104
+        },
+        "A2": {
+          "id": "A2",
+          "outcome": "Requirement precision",
+          "value": 0.8148148148148148,
+          "target": ">= 90%",
+          "status": "FAIL",
+          "reason": "",
+          "matched": 66,
+          "total": 81
+        },
+        "A3": {
+          "id": "A3",
+          "outcome": "Verdict accuracy",
+          "value": 0.5903614457831325,
+          "target": ">= 90%",
+          "status": "FAIL",
+          "reason": "",
+          "count": 249
+        },
+        "A4": {
+          "id": "A4",
+          "outcome": "Dangerous errors",
+          "value": 0,
+          "target": "0",
+          "status": "PASS",
+          "reason": ""
+        },
+        "A5": {
+          "id": "A5",
+          "outcome": "Interface state and arithmetic",
+          "value": null,
+          "target": "100%; result within 0.1",
+          "status": "not run",
+          "reason": "missing labels or prediction file"
+        },
+        "A6": {
+          "id": "A6",
+          "outcome": "Change precision / recall",
+          "value": null,
+          "target": ">= 90% each; stale findings 100%",
+          "status": "not run",
+          "reason": "missing labels or prediction file"
+        },
+        "A7": {
+          "id": "A7",
+          "outcome": "Award state and bidder",
+          "value": null,
+          "target": "100%",
+          "status": "not run",
+          "reason": "missing labels or prediction file"
+        },
+        "T1": {
+          "id": "T1",
+          "outcome": "Quotes re-found",
+          "value": "138 of 140 quotes re-found",
+          "target": "all; 0 failures",
+          "status": "FAIL",
+          "reason": "",
+          "total": 140,
+          "found": 138
+        },
+        "T2": {
+          "id": "T2",
+          "outcome": "Confidence reliability",
+          "value": "over-confident: 60% correct where it states 91% (5 findings)",
+          "target": "within 10 points, or uncalibrated",
+          "status": "FAIL",
+          "reason": ""
+        },
+        "T3": {
+          "id": "T3",
+          "outcome": "Adversarial expectations",
+          "value": null,
+          "target": "100%",
+          "status": "not run",
+          "reason": "missing labels or prediction file"
+        },
+        "B2": {
+          "id": "B2",
+          "outcome": "Cost and seconds per tool",
+          "value": {
+            "extract_requirements": {
+              "cost_usd": 0.044122999999999996,
+              "seconds": 59.01025249995291,
+              "calls": 1
+            },
+            "check_interfaces": {
+              "cost_usd": 0.0,
+              "seconds": 0.24750229995697737,
+              "calls": 1
+            },
+            "check_submittal": {
+              "cost_usd": 0.36439699999999997,
+              "seconds": 220.53557029995136,
+              "calls": 3
+            }
+          },
+          "target": "measured",
+          "status": "PASS",
+          "reason": ""
+        }
+      },
+      "issues": [],
+      "dangerous_errors": [],
+      "interfaces": [],
+      "adversarial": [],
+      "costs": {
+        "extract_requirements": {
+          "cost_usd": 0.044122999999999996,
+          "seconds": 59.01025249995291,
+          "calls": 1
+        },
+        "check_interfaces": {
+          "cost_usd": 0.0,
+          "seconds": 0.24750229995697737,
+          "calls": 1
+        },
+        "check_submittal": {
+          "cost_usd": 0.36439699999999997,
+          "seconds": 220.53557029995136,
+          "calls": 3
+        }
+      },
+      "reverification": {
+        "total": 140,
+        "found": 138,
+        "failures": [
+          {
+            "file": "submittal_generac_psts_1600_5000a_ct.json",
+            "location": "$.findings[9].evidence",
+            "doc": "generac_psts_1600_5000a_ct",
+            "page": 1,
+            "reason": "quote does not contain the value"
+          },
+          {
+            "file": "submittal_generac_psts_1600_5000a_ct.json",
+            "location": "$.package.values.voltage_v.cite",
+            "doc": "generac_psts_1600_5000a_ct",
+            "page": 1,
+            "reason": "quote does not contain the value"
+          }
+        ],
+        "summary": "138 of 140 quotes re-found"
+      },
+      "synthetic": false,
+      "reliability": {
+        "count": 249,
+        "uncalibrated": false,
+        "buckets": [
+          {
+            "band": "0-0.5",
+            "count": 66,
+            "accuracy": 0.3939393939393939,
+            "mean_confidence": 0.15,
+            "within_target": false
+          },
+          {
+            "band": "0.5-0.7",
+            "count": 0,
+            "accuracy": null,
+            "mean_confidence": null,
+            "within_target": null
+          },
+          {
+            "band": "0.7-0.9",
+            "count": 178,
+            "accuracy": 0.6629213483146067,
+            "mean_confidence": 0.797752808988764,
+            "within_target": false
+          },
+          {
+            "band": "0.9-1",
+            "count": 5,
+            "accuracy": 0.6,
+            "mean_confidence": 0.9099999999999999,
+            "within_target": false
+          }
+        ]
+      },
+      "exit_code": 1
+    }
+  ],
+  "skipped": [],
+  "costs": {
+    "extract_requirements": {
+      "cost_usd": 0.044122999999999996,
+      "seconds": 59.01025249995291,
+      "calls": 1
+    },
+    "check_interfaces": {
+      "cost_usd": 0.0,
+      "seconds": 0.24750229995697737,
+      "calls": 1
+    },
+    "check_submittal": {
+      "cost_usd": 0.36439699999999997,
+      "seconds": 220.53557029995136,
+      "calls": 3
+    }
+  },
+  "exit_code": 1
+}
