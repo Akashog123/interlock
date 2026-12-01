@@ -110,7 +110,7 @@ def test_open_items_are_capped_and_counted_and_long_text_is_cut():
 def test_project_tools_page_open_items(monkeypatch, tool, service_args):
     steps = {"submittal_ours_sheet": {"findings": [finding(n) for n in range(26)]}}
 
-    def project(*args):
+    def project(*args, **kwargs):
         return {**service._empty_summary(), "results": {**review.agent_results(steps), "report": None}}
 
     monkeypatch.setattr(service, tool, project)

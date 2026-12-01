@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from interlock import (
     changes,
@@ -1094,19 +1094,19 @@ class DocumentList(TypedDict):
     error: str | None
 
 
+class _Listing(BaseModel):
+    """DocumentList with a run record, so list_documents goes through the audited-call wrapper."""
+    folder: str
+    documents: list[ListedDocument] = Field(default_factory=list)
+    more: int = 0
+    error: str | None = None
+    run: RunInfo = Field(default_factory=lambda: RunInfo(tool="list_documents"), exclude=True)
+
+
 def list_documents(folder: str) -> DocumentList:
     """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
     Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
-    from pydantic import Field
-
-    class Listing(BaseModel):
-        folder: str
-        documents: list[ListedDocument] = Field(default_factory=list)
-        more: int = 0
-        error: str | None = None
-        run: RunInfo = Field(default_factory=lambda: RunInfo(tool="list_documents"), exclude=True)
-
-    def action() -> Listing:
+    def action() -> _Listing:
         if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
             raise InputError("folder outside allowed folders")
         try:
@@ -1119,7 +1119,7 @@ def list_documents(folder: str) -> DocumentList:
             pdfs = sorted(p for p in resolved.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
         except OSError as exc:
             raise InputError("document folder could not be read") from exc
-        out = Listing(folder=str(resolved), more=max(0, len(pdfs) - MAX_LISTED))
+        out = _Listing(folder=str(resolved), more=max(0, len(pdfs) - MAX_LISTED))
         for pdf in pdfs[:MAX_LISTED]:
             try:
                 pages = docs.load(pdf)
@@ -1132,8 +1132,8 @@ def list_documents(folder: str) -> DocumentList:
                                       "title": "could not be read as a PDF"})
         return out
 
-    # The audit uses Listing.run internally while hashing the existing public listing fields.
-    audited = _call("list_documents", {"folder": str(folder)}, Listing(folder=str(folder)), action)  # type: ignore[type-var]
+    # The audit uses _Listing.run internally while hashing the existing public listing fields.
+    audited = _call("list_documents", {"folder": str(folder)}, _Listing(folder=str(folder)), action)  # type: ignore[type-var]
     return {"folder": audited.folder, "documents": audited.documents, "more": audited.more, "error": audited.error}
 
 
