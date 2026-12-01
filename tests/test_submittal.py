@@ -1333,6 +1333,108 @@ def test_words_options_on_another_line_do_not_demote(monkeypatch, supplied) -> N
     assert finding.verdict == "complies"
 
 
+@pytest.mark.parametrize("page,quote,verdict", [
+    ("Factory witness testing is excluded.", "Factory witness testing is excluded.", "needs_human"),
+    ("Factory witness testing: not included", "Factory witness testing", "needs_human"),
+    ("Factory witness testing: by others", "Factory witness testing: by others", "needs_human"),
+    ("Factory witness testing is not provided.", "Factory witness testing is not provided.", "needs_human"),
+    ("Factory witness testing is not offered.", "Factory witness testing is not offered.", "needs_human"),
+    ("Factory witness testing is not available.", "Factory witness testing is not available.", "needs_human"),
+    ("Factory witness testing: N/A", "Factory witness testing: N/A", "needs_human"),
+    ("Factory witness testing is not excluded.", "Factory witness testing is not excluded.", "complies"),
+    ("There is no additional charge for factory witness testing.",
+     "There is no additional charge for factory witness testing.", "complies"),
+    ("Factory witness testing is included and shipping is excluded.",
+     "Factory witness testing is included and shipping is excluded.", "complies"),
+    ("Shipping is excluded; factory witness testing is included.",
+     "Shipping is excluded; factory witness testing is included.", "complies"),
+    ("Factory witness testing is included; factory acceptance testing is excluded.",
+     "Factory witness testing is included; factory acceptance testing is excluded.", "complies"),
+    ("Witness testing is excluded.", "Witness testing is excluded.", "needs_human"),
+])
+@pytest.mark.parametrize("supplied", [False, True])
+def test_words_scope_denial_applies_only_to_required_property(page, quote, verdict, supplied):
+    req = requirement(kind="words", operator="text", quote="Factory witness testing is required.",
+                      parameter="factory_witness_testing")
+    pages = [page + PADDING]
+    if supplied:
+        reading = submittal.Finding(requirement_id=req.id, doc="bid", verdict="complies", confidence=.9,
+                                     reason="quoted", decided_by="model",
+                                     evidence={"doc": "bid", "page": 1, "quote": quote, "verified": True})
+        finding = submittal.recheck(req, reading, pages)
+    else:
+        reading = submittal.Judgment(id=req.id, judgment="complies", page=1, quote=quote,
+                                     confidence=.9, reason="quoted")
+        finding = submittal._words(req, "bid", pages, [reading])
+    assert finding.verdict == verdict
+    assert finding.evidence.verified
+    if verdict == "needs_human":
+        assert "factory witness testing" in finding.reason
+        assert finding.needs == [finding.reason]
+
+
+@pytest.mark.parametrize("page,quote,verdict", [
+    ("Frame size: 600 A", "Frame size: 600 A", "needs_human"),
+    ("Frame rating: 600 A", "600 A", "needs_human"),
+    ("Trip rating: 600 A", "Trip rating: 600 A", "needs_human"),
+    ("Interrupting rating: 600 A", "Interrupting rating: 600 A", "needs_human"),
+    ("Withstand: 600 A", "Withstand: 600 A", "needs_human"),
+    ("Continuous current rating: 600 A", "Continuous current rating: 600 A", "complies"),
+    ("Ampere rating: 600 A", "Ampere rating: 600 A", "complies"),
+    ("Continuous current rating (A)\n600", "600", "complies"),
+    ("Frame size (A) | Ampere rating (A)\n800 | 600", "600", "complies"),
+    ("Ampere rating (A) | Frame size (A)\n800 | 600", "600", "needs_human"),
+    ("Frame size: 600 A; continuous current rating: 600 A", "continuous current rating: 600 A", "complies"),
+    ("Frame size: 800 A; continuous current rating: 600 A",
+     "Frame size: 800 A; continuous current rating: 600 A", "complies"),
+])
+def test_continuous_current_requires_the_right_rating_label(page, quote, verdict):
+    req = requirement(quote="Continuous rated current shall be at least 400 A.",
+                      parameter="continuous_rated_current", operator=">=", value="400", unit="A")
+    item = submittal.Located(id=req.id, found=True, page=1, quote=quote, value="600", unit="A")
+    finding = submittal._numeric(req, "bid", [page + PADDING], [item])
+    assert finding.verdict == verdict
+    assert finding.evidence.verified
+    if verdict == "needs_human":
+        assert "current" in finding.reason
+
+
+@pytest.mark.parametrize("section,feature,verdict", [
+    (("CONFIGURABLE OPTIONS*\nENGINE SYSTEM\n○Positive Air Shutdown\nCOLD WEATHER\n○Battery Heater\n"
+      "CONTROL SYSTEM\n○Voltage Selection"),
+     "○Paralleling Capability", "needs_human"),
+    ("Available Options", "Paralleling Capability", "needs_human"),
+    ("Available Options\n○ Battery Heater\nPerformance Data", "Paralleling Capability", "complies"),
+    ("CONFIGURABLE OPTIONS*\n○Battery Heater\nSTANDARD FEATURES\nCONTROL SYSTEM",
+     "○Paralleling Capability", "complies"),
+    ("CONFIGURABLE OPTIONS\nBattery Heater\nCONTROL SYSTEM", "Paralleling Capability", "complies"),
+])
+def test_words_option_scope_follows_governing_heading(section, feature, verdict):
+    req = requirement(kind="words", operator="text", quote="Units shall operate in parallel.",
+                      parameter="parallel_operation_capability")
+    item = submittal.Judgment(id=req.id, judgment="complies", page=1, quote=feature,
+                              confidence=.9, reason="quoted")
+    finding = submittal._words(req, "bid", [f"{section}\n{feature}{PADDING}"], [item])
+    assert finding.verdict == verdict
+    assert finding.evidence.verified
+    if verdict == "needs_human":
+        assert "offered as an option" in finding.reason
+
+
+@pytest.mark.parametrize("confidence,verdict", [(0.10, "needs_human"), (0.70, "complies")])
+def test_supplied_words_use_the_model_confidence_threshold(confidence, verdict):
+    req = requirement(kind="words", operator="text", quote="Factory witness testing is required.",
+                      parameter="factory_witness_testing")
+    quote = "Factory witness testing is included."
+    reading = submittal.Finding(requirement_id=req.id, doc="bid", verdict="complies", confidence=confidence,
+                                 reason="quoted", decided_by="model",
+                                 evidence={"doc": "bid", "page": 1, "quote": quote, "verified": True})
+    finding = submittal.recheck(req, reading, [quote + PADDING])
+    assert finding.verdict == verdict and finding.evidence == reading.evidence
+    if verdict == "needs_human":
+        assert "confidence" in finding.reason and finding.needs == [finding.reason]
+
+
 @pytest.mark.parametrize("judgment", ["complies", "deviates"])
 @pytest.mark.parametrize("kind,unit", [("words", None), ("words", "Fahrenheit"), ("numeric", "unreadable")])
 def test_temperature_number_never_decided_by_words(judgment, kind, unit) -> None:

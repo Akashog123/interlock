@@ -6,8 +6,10 @@ from __future__ import annotations
 import json
 import math
 import re
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal, cast
 
@@ -219,6 +221,13 @@ def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = T
     return Evidence(doc=doc, page=check.page, quote=candidate.quote, verified=True,
                     value=_bare_number(candidate.value, candidate.unit) if numeric else None,
                     unit=candidate.unit if numeric else None)
+
+
+def _quoted_rows(quote: str, page: str, starts: list[int]) -> list[tuple[int, int, int, int]]:
+    """Return each quote span with its first and last source line."""
+    size = len(docs.norm(quote))
+    return [(start, start + size, bisect_right(starts, start) - 1, bisect_right(starts, start + size - 1) - 1)
+            for start in docs.quote_spans(quote, page)]
 
 
 def _scalar(value: str | None, unit: str | None, target: str) -> float:
@@ -450,6 +459,62 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
     return None
 
 
+_RATED_CURRENT = re.compile(
+    r"\b(?:continuous(?:[- ]rated)?\s+current|continuous\s+rating|rated\s+current|(?:current|ampere)\s+rating)\b"
+)
+_OTHER_CURRENT = re.compile(
+    r"\b(?:frame(?:\s+(?:size|rating|current))?|trip(?:\s+(?:rating|current))?|interrupting|withstand)\b"
+)
+
+
+def _other_current_label(req: Requirement, cite: Evidence, page: str) -> str | None:
+    """Identify a competing current label on the same row as the cited number."""
+    if units.convert(1, req.unit or "", "A") is None:
+        return None
+    parameter = docs.norm(req.parameter.replace("_", " "))
+    spec = docs.norm(req.quote)
+    if _OTHER_CURRENT.search(parameter) or not (
+        _RATED_CURRENT.search(parameter) or (_RATED_CURRENT.search(spec) and not _OTHER_CURRENT.search(spec))
+    ):
+        return None
+
+    unit = cite.unit or ""
+    target = units.parse(cite.value or "")[0].extra.get("number")
+    lines = page.split("\n")
+    starts = docs.line_starts(page)
+    for quote_start, quote_end, first, last in _quoted_rows(cite.quote, page, starts):
+        for index in range(first, last + 1):
+            row = lines[index]
+            fields = re.split(r"[;|\t]", row)
+            headers = re.split(r"[;|\t]", lines[index - 1]) if index > 0 else []
+            raw_offset = 0
+            for column, field in enumerate(fields):
+                leading = len(field) - len(field.lstrip())
+                offset = starts[index] + len(docs.norm(row[:raw_offset + leading] + "x")) - 1
+                raw_offset += len(field) + 1
+                text = docs.norm(field, lower=False)
+                end = 0
+                for quantity in units.parse(field):
+                    start = text.find(quantity.text, end)
+                    if start < 0:
+                        continue
+                    label = docs.norm(text[end:start])
+                    end = start + len(quantity.text)
+                    if offset + end <= quote_start or offset + start >= quote_end:
+                        continue
+                    if not label and len(fields) == len(headers):
+                        label = docs.norm(headers[column])
+                    if quantity.unit:
+                        values = [units.convert(n, quantity.unit, unit) for n in evidence.numbers(quantity)]
+                    else:
+                        values = [quantity.extra.get("number")]
+                    if target is not None and any(n is not None and math.isclose(n, target) for n in values):
+                        suffix = re.match(r"\s*\(([^()]*)\)", text[end:])
+                        if match := _OTHER_CURRENT.search(f"{label} {docs.norm(suffix[1]) if suffix else ''}"):
+                            return match[0]
+    return None
+
+
 def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
     """Reject ambiguity before applying the requirement's operator in code."""
     found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
@@ -457,6 +522,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         return _missing(req, doc)
     checked = []
     sets = []
+    exceptions = any(item.in_exceptions_list for item in found)
     try:
         if not req.unit:
             raise ValueError("value or unit is missing")
@@ -465,15 +531,17 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             if not candidates:
                 raise ValueError("found value has no candidate evidence")
             for candidate in candidates:
-                compared = _numeric_set(req, doc, pages, candidate) if not any(
-                    item.in_exceptions_list for item in found) else None
+                compared = None if exceptions else _numeric_set(req, doc, pages, candidate)
+                cite = compared[2] if compared is not None else _checked(candidate, doc, pages)
+                if not exceptions and (label := _other_current_label(req, cite, pages[cite.page - 1])):
+                    return _human(req, doc, f"the cited value is labelled {label}; confirm the rated current").model_copy(
+                        update={"evidence": cite})
                 if compared is not None:
                     sets.append(compared)
                     continue
-                cite = _checked(candidate, doc, pages)
                 printed = _scalar(candidate.value, candidate.unit, req.unit or "")
                 checked.append((_wire_count(req, cite.quote, printed), cite))
-        if any(item.in_exceptions_list for item in found):
+        if exceptions:
             exception = next(item for item in found if item.in_exceptions_list)
             cite = _checked(exception, doc, pages)
             return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
@@ -613,22 +681,109 @@ def _missing_option(req: Requirement, finding: Finding, pages: list[str]) -> Fin
         update={"evidence": best[1]})
 
 
+_SCOPE_CLAUSE = re.compile(r"[,;|\n]|\.(?=\s|$)|\b(?:but|whereas|while)\b")
+_SCOPE_DENIAL = re.compile(
+    r"(?:\b(?:not|never|no longer)\s+|n't\s+)(?:be\s+)?(?:included|provided|offered|applicable|available)\b"
+    r"|\b(?:(?P<negated>not|never|no longer|\w+n't)\s+(?:be\s+)?(?:expressly\s+|specifically\s+)?)?excluded\b"
+    r"|\b(?:by others|unavailable|n\s*/\s*a)\b"
+)
+_EXCLUDED_PROPERTY = re.compile(
+    r"\b(?:no|without|excluding|excludes?|(?:excluded|exclusions?)\s*:)\s+"
+    r"(?!(?:any\s+)?(?:extra|additional)\s+(?:costs?|charges?|fees?)\b)"
+)
+_AFFIRMED_CLAUSE = re.compile(r"\b(?:included|provided|offered|standard|available)\b.*(?:\b(?:and|or)\b|:)")
+
+
+def _scope_names_property(req: Requirement, subject: str) -> bool:
+    if not _property_support(req, subject)[0]:
+        return False
+    label = req.parameter.replace("_", " ")
+    terms = _expanded(_support_terms(label) - _GENERIC_PROPERTY_TERMS)
+    quoted = _expanded(_support_terms(subject) - _GENERIC_PROPERTY_TERMS)
+    if terms <= quoted or quoted <= terms:
+        return True
+    # An incomplete label with substituted words can name a different item, such as factory acceptance testing.
+    words = [word for word in label.split() if _support_terms(word) - _GENERIC_PROPERTY_TERMS]
+    return any(_expanded(_support_terms(f"{a} {b}")) <= quoted for a, b in pairwise(words))
+
+
+def _denies_property(req: Requirement, text: str) -> bool:
+    for part in _SCOPE_CLAUSE.split(text.lower()):
+        clause = docs.norm(part)
+        for denial in _SCOPE_DENIAL.finditer(clause):
+            subject = _AFFIRMED_CLAUSE.split(clause[:denial.start()])[-1]
+            if not denial["negated"] and _scope_names_property(req, subject):
+                return True
+        for denial in _EXCLUDED_PROPERTY.finditer(clause):
+            if _scope_names_property(req, clause[denial.end():]):
+                return True
+    return False
+
+
+_OPTION_HEADING = re.compile(
+    r"(?:[a-z&/-]+ +){0,5}options?|optional (?:equipment|features|accessories)", re.IGNORECASE
+)
+_OTHER_HEADING = re.compile(r"[A-Z][A-Z /&-]*|(?:[A-Z][a-z]+(?: (?:and|of|the))? ){1,5}[A-Z][a-z]+")
+_BULLETS = "\u25cb\u25cf\u2022\u25e6\u25aa\u25a0\u25a1\u2013-*"
+
+
+def _bullet(line: str) -> str:
+    """The list marker a line starts with, or '' for a plain line."""
+    stripped = line.lstrip()
+    return stripped[0] if stripped and stripped[0] in _BULLETS else ""
+
+
+def _option_section(lines: list[str], index: int) -> bool:
+    """True when the nearest governing heading above the line is an options heading.
+
+    A bulleted line may sit in a group nested inside an options list ("CONFIGURABLE OPTIONS" >
+    "CONTROL SYSTEM" > bullets): a heading whose next line carries the same bullet is a sibling
+    group of that list, so the walk continues above it. Any other heading ends the section.
+    """
+    marker = _bullet(lines[index])
+    for above in range(index - 1, -1, -1):
+        heading = lines[above].strip().rstrip(":*").rstrip()
+        if _OPTION_HEADING.fullmatch(heading):
+            return True
+        if _OTHER_HEADING.fullmatch(heading):
+            following = lines[above + 1] if above + 1 < len(lines) else ""
+            if marker and _bullet(following) == marker:
+                continue  # a group heading inside the same bulleted list
+            return False
+    return False
+
+
 def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
     """Require property support and unqualified scope for a model's positive words reading."""
     if req.kind != "words" or finding.verdict != "complies" or finding.decided_by != "model":
         return finding
     cite = finding.evidence
     quote = cite.quote if cite else ""
-    lines = [line for line in pages[cite.page - 1].splitlines()
-             if docs.on_page(quote, line)] if cite and 1 <= cite.page <= len(pages) else []
-    if _OPTIONAL.search(docs.norm("\n".join([quote, *lines]))):
+    page = pages[cite.page - 1] if cite and 1 <= cite.page <= len(pages) else ""
+    lines = page.split("\n")
+    rows = _quoted_rows(quote, page, docs.line_starts(page))
+    context = [quote, *("\n".join(lines[first:last + 1]) for _, _, first, last in rows)]
+    property_name = req.parameter.replace("_", " ").strip() or req.quote
+    if (any(_denies_property(req, text) for text in context) and not _denies_property(req, req.quote)):
+        reason = f"the cited text excludes or does not offer {property_name}; confirm it is in scope"
+    elif (_OPTIONAL.search(docs.norm("\n".join(context)))
+          or any(_option_section(lines, first) for _, _, first, _ in rows)):
         reason = "offered as an option; confirm it is in the quoted scope"
     else:
-        property_name = req.parameter.replace("_", " ").strip() or req.quote
         if _property_support(req, quote)[0]:
             return finding
         reason = f"the cited text does not state {property_name}; check it"
     return _human(req, finding.doc, reason, "model").model_copy(update={"evidence": cite})
+
+
+def _words_reading(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
+    """Apply the same confidence and evidence policy to fresh and supplied readings."""
+    confidence = min(finding.confidence, CONFIDENCE["model_words_max"])
+    if finding.verdict != "needs_human" and confidence < NEEDS_HUMAN_BELOW:
+        reason = f"reading confidence is below {NEEDS_HUMAN_BELOW:.2f}; {finding.reason}"
+        return _human(req, finding.doc, reason, "model").model_copy(update={"evidence": finding.evidence})
+    finding = finding.model_copy(update={"confidence": confidence, "decided_by": "model"})
+    return _words_support(req, _number_in_words(req, finding), pages)
 
 
 def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) -> Finding:
@@ -658,15 +813,14 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
     if len({item.judgment for item, _ in checked}) > 1:
         return _human(req, doc, "conflicting textual judgments across pages", "model")
     item, cite = min(checked, key=lambda pair: pair[0].confidence)
-    confidence = min(item.confidence, CONFIDENCE["model_words_max"])
-    human = item.judgment == "unclear" or confidence < NEEDS_HUMAN_BELOW
+    human = item.judgment == "unclear"
     reason = f"model reading: {item.judgment}; {_plain(item.reason)}"
     finding = Finding(requirement_id=req.id, doc=doc,
                    verdict="needs_human" if human else item.judgment,
-                   confidence=HANDOFF_CONFIDENCE if human else confidence, evidence=cite,
+                   confidence=HANDOFF_CONFIDENCE if human else item.confidence, evidence=cite,
                    reason=reason, decided_by="model",
                    needs=[reason] if human else [])
-    return _words_support(req, _number_in_words(req, finding), pages)
+    return _words_reading(req, finding, pages)
 
 
 def _search(requirements: list[Requirement], doc: str, pages: list[str], model: LLM,
@@ -950,8 +1104,7 @@ def recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
             decided = _numeric(req, finding.doc, pages, [Located(id=req.id, found=True, page=ev.page, quote=ev.quote,
                                                                  value=ev.value, unit=ev.unit)])
     else:
-        return _words_support(req, _number_in_words(req, finding.model_copy(update={
-            "confidence": min(finding.confidence, CONFIDENCE["model_words_max"]), "decided_by": "model"})), pages)
+        return _words_reading(req, finding, pages)
     if decided.verdict != finding.verdict:
         reason = f"supplied verdict {finding.verdict} disagrees with code ({decided.verdict}: {decided.reason})"
         return _human(req, finding.doc, reason).model_copy(update={"evidence": decided.evidence or finding.evidence})
