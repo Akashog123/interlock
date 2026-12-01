@@ -8,7 +8,7 @@ import { href } from '../state/router.ts'
 import { reviewerLabel } from '../state/reviewer.ts'
 import { ReviewerName } from '../components/reviewer-name.tsx'
 import type { Review, RunData } from '../domain/types.ts'
-import { Quote } from '../components/evidence.tsx'
+import { FileRef, Quote } from '../components/evidence.tsx'
 import { ListDetail, TabBar } from '../components/layout.tsx'
 import { listRow } from '../lib/list-row.ts'
 import { PageHeader } from '../components/page-header.tsx'
@@ -33,7 +33,8 @@ function Item({ run, item, onReviewed }: { run: RunData; item: OpenItem; onRevie
     <CardHeader title={<span className="[overflow-wrap:anywhere]">{item.title}</span>} className="mb-0" />
     <p className="text-xs text-muted-foreground">{item.where} · {item.tool}</p>
     {item.cite ? <Quote cite={item.cite} />
-      : <p className="text-xs text-muted-foreground">No page evidence was attached to this hand-off.</p>}
+      : <div className="grid gap-2">{item.doc && <FileRef doc={item.doc} />}
+        <p className="text-xs text-muted-foreground">No page evidence was attached to this hand-off.</p></div>}
     <div className="grid gap-2"><h3>Why it needs a person</h3><p>{item.reason}</p></div>
     {needs.length > 0 && <div className="grid gap-2">
       <h3>What to check</h3>

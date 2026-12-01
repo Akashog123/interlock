@@ -66,8 +66,15 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(html.length > (['Runs', 'Schedule'].includes(name) ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, `${name} owns one page heading`)
-  if (name === 'Overview') assert.ok(html.includes(`${units} text units accounted for`))
-  if (name === 'Interfaces') { assert.match(html, new RegExp(faultNumber)); assert.match(html, /Copy request/); assert.match(html, /Show page/) }
+  if (name === 'Overview') {
+    assert.ok(html.includes(`${units} text units accounted for`))
+    assert.match(html, /award awaiting review/)
+    assert.doesNotMatch(html, /award recommended: A/)
+  }
+  if (name === 'Interfaces') {
+    assert.match(html, new RegExp(faultNumber)); assert.match(html, /Copy request/); assert.match(html, /Show page/)
+    assert.match(html, /Confirm whether the fault study used these values; if not, request a study update\./)
+  }
   if (name === 'Compliance') { assert.match(html, /Override/); assert.match(html, /Winding material/); assert.match(html, /Confidence/) }
   if (name === 'Changes') {
     assert.ok(unchangedCounts.some(n => html.includes(`Show unchanged (${n})`)), 'unchanged count comes from a revision')
@@ -77,19 +84,25 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.equal((html.match(/aria-label="Revision"/g) ?? []).length, 2)
   }
   if (name === 'Bids') {
-    assert.match(html, /Recommend bidder A/)
+    assert.match(html, /Needs a person/)
+    assert.doesNotMatch(html, /Recommend bidder A|Recommended: Bidder/)
+    assert.match(html, /not recommended yet: 2 spec item/)
+    assert.match(html, /changed R011/)
+    assert.match(html, /permanent oil sampling port/)
     assert.match(html, /Export to Excel/)
     assert.match(html, /\/api\/runs\/reference\/report.xlsx/)
     assert.match(html, /35 rows hidden/)
     assert.match(html, /req=R011/)
     assert.match(html, /Show page/)
-    assert.match(html, /Total Bid Price: USD 398,500/)
+    assert.match(html, /Total Bid Price: USD 412,000/)
+    assert.match(html, /Bidder B: USD 398,500/)
     assert.doesNotMatch(html, /Price quote is unverified/)
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
   if (name === 'Needs') {
     const { openItems } = await import('../src/domain/derive.ts')
-    assert.ok(html.includes(`Open (${openItems(decoded.data).length})`), 'open count is derived from the run')
+    assert.equal(openItems(decoded.data).length, 10)
+    assert.ok(html.includes('Open (10)'), 'the revised demo has ten open decisions')
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
     assert.match(html, /Why it needs a person/)
@@ -118,6 +131,33 @@ assert.match(handoff, /Confirm the addendum instructions/)
 assert.doesNotMatch(handoff, /Show unchanged|<del>|<ins>|Re-pointed/)
 const { default: Needs } = await import('../src/screens/needs.tsx')
 const { reviewItems } = await import('../src/domain/derive.ts')
+// An extraction hand-off names its document without inventing page evidence; actionable missing
+// findings keep their supplier evidence and action when selected in the same screen.
+const coverageRun = structuredClone(decoded.data)
+coverageRun.steps.extract.needs_human = ['Confirm the scanned page coverage.']
+coverageRun.steps.extract.coverage.unaccounted = ['7']
+const coverageKey = `extract:${encodeURIComponent('Confirm the scanned page coverage.')}`
+const coverageHtml = renderToStaticMarkup(React.createElement(Needs, {
+  run: coverageRun, onReviewed() {}, query: new URLSearchParams({ item: coverageKey }),
+}))
+const coverageDetail = coverageHtml.match(/<section[^>]*aria-label="Selected decision"[\s\S]*/)?.[0]
+assert.ok(coverageDetail, 'The requested extraction hand-off is selected')
+assert.match(coverageDetail, /Confirm specification coverage/)
+assert.match(coverageDetail, /ours_spec.pdf[\s\S]*Extraction/)
+assert.match(coverageDetail, /No page evidence was attached to this hand-off/)
+assert.doesNotMatch(coverageDetail, /page undefined|quote was not verified|Show page/)
+const missingRun = structuredClone(decoded.data)
+const missingFinding = missingRun.steps.submittal_ours_bid_a.findings[0]
+missingFinding.verdict = 'missing'
+missingFinding.evidence.value = null
+missingFinding.needs = ['Request the supplier rating.']
+const missingHtml = renderToStaticMarkup(React.createElement(Needs, {
+  run: missingRun, onReviewed() {}, query: new URLSearchParams({ item: 'finding:submittal_ours_bid_a:R001' }),
+}))
+assert.match(missingHtml, /Bid A[\s\S]*Missing/)
+assert.match(missingHtml, /Request the supplier rating\./)
+assert.match(missingHtml, /Show page/)
+assert.match(missingHtml, /Open in Compliance/)
 const key = reviewItems(decoded.data)[0].key
 const resolved = { ...decoded.data, reviews: [{ key, decision: 'resolve', note: 'Engineer checked the source.',
   reviewer: 'Reviewer', time: '2026-11-18T12:00:00Z' }] }
@@ -147,7 +187,7 @@ const packageTable = overview.match(/<table[^>]*aria-label="Packages"[^>]*>([\s\
 assert.equal((packageTable.match(/data-package=/g) ?? []).length, 2)
 assert.match(packageTable, /replaces ours_t1_submittal_rev0.pdf/)
 assert.doesNotMatch(packageTable, /ours_bid_[abc]/)
-assert.match(overview, /3 bids for t1 · recommend A/)
+assert.match(overview, /3 bids for t1 · award needs a person/)
 const interfaceHtml = render(Interfaces, { run: decoded.data, onRetry() {}, query: new URLSearchParams() })
 assert.match(interfaceHtml, /data-interface-rule=[\s\S]*aria-label="Selected interface calculation"/)
 assert.equal((interfaceHtml.match(/data-interface-rule=/g) ?? []).length, 4)
@@ -191,7 +231,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-console.log('Render checks passed: seven screens, matching decision counts (8 open / 7 after resolution), ' +
+console.log('Render checks passed: eight screens, matching decision counts (10 open / 9 after resolution), ' +
   'package revisions, phone map, labels, replay costs and server-only review marks.')
 
 const { default: Runs } = await import('../src/screens/runs.tsx')
@@ -607,7 +647,7 @@ assert.ok(scheduleHtml.indexOf('Urgent item') < scheduleHtml.indexOf('Ready item
 assert.ok(scheduleHtml.indexOf('Ready item') < scheduleHtml.indexOf('Later item'))
 for (const value of ['Submit Urgent item for approval today.', 'Submit by', '2026-11-05', 'Approve by', '2026-12-05', 'Required on site', '2027-06-01', 'Review cycles', 'Manufacture: 140 days', 'Review: 28 days', 'On track', 'At risk', 'Past order-by']) assert.ok(scheduleHtml.includes(value), value)
 const scheduleOverview = render(Overview, { run: { ...scheduled, steps: { dates: scheduled.steps.dates } }, onRetry() {} })
-assert.ok(scheduleOverview.indexOf('Submit Urgent item') < scheduleOverview.indexOf('Submit Later item'))
+assert.ok(scheduleOverview.indexOf('Submit Urgent item') < scheduleOverview.indexOf('Submit Later item'), 'Overview lists dates by urgency rank, like the backend queue')
 assert.match(scheduleOverview, /reference\/schedule/)
 const navHtml = render(WorkspaceNav, { run: scheduled, runId: scheduled.id, screen: 'schedule', onClose() {} })
 assert.ok(navHtml.indexOf('/bids') < navHtml.indexOf('/schedule') && navHtml.indexOf('/schedule') < navHtml.indexOf('/needs'))
@@ -638,6 +678,14 @@ assert.match(deliveryHtml, /Past order-by/)
 assert.match(deliveryHtml, /On track/)
 assert.match(deliveryHtml, /spare days/)
 assert.match(deliveryHtml, /page 1/)
+const leadReasonRun = structuredClone(decoded.data)
+const leadCite = leadReasonRun.steps.bids[0].lead_time.cite
+leadReasonRun.steps.level.award = { state: 'recommend', bidder: 'A', confidence: .95, open_items: [],
+  reasons: [`A delivery on track (${leadCite.doc.split(/[\\/]/).pop()} p${leadCite.page}: "${leadCite.quote}")`] }
+const leadAwardHtml = render(Bids, { run: leadReasonRun, onRetry() {} }).match(/<section[\s\S]*?<\/section>/)[0]
+assert.ok(leadAwardHtml.includes(leadCite.quote), 'Award delivery reason renders its recorded lead-time quote')
+assert.match(leadAwardHtml, /<blockquote[\s\S]*Show page/)
+assert.doesNotMatch(leadAwardHtml, /quote was not verified/)
 // A run recorded before lead times: no lead time on any bid and no delivery rows.
 const oldBids = structuredClone(decoded.data)
 for (const bid of oldBids.steps.bids) delete bid.lead_time
