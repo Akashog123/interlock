@@ -10,7 +10,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,340](https://img.shields.io/badge/tests-2%2C340-2ea44f)
+![Tests: 2,585](https://img.shields.io/badge/tests-2%2C585-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division
@@ -264,7 +264,7 @@ The transformer set was the first blind set; it has been scored more than once, 
 - **Tracing.** Every tool call gets an id, and every model call made under it carries that id, worker threads included. The Runs page shows each run as a timeline: tool, output file, seconds, model calls, tokens and cost. Traces hold ids, hashes, tokens, time, cost and errors only. They never hold prompts or document text, and API keys are redacted.
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
 - **File boundaries.** Over MCP the server reads documents and manifests only from the data folder and the folders listed in `INTERLOCK_ALLOWED_DIRS`; a manifest outside them is refused before it is opened, and a manifest's labelled-set folder must sit beside it, in `eval/gold`, or in those roots. The local CLI trusts the manifest path you give it. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,340 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,585 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -339,7 +339,7 @@ ui/src/          React + TypeScript review UI
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,340 tests, one file per module
+tests/           2,585 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.
