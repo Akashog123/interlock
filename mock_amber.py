@@ -14,6 +14,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from interlock.docs import doc_name, norm
+from interlock.llm import LLM
 from interlock.schema import (
     ChangeResult,
     DateItem,
@@ -23,6 +24,7 @@ from interlock.schema import (
     LevelResult,
     SubmittalResult,
 )
+from scripts.replay_demo import CACHE, ROOT, recording_settings
 
 
 def narrate(name: str, result: dict, requirements: list[dict] = (), project: str = "") -> list[str]:
@@ -104,6 +106,16 @@ async def run(manifest_path: Path) -> int:
     manifest_path = manifest_path.resolve()
     config = json.loads(manifest_path.read_text(encoding="utf-8"))
     env = dict(os.environ)
+    if manifest_path == (ROOT / "examples" / "demo" / "project.json").resolve():
+        model = LLM()
+        custom_replay = model.settings.get("INTERLOCK_CACHE") and (
+            model.model or model.settings.get("INTERLOCK_OFFLINE") == "1")
+        if not model.api_key and not custom_replay:
+            cache = ROOT / CACHE
+            metadata = json.loads((cache / "RECORDING.json").read_text(encoding="utf-8"))
+            env.update(recording_settings(cache, metadata))
+            print(f"Offline demo: model answers are replayed from the shipped recording ({metadata['model']}).",
+                  flush=True)
     roots = [env.get("INTERLOCK_ALLOWED_DIRS", ""), str(manifest_path.parent)]
     env["INTERLOCK_ALLOWED_DIRS"] = os.pathsep.join(p for p in roots if p)
 
@@ -135,6 +147,8 @@ async def run(manifest_path: Path) -> int:
         if extracted.get("error"):
             return 2
         all_requirements = extracted["requirements"]
+        spec_gaps = [*extracted["needs_human"],
+                     *(f"text unit {unit} was not accounted for" for unit in extracted["coverage"]["unaccounted"])]
         definitions = {p["name"]: p for p in config.get("packages", [])}
         requirements = {name: [r for r in all_requirements if norm(entry["spec_section"]) and
                               norm(entry["spec_section"]) in norm(r["package"])] for name, entry in definitions.items()}
@@ -223,6 +237,7 @@ async def run(manifest_path: Path) -> int:
                         lead_time = {"weeks_min": entry["lead_time_weeks_min"], "weeks_max": entry["lead_time_weeks_max"],
                                      "basis": entry.get("lead_time_basis", "unknown"), "cite": quoted(entry, "lead_time", entry["doc"])}
                     bids.append({"bidder": entry["bidder"], "doc": result["doc"], "price": price, "lead_time": lead_time})
+                    # Preserve every field the server returned, including the evidence value and unit.
                     found[entry["bidder"]] = result["findings"]
                 if bid_error:
                     print("level_bids: skipped; bid check output is missing")
@@ -230,7 +245,7 @@ async def run(manifest_path: Path) -> int:
                     when = dated.get(name) or {}
                     await call("level_bids", {"requirements": requirements[name], "bids": bids, "findings_by_bidder": found,
                                "required_on_site": when.get("required_on_site"), "review_days": when.get("review_days", 0),
-                               "today": config.get("as_of")}, LevelResult)
+                               "today": config.get("as_of"), "spec_gaps": spec_gaps}, LevelResult)
         items = []
         for package, entry in dated.items():
             newest = latest.get(package)

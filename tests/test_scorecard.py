@@ -47,7 +47,98 @@ def test_perfect_predictions_at_every_target(case: tuple[Path, Path]) -> None:
     assert report["reliability"]["uncalibrated"]
     assert report["metrics"]["A6"]["stale_finding_recall"] is None
     assert all(row["correct"] for row in report["interfaces"] + report["adversarial"])
-    assert report["costs"]["check_submittal"] == {"cost_usd": pytest.approx(0.07), "seconds": 1.75, "calls": 7}
+    assert report["costs"]["check_submittal"] == {"cost_usd": pytest.approx(0.07), "cost_known": True,
+                                                 "seconds": 1.75, "calls": 7}
+
+
+def test_cost_rollup_preserves_unknown_and_known_zero(case, tmp_path, monkeypatch, capsys) -> None:
+    gold, pred = case
+    known = gold.with_name("ours_known")
+    shutil.copytree(gold, known)
+    run = tmp_path / "runs"
+    shutil.copytree(pred, run / known.name)
+    shutil.copytree(pred, run / gold.name)
+    for name in (known.name, gold.name):
+        interfaces = edit(run / name, "interfaces.json")
+        interfaces["run"].update(cost_known=True, cost_usd=0)
+        save(run / name / "interfaces.json", interfaces)
+    unknown_pred = run / gold.name
+    path = "submittal_ours_supplier.json"
+    submittal = edit(unknown_pred, path)
+    submittal["run"].update(cost_known=False, cost_usd=0)
+    save(unknown_pred / path, submittal)
+    monkeypatch.setattr(scorecard, "__file__", str(gold.parent.parent / "scorecard.py"))
+
+    dest = tmp_path / "scorecard.json"
+    assert scorecard.main(["--all", "--pred", str(run), "--json", str(dest)]) == 0
+    report = reverify.read_json(dest)
+    known_set, mixed_set = report["sets"]
+    assert known_set["costs"]["check_submittal"]["cost_usd"] == pytest.approx(0.07)
+    for measured, calls, seconds in ((mixed_set, 7, 1.75), (report, 14, 3.5)):
+        assert measured["costs"]["check_submittal"] == {
+            "cost_usd": None, "cost_known": False, "calls": calls, "seconds": seconds,
+        }
+    free = report["costs"]["check_interfaces"]
+    assert free["cost_known"] is True and free["cost_usd"] == 0
+    output = capsys.readouterr().out
+    assert "| check_submittal | 14 | unknown | 3.500 |" in output
+    assert "| check_interfaces | 2 | 0.000000 |" in output
+
+
+@pytest.mark.parametrize(("gold_context", "pred_context", "page", "matches"), [
+    ({}, {}, 1, [(0, 0)]),
+    ({}, {}, 2, []),
+    ({"clause": "3.1.A"}, {"section": "3.1.B"}, 1, []),
+    ({"clause": "3.1.A"}, {"section": " 3.1.a "}, 1, [(0, 0)]),
+    ({"clause": "3.1.A", "heading": "Switches"}, {"clause": "3.1.A", "heading": "Pumps"}, 1, []),
+    # Context recorded on one side only cannot conflict: the page decides (the blind labels carry
+    # no section while predictions carry a heading; rejecting those zeroed strict recall).
+    ({"heading": "Switches"}, {}, 1, [(0, 0)]),
+    ({}, {"heading": "Switches"}, 1, [(0, 0)]),
+    ({}, {"heading": "Switches"}, 2, []),
+    ({"heading": "SECTION 26 36 00 - TRANSFER SWITCHES"}, {"heading": "Transfer Switches"}, 1, [(0, 0)]),
+    ({"heading": "SECTION 26 36 00 - SWITCHES"}, {"heading": "SECTION 26 37 00 - SWITCHES"}, 1, []),
+])
+def test_strict_requirement_match_checks_page_and_section(gold_context, pred_context, page, matches) -> None:
+    gold = [{"page": 1, "quote": "Comply with UL, NEMA, ANSI and NFPA", "kind": "words", **gold_context}]
+    pred = [{"page": page, "quote": "A. Construction: Comply with UL, NEMA, ANSI and NFPA.",
+             "kind": "words", **pred_context}]
+    assert scorecard.requirement_matches(gold, pred, strict=True) == matches
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
+
+
+def test_strict_adjacent_page_repeat_needs_its_own_prediction() -> None:
+    quote = "Comply with UL, NEMA, ANSI and NFPA"
+    gold = [{"page": page, "quote": quote, "kind": "words"} for page in (1, 2)]
+    pred = [{"page": 1, "quote": f"A. Construction: {quote}.", "kind": "words"}]
+    assert scorecard.requirement_matches(gold, pred, strict=True) == [(0, 0)]
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0), (1, 0)]
+
+
+def test_strict_scoring_keeps_recorded_prediction_clause(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    extract = edit(pred, "extract.json")
+    first = extract["requirements"][0]
+    first["clause"] = "3.1.B"
+    save(pred / "extract.json", extract)
+    rows = scorecard.labels(gold, "requirements")
+    rows[0]["section"] = "3.1.B"
+    path = gold / "requirements.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert scorecard.score_set(gold, pred)["strict"]["metrics"]["A1"]["matched"] == len(rows)
+
+    first["clause"] = "3.1.C"
+    save(pred / "extract.json", extract)
+    report = scorecard.score_set(gold, pred)
+    assert report["strict"]["metrics"]["A1"]["matched"] == len(rows) - 1
+    assert report["metrics"]["A1"]["matched"] == len(rows)
+
+
+def test_strict_requirement_match_checks_document_when_label_carries_it() -> None:
+    gold = [{"doc": "spec_a", "page": 1, "quote": "Provide copper windings."}]
+    pred = [{"doc": "spec_b", "page": 1, "quote": "Provide copper windings."}]
+    assert scorecard.requirement_matches(gold, pred, strict=True) == []
+    assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
 
 
 @pytest.mark.parametrize("gold_verdict", ["deviates", "missing"])
@@ -227,7 +318,9 @@ def test_numeric_atom_requires_matching_numbers(pred_kind: str) -> None:
 
 
 @pytest.mark.parametrize("atoms", [2, 3])
-def test_compound_scoring_counts_atoms_and_distinct_predictions(case: tuple[Path, Path], atoms: int) -> None:
+def test_compound_scoring_counts_atoms_and_distinct_predictions(
+    case: tuple[Path, Path], atoms: int, capsys: pytest.CaptureFixture[str],
+) -> None:
     gold, pred = case
     extract = edit(pred, "extract.json")
     compound = extract["requirements"][1]
@@ -253,6 +346,13 @@ def test_compound_scoring_counts_atoms_and_distinct_predictions(case: tuple[Path
     assert metrics["A3"]["value"] == pytest.approx((atoms - 1) / atoms)
     assert metrics["A4"]["value"] == 0
     assert report["dangerous_errors"] == []
+    strict = report["strict"]["metrics"]
+    assert (strict["A1"]["matched"], strict["A1"]["total"], strict["A2"]["matched"]) == (1, atoms, 1)
+    assert (strict["A3"]["count"], strict["A3"]["value"]) == (1, 1)
+    dest = pred / "scorecard.json"
+    assert scorecard.main(["--gold", str(gold), "--pred", str(pred), "--json", str(dest), "--strict"]) == 0
+    assert reverify.read_json(dest)["sets"][0]["strict"]["metrics"] == strict
+    assert "Strict requirement matching" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("value", "unit", "expected"), [
