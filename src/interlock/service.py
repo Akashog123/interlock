@@ -420,7 +420,12 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
         else:
             assert manifest is not None
             gold = (manifest.parent / config["gold"]).resolve()
-            if not gold.is_dir():
+            # Labels may live beside the manifest, in the repository's eval/gold, or in a configured root.
+            label_roots = [manifest.parent.resolve(), (settings_config.repo_root() / "eval" / "gold").resolve(),
+                           *input_roots()]
+            if not inside(gold, label_roots):
+                step["skipped"] = "labelled folder outside allowed folders"
+            elif not gold.is_dir():
                 step["skipped"] = f"labelled folder not found: {gold.name}"
             else:
                 # Limit: repository-only grader; package it if installed runs need scoring.

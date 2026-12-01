@@ -911,6 +911,23 @@ def test_missing_gold_names_only_the_folder(tmp_path, fake_models):
     assert not (tmp_path / "out" / "scorecard.json").exists()
 
 
+def test_gold_outside_allowed_folders_is_not_read(tmp_path, tmp_path_factory, fake_models):
+    # A manifest may not point the grader at label files elsewhere on the machine ("../../...").
+    project = tmp_path / "project"
+    project.mkdir()
+    manifest = tiny_project(project)
+    outside = tmp_path_factory.mktemp("elsewhere") / "labels"  # not under the data folder
+    outside.mkdir(parents=True)
+    (outside / "requirements.jsonl").write_text("{}\n", encoding="utf-8")
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["gold"] = str(outside)
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    summary = service.run_project(manifest, tmp_path / "out")
+    assert summary["steps"][-1] == {"step": "scorecard", "tool": "scorecard",
+                                     "skipped": "labelled folder outside allowed folders"}
+    assert not (tmp_path / "out" / "scorecard.json").exists()
+
+
 @pytest.mark.parametrize("problem", ["not_importable", "error", "invalid_labels"])
 def test_unavailable_scorecard_is_skipped(tmp_path, fake_models, monkeypatch, problem):
     manifest = tiny_project(tmp_path)
