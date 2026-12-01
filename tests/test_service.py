@@ -564,6 +564,126 @@ def fake_models(monkeypatch):
         monkeypatch.setattr(module, "LLM", FakeLLM)
 
 
+@pytest.fixture
+def competing_bids(tmp_path, fake_models):
+    manifest = tiny_project(tmp_path)
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config.pop("dates")
+    bids = config["bids"]["bids"]
+    quote = "Installation excluded."
+    for bidder, price in (("A", 182000), ("B", 183000)):
+        price_quote = f"Total price: {price} USD."
+        doc = page_file(tmp_path, f"bid_{bidder}", f"Capacity Rating: 500 kVA. {price_quote} {quote}")
+        entry = {**bids[0], "bidder": bidder, "doc": Path(doc).name, "price": price, "price_quote": price_quote}
+        if bidder == "A":
+            bids[0] = entry
+        else:
+            bids.append(entry)
+    return manifest, config, quote
+
+
+@pytest.mark.parametrize("qualified", [False, True])
+def test_project_bid_qualifications_hold_the_award(tmp_path, competing_bids, qualified):
+    manifest, config, quote = competing_bids
+    if qualified:
+        for bid in config["bids"]["bids"]:
+            bid["qualifications"] = [{"doc": bid["doc"], "page": 1, "quote": quote}]
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    award = project_output(tmp_path, manifest, "level")["award"]
+    if qualified:
+        assert award["state"] == "needs_human"
+        assert sum("open qualification" in item and quote in item for item in award["open_items"]) == 2
+    else:
+        assert (award["state"], award["bidder"]) == ("recommend", "A")
+
+
+@pytest.mark.parametrize("qualifications", [None, {}, [{"doc": "ours_bid_A.json", "page": 0, "quote": "Excluded."}]])
+def test_project_rejects_malformed_bid_qualifications(tmp_path, competing_bids, qualifications):
+    manifest, config, _ = competing_bids
+    config["bids"]["bids"][0]["qualifications"] = qualifications
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(service.InputError, match="bid 1.*qualifications"):
+        service.validate_manifest(config)
+    assert "qualifications" in service.run_project(manifest, tmp_path / "out")["error"]
+    assert not (tmp_path / "out" / "extract.json").exists()
+
+
+def test_project_rechecks_qualification_quotes(tmp_path, competing_bids):
+    manifest, config, _ = competing_bids
+    bid = config["bids"]["bids"][0]
+    bid["qualifications"] = [{"doc": bid["doc"], "page": 1, "quote": "This quote is absent.", "verified": True}]
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    level = project_output(tmp_path, manifest, "level")
+    assert level["award"] is None and "quote" in level["error"]
+
+
+def test_project_refuses_out_of_scope_qualification_before_saving_evidence(tmp_path, competing_bids):
+    manifest, config, quote = competing_bids
+    outside = tmp_path.with_name(f"{tmp_path.name}-outside")
+    outside.mkdir()
+    doc = page_file(outside, "qualification", quote)
+    config["bids"]["bids"][0]["qualifications"] = [{"doc": doc, "page": 1, "quote": quote}]
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    level = project_output(tmp_path, manifest, "level")
+    assert level["error"] == "document outside allowed folders"
+    assert not (tmp_path / "out" / "bids.json").exists()
+
+
+def test_ui_manifest_qualifications_only_reference_declared_uploads(competing_bids):
+    _, config, quote = competing_bids
+    bid = config["bids"]["bids"][0]
+    cite = {"doc": bid["doc"], "page": 1, "quote": quote}
+    bid["qualifications"] = [cite]
+    service.validate_manifest(config)
+
+    cite["doc"] = "undeclared.pdf"
+    with pytest.raises(service.InputError, match="declared project upload"):
+        service.validate_manifest(config)
+
+
+@pytest.mark.parametrize("revision,expected_gap", [
+    ("Capacity Rating: 750 kVA", "changed R001 (kva)"),
+    ("Capacity Rating: 500 kVA\nThe transformer shall include a permanent oil sampling port.",
+     "added requirement"),
+    ("Capacity Rating: 500 kVA", None),
+])
+def test_project_spec_revision_delays_award(tmp_path, competing_bids, revision, expected_gap):
+    manifest, config, _ = competing_bids
+    revised = page_file(tmp_path, "spec_rev1", f"SECTION 26 12 19 - TRANSFORMER\n{revision}\nEND OF SECTION")
+    config["changes"].append({"old": config["spec"]["doc"], "new": Path(revised).name})
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    award = project_output(tmp_path, manifest, "level")["award"]
+    if expected_gap:
+        assert award["state"] == "needs_human"
+        assert any(Path(revised).name in item and expected_gap in item for item in award["open_items"])
+    else:
+        assert (award["state"], award["bidder"]) == ("recommend", "A")
+
+
+@pytest.mark.parametrize("first_kva,latest_kva", [(500, 750), (750, 500)])
+def test_project_checks_latest_chained_spec_against_bid_issue(tmp_path, competing_bids, first_kva, latest_kva):
+    manifest, config, _ = competing_bids
+    old = config["spec"]["doc"]
+    for issue, kva in [(1, first_kva), (2, latest_kva)]:
+        doc = page_file(tmp_path, f"spec_rev{issue}",
+                        f"SECTION 26 12 19 - TRANSFORMER\nCapacity Rating: {kva} kVA\nEND OF SECTION")
+        config["changes"].append({"old": old, "new": Path(doc).name})
+        old = Path(doc).name
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    award = project_output(tmp_path, manifest, "level")["award"]
+    if latest_kva == 500:
+        assert (award["state"], award["bidder"]) == ("recommend", "A")
+    else:
+        assert award["state"] == "needs_human"
+        assert any(f"{old} changed R001" in item for item in award["open_items"])
+
+
 def test_project_missing_second_submittal_continues(tmp_path, monkeypatch, fake_models):
     manifest = tiny_project(tmp_path)
     config = json.loads(manifest.read_text(encoding="utf-8"))

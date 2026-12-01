@@ -191,7 +191,7 @@ def test_reissue_has_only_two_substance_changes_and_repoints_move(demo: tuple) -
     assert not any(moved["quote"] in str(row.model_dump()) for row in actual)
 
 
-def test_bid_award_from_complete_verified_gold(demo: tuple) -> None:
+def test_standalone_bid_award_against_original_spec(demo: tuple) -> None:
     _, gold, pages = demo
     case = json.loads((gold / "bids.json").read_text(encoding="utf-8"))
     requirements = [Requirement(**row) for row in jsonl(gold / "requirements.jsonl") if row["id"] in case["requirement_ids"]]
@@ -206,7 +206,7 @@ def test_bid_award_from_complete_verified_gold(demo: tuple) -> None:
             confidence=0.8, evidence=Evidence(**checked(f, pages).model_dump()), reason="Synthetic construction label", decided_by="code")
             for f in labels if f["doc"] == row["doc"]]
     rows, award, _ = leveling.level_bids(requirements, bids, findings)
-    assert (award.state, award.bidder) == (case["expected_award"], case["expected_bidder"])
+    assert (award.state, award.bidder) == ("recommend", "A")
     assert not any(row.shared_gap for row in rows)
     assert bids[1].qualifications and not bids[0].qualifications
 

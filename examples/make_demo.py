@@ -346,8 +346,11 @@ def generate(root: Path) -> None:
         (gold / f"{name}.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in data), encoding="utf-8")
     write_json(gold / "bids.json", {"requirements": "requirements.jsonl", "package": "transformer",
                "requirement_ids": [r["id"] for r in rows if r["package"] == "transformer"],
-               "bids": [dict(bid, doc=Path(bid["doc"]).stem) for bid in bids], "expected_award": "recommend", "expected_bidder": "A",
-               "why": "A is the only eligible bid; B excludes factory witness testing; C offers 66 dB against 64 dB maximum."})
+               "bids": [dict(bid, doc=Path(bid["doc"]).stem) for bid in bids], "expected_award": "needs_human", "expected_bidder": None,
+               "why": "Against the original issue A is the only eligible bid (B excludes factory witness testing; "
+                      "C offers 66 dB against 64 dB maximum), but the revised specification tightens the sound "
+                      "limit to 62 dB and adds a permanent oil sampling port, and the bids were checked against "
+                      "the original issue, so the award holds."})
 
 
 if __name__ == "__main__":

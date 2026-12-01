@@ -133,6 +133,75 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
     run_async(check())
 
 
+@pytest.mark.parametrize("route", ["direct", "parent", "symlink"])
+def test_mcp_rejects_manifest_outside_roots_before_reading(tmp_path, monkeypatch, route):
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    manifest = tiny_project(outside)
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(allowed))
+    monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path / "runs"))
+    if route == "parent":
+        path = allowed / ".." / outside.name / manifest.name
+    elif route == "symlink":
+        link = allowed / "linked"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            if os.name != "nt":
+                raise
+            # A Windows junction has the same directory escape without requiring symlink privileges.
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(outside)], check=True,
+                           capture_output=True)
+        path = link / manifest.name
+    else:
+        path = manifest
+
+    read_text = Path.read_text
+    reads = []
+
+    def track_manifest_read(self, *args, **kwargs):
+        if self.resolve() == manifest.resolve():
+            reads.append(self)
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", track_manifest_read)
+    token = service._folder.set(outside)
+    try:
+        result = server.run_project(str(path), str(tmp_path / "runs" / "blocked"))
+    finally:
+        service._folder.reset(token)
+    assert reads == []
+    assert result["error"] == "manifest outside allowed folders"
+
+
+@pytest.mark.parametrize("root", ["data", "allowed"])
+def test_mcp_accepts_manifest_in_a_configured_root(tmp_path, monkeypatch, root):
+    folder = tmp_path / root
+    folder.mkdir()
+    manifest = tiny_project(folder)
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path / "allowed"))
+    monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(service.extraction, "LLM", FakeLLM)
+    monkeypatch.setattr(service.submittal, "LLM", FakeLLM)
+    monkeypatch.setattr(service, "LLM", FakeLLM)
+    result = server.run_project(str(manifest), str(tmp_path / "runs" / "accepted"))
+    assert result["error"] is None
+    assert result["results"]["award"] is not None
+
+
+def test_cli_accepts_a_local_manifest_outside_mcp_roots(tmp_path, monkeypatch, capsys):
+    manifest = tiny_project(tmp_path)
+    monkeypatch.delenv("INTERLOCK_ALLOWED_DIRS")
+    monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(service.extraction, "LLM", FakeLLM)
+    monkeypatch.setattr(service.submittal, "LLM", FakeLLM)
+    monkeypatch.setattr(service, "LLM", FakeLLM)
+    assert server.cli(["run", str(manifest), "--out", str(tmp_path / "runs" / "local")]) == 0
+    assert json.loads(capsys.readouterr().out)["error"] is None
+
+
 def test_spec_demo_structured_content_validates(tmp_path):
     packages, links = demo(tmp_path)
     async def check():
