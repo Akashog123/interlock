@@ -107,3 +107,14 @@ def test_a_screen_with_an_unverified_input_needs_a_person_even_if_it_passed():
         steps[name]["rerun"] = [r for r in steps[name].get("rerun", []) if r["rule"] != passed["rule"]]
     keys = {item["key"] for item in review.review_items(steps)}
     assert f"interface:{passed['rule']}:{passed['from_package']}->{passed['to_package']}" in keys
+
+
+def test_date_items_are_listed_by_urgency_rank():
+    # The shared queue ranks dates as the Schedule screen does; unranked (older) rows go last.
+    steps = {"dates": {"results": [
+        {"item": "Later", "state": "at_risk", "action": "Submit Later now.", "rank": 2},
+        {"item": "Old", "state": "at_risk", "action": "Submit Old now."},
+        {"item": "Urgent", "state": "past_order_by", "action": "Submit Urgent now.", "rank": 1},
+        {"item": "Fine", "state": "on_track", "action": "", "rank": 3},
+    ]}}
+    assert [item["key"] for item in review.review_items(steps)] == ["dates:Urgent", "dates:Later", "dates:Old"]

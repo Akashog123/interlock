@@ -130,7 +130,9 @@ def review_items(steps: dict[str, Step]) -> list[dict[str, Any]]:
             if cell.get("finding") not in submitted:
                 finding_item(cell["finding"], f"level:{cell['bidder']}:{cell['finding'].get('requirement_id')}", "Bids",
                              cell["bidder"])
-    for row in (steps.get("dates") or {}).get("results", []):
+    # Most urgent first, as the Schedule screen ranks them; older recordings have no rank and go last.
+    date_rows = (steps.get("dates") or {}).get("results", [])
+    for row in sorted(date_rows, key=lambda r: r.get("rank") if isinstance(r.get("rank"), int) else float("inf")):
         if row.get("state") != "on_track":
             need(f"dates:{row['item']}", "Dates", row["item"], f"{row['item']}: {row.get('state')}",
                  row.get("action") or "not computed")
