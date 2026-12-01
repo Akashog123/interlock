@@ -21,7 +21,40 @@ def test_review_item_keys_match_the_shared_reference_file():
     # The UI check (npm run check) compares derive.reviewItems against the same file: if either side's
     # idea of "what needs a person" drifts, its own check fails.
     expected = json.loads((FIXTURE / "open_items.json").read_text(encoding="utf-8"))
-    assert sorted(item["key"] for item in review.review_items(fixture_steps())) == expected
+    items = review.review_items(fixture_steps())
+    assert sorted(item["key"] for item in items
+                  if item["tool"] != "Extraction" and not item["item"].endswith(": missing")) == expected
+
+
+def test_review_queues_extraction_gaps_and_actionable_missing_findings_by_clause():
+    note = "Inspect the diagram for requirements."
+    unit = "Board shall be fully rated."
+    action = "Check the supplier's second volume."
+
+    def finding(doc, clause, verdict, *needs):
+        return {"doc": doc, "requirement_id": clause, "verdict": verdict, "needs": list(needs), "reason": "Review rating"}
+
+    steps = {
+        "extract": {"doc": "spec.pdf", "needs_human": [note], "coverage": {"unaccounted": [unit]}},
+        "submittal_old": {"findings": [finding("A.pdf", "R1", "deviates"), finding("A.pdf", "R2", "deviates")]},
+        "submittal_new": {"findings": [finding("A2.pdf", "R1", "missing", action), finding("A2.pdf", "R3", "missing")]},
+        "bids": [{"doc": doc, "bidder": "Supplier A"} for doc in ("A.pdf", "A2.pdf")],
+        "level": {"award": {"state": "needs_human", "open_items": [note, "Resolve the bid price."]}},
+    }
+    queue = review.review_items(steps)
+    keys = [row["key"] for row in queue]
+    assert keys.index("finding:submittal_new:R1") == keys.index("finding:submittal_old:R1") + 1
+    assert "finding:submittal_new:R3" not in keys
+    assert next(row for row in queue if row["key"] == "finding:submittal_new:R1")["needs"] == [action]
+    extraction = [row for row in queue if row["tool"] == "Extraction"]
+    assert len(extraction) == 2 and all(row["doc"] == "spec.pdf" for row in extraction)
+    assert any(unit in row["reason"] for row in extraction)
+    assert sum(note == row["reason"] for row in queue) == 1
+    assert "award:Resolve%20the%20bid%20price." in keys
+    summary = review.agent_results(steps)["open_items"]
+    assert summary["total"] == len(queue)
+    assert summary["by_tool"] == {"Extraction": 2, "Compliance": 3, "Bids": 1}
+    assert [row["key"] for row in summary["items"]] == keys
 
 
 def test_resolve_closes_an_item_and_reopen_opens_it_again():
@@ -74,3 +107,14 @@ def test_a_screen_with_an_unverified_input_needs_a_person_even_if_it_passed():
         steps[name]["rerun"] = [r for r in steps[name].get("rerun", []) if r["rule"] != passed["rule"]]
     keys = {item["key"] for item in review.review_items(steps)}
     assert f"interface:{passed['rule']}:{passed['from_package']}->{passed['to_package']}" in keys
+
+
+def test_date_items_are_listed_by_urgency_rank():
+    # The shared queue ranks dates as the Schedule screen does; unranked (older) rows go last.
+    steps = {"dates": {"results": [
+        {"item": "Later", "state": "at_risk", "action": "Submit Later now.", "rank": 2},
+        {"item": "Old", "state": "at_risk", "action": "Submit Old now."},
+        {"item": "Urgent", "state": "past_order_by", "action": "Submit Urgent now.", "rank": 1},
+        {"item": "Fine", "state": "on_track", "action": "", "rank": 3},
+    ]}}
+    assert [item["key"] for item in review.review_items(steps)] == ["dates:Urgent", "dates:Later", "dates:Old"]

@@ -46,9 +46,17 @@ const parts = Map.groupBy(items, item => item.tool)
 assert.equal(items.length, [...parts.values()].reduce((sum, part) => sum + part.length, 0))
 assert.ok(items.some(item => item.title.toLowerCase().includes('winding material')))
 assert.deepEqual(new Set(interfaces.map(interfaceKey)), sourceKeys)
-assert.ok(!items.some(item => item.text.includes('no text layer')), 'Extraction notes are not decisions')
+assert.equal(items.length, 10, 'The revised demo has ten open decisions')
 assert.ok(projectFinding(run).includes('1 interface needs a fault-study update'))
-assert.ok(projectFinding(run).includes('award recommended: A'))
+assert.ok(projectFinding(run).includes('award awaiting review'))
+assert.equal(steps.level.award.state, 'needs_human')
+assert.equal(steps.level.award.bidder, null)
+assert.match(steps.level.award.reasons.join('; '), /not recommended yet: 2 spec item/)
+assert.equal(steps.level.award.open_items.length, 2)
+assert.match(steps.level.award.open_items[0], /changed R011/)
+assert.match(steps.level.award.open_items[1], /added requirement.*permanent oil sampling port/)
+assert.equal(interfaces.find(row => row.rule === 'fault_duty')?.action,
+  'Confirm whether the fault study used these values; if not, request a study update.')
 assert.equal(fileName('C:\\private\\ours_spec.pdf'), 'ours_spec.pdf')
 assert.equal(fileName('/private/ours_spec.pdf'), 'ours_spec.pdf')
 assert.equal(fileName('ours_spec'), 'ours_spec.pdf')
@@ -146,6 +154,13 @@ assert.equal(revisions(run).length, 2, 'Do not repeat the aggregate')
 assert.equal(revisions({ ...run, summary: { ...run.summary, revisions: undefined } })[0].old, null, 'Missing revision sources must not be guessed')
 assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'private/new.pdf' }] })[0].old, 'old.pdf')
 const all = reviewItems(run)
+assert.deepEqual(all.map(item => item.key), [
+  'interface:fault_duty:t1->msb1', 'interface:ground_fault:t1->msb1',
+  'finding:submittal_ours_bid_b:R036', 'finding:submittal_ours_bid_c:R011',
+  'finding:submittal_ours_t1_submittal_rev1_substitution:R013', 'dates:t1',
+  ...steps.level.award.open_items.map((note: string) => `award:${encodeURIComponent(note)}`),
+  'changes_0:stale:R011', 'changes_1:stale:R013',
+], 'Review order matches interlock.review, including indeterminate screens before deviations')
 // One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
 assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
   'reviewItems keys match ui/fixtures/demo_run/open_items.json (written by scripts/refresh_fixture.py)')
@@ -169,8 +184,19 @@ assert.deepEqual(priceGroups(mixed).groups[0].bids.map(bid => bid.bidder), ['B',
 assert.equal(priceGroups(mixed).groups.length, 2, 'Currencies have separate scales')
 ;(mixed.steps.bids as import('./types.ts').Bid[])[0].price!.cite.verified = false
 assert.equal(priceGroups(mixed).unpriced.length, 1)
-// Bid B's exclusion cites its price and the excluded finding; both are verified now.
-assert.equal(reasonParts(run, steps.level.award.reasons.find((reason: string) => reason.startsWith('B:'))!).filter(part => part.cite?.verified).length, 2)
+// The held award still explains the lowest eligible price with its verified source.
+assert.equal(reasonParts(run, steps.level.award.reasons[0]).filter(part => part.cite?.verified).length, 1)
+const excludedBid = steps.bids.find((bid: import('./types.ts').Bid) => bid.bidder === 'B')
+const priceCite = excludedBid.price.cite
+const exclusionCite = steps.submittal_ours_bid_b.findings.find((row: import('./types.ts').Finding) => row.requirement_id === 'R036').evidence
+assert.equal(reasonParts(run, `B excluded (${fileName(priceCite.doc)} p${priceCite.page}: "${priceCite.quote}") (${fileName(exclusionCite.doc)} p${exclusionCite.page}: "${exclusionCite.quote}")`)
+  .filter(part => part.cite?.verified).length, 2, 'Price and exclusion evidence still resolve when a recorded award reason contains both')
+const lead = steps.bids[0].lead_time.cite
+const deliveryReason = `A delivery on track: submit by 2027-01-01 (${fileName(lead.doc)} p${lead.page}: "${lead.quote}")`
+assert.deepEqual(reasonParts(run, deliveryReason).find(part => part.cite)?.cite, lead)
+const unverifiedLead = structuredClone(run)
+;(unverifiedLead.steps.bids as import('./types.ts').Bid[])[0].lead_time!.cite!.verified = false
+assert.equal(reasonParts(unverifiedLead, deliveryReason).find(part => part.cite)?.cite?.verified, false)
 assert.equal(reasonParts(run, '(unknown.pdf p1: "invented")')[0].cite?.verified, false)
 const identityRun: RunData = { ...empty, steps: { bids: [{ bidder: 'A', doc: 'one/bid.pdf', price: { value: 1, unit: 'USD', cite: { doc: 'one/bid.pdf', page: 1, quote: 'Offered price is 1 USD', verified: true } }, qualifications: [] }] } }
 assert.equal(reasonParts(identityRun, 'Price (two/bid.pdf p1: "Offered price is 1 USD")')[1].cite?.verified, false)
@@ -276,6 +302,7 @@ const decisions = structuredClone(run)
 ;(decisions.steps.level as LevelResult).award = { state: 'needs_human', bidder: null, reasons: [], open_items: ['Confirm qualifications'], confidence: 0 }
 ;(decisions.steps.changes_0 as ChangeResult).addendum_like = true
 ;(decisions.steps.changes_0 as ChangeResult).needs_human = ['Confirm addendum instructions']
+;(decisions.steps.extract as import('./types.ts').ExtractResult).needs_human = ['Confirm extraction coverage']
 ;(decisions.steps.interfaces as { results: InterfaceResult[] }).results.find(row => row.rule === 'voltage_match')!.state = 'INDETERMINATE'
 const decisionItems = reviewItems(decisions)
 assert.ok(decisionItems.some(item => item.key === 'changes_0:handoff'))
@@ -285,10 +312,52 @@ assert.deepEqual(new Set(decisionItems.map(item => item.priority)), new Set([0, 
 const notesOnly = structuredClone(run)
 notesOnly.steps = { extract: notesOnly.steps.extract, package_t1: notesOnly.steps.submittal_ours_t1_submittal_rev1_substitution }
 assert.deepEqual(openItems(notesOnly), [])
+const extraction = notesOnly.steps.extract as import('./types.ts').ExtractResult
+const note = 'Check coverage: α / unit?'
+extraction.needs_human = [note, note]
+extraction.coverage.unaccounted = ['7', '7']
+notesOnly.steps.level = { ...steps.level, rows: [], award: { state: 'needs_human', bidder: null, reasons: [], open_items: [note, 'Another award decision'], confidence: 0 } }
+assert.deepEqual(reviewItems(notesOnly).map(item => [item.key, item.tool]), [
+  ['award:Another%20award%20decision', 'Bids'],
+  [`award:${encodeURIComponent(note)}`, 'Extraction'],
+  ['extract:text%20unit%207%20was%20not%20accounted%20for', 'Extraction'],
+], 'Extraction notes are unique, use browser encoding and retain a matching award key')
+assert.equal(reviewItems(notesOnly)[1].title, 'Confirm specification coverage')
+assert.equal(reviewItems(notesOnly)[1].where, fileName(extraction.doc))
+delete notesOnly.steps.level
+assert.equal(reviewItems(notesOnly)[0].key, `extract:${encodeURIComponent(note)}`)
+extraction.needs_human = []
+extraction.coverage.unaccounted = []
 assert.equal(runNotes(notesOnly).length, 1 + ((notesOnly.steps.extract as import('./types.ts').ExtractResult).needs_human.length ? 1 : 0))
 const missingOnly = structuredClone(levelOnly)
+;(missingOnly.steps.level as LevelResult).award = null
 for (const row of (missingOnly.steps.level as LevelResult).rows) for (const cell of row.cells) cell.finding.verdict = 'missing'
-assert.deepEqual(openItems(missingOnly), [], 'Missing findings and shared gaps are not standalone decisions')
+assert.deepEqual(openItems(missingOnly), [], 'Missing findings and shared gaps without an action are not standalone decisions')
+// Missing findings become decisions only with a non-blank action. Findings for a supplier/clause
+// stay together even across documents and tools, with the group's most urgent priority first.
+const grouped = structuredClone(empty)
+const baseFinding = steps.submittal_ours_bid_a.findings[0]
+const finding = (doc: string, verdict: import('./types.ts').Verdict, needs: string[]) => ({ ...baseFinding, doc, verdict, needs })
+grouped.steps.bids = [
+  { bidder: 'A', doc: 'a-old.pdf', price: null, qualifications: [] },
+  { bidder: 'A', doc: 'a-new.pdf', price: null, qualifications: [] },
+  { bidder: 'B', doc: 'b.pdf', price: null, qualifications: [] },
+]
+for (const [step, row] of [
+  ['a_old', finding('a-old.pdf', 'missing', [' ', 'Confirm the response'])],
+  ['b', finding('b.pdf', 'deviates', [])],
+  ['a_new', finding('a-new.pdf', 'deviates', [])],
+  ['blank', finding('other.pdf', 'missing', ['\t'])],
+] as const) grouped.steps[`submittal_${step}`] = { ...steps.submittal_ours_bid_a, findings: [row] }
+grouped.steps.level = { ...steps.level, award: null, rows: [{ requirement_id: 'R001', shared_gap: false, cells: [
+  { bidder: 'A', finding: finding('level-only.pdf', 'needs_human', []) },
+  { bidder: 'C', finding: finding('c.pdf', 'missing', ['Request supplier evidence']) },
+] }] }
+assert.deepEqual(reviewItems(grouped).map(item => item.key), [
+  'finding:submittal_a_old:R001', 'finding:submittal_a_new:R001', 'level:A:R001',
+  'finding:submittal_b:R001', 'level:C:R001',
+])
+assert.deepEqual(reviewItems(grouped)[0].needs, ['Confirm the response'])
 const expectedLabels = { sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', winding_material: 'Winding material', tolerance_pct: 'Tolerance %', nominal_kva: 'Nominal kVA', nominal_kv: 'Nominal kV', fault_ka: 'Fault kA', bypass_hz: 'Bypass Hz' }
 for (const [parameter, expected] of Object.entries(expectedLabels)) assert.equal(label(parameter), expected)
 assert.equal(label('kva'), 'Capacity')
@@ -383,7 +452,7 @@ const scheduleRun: RunData = { ...empty, steps: { dates: {
 } satisfies DateRun } }
 assert.deepEqual(scheduleRows(scheduleRun).map(row => row.item), ['Urgent', 'Ready', 'Later'])
 assert.deepEqual((scheduleRun.steps.dates as DateRun).results.map(row => row.item), ['Later', 'Urgent', 'Ready'], 'Sorting does not mutate a saved run')
-assert.deepEqual(openItems(scheduleRun).map(row => row.title), ['Urgent: Submit Urgent now.', 'Later: Submit Later now.'])
+assert.deepEqual(openItems(scheduleRun).map(row => row.title), ['Urgent: Submit Urgent now.', 'Later: Submit Later now.'], 'Review queue lists dates by urgency rank, as the backend does')
 assert.equal(requiredOnSite(dateRow('Ready', 'on_track')), '2027-06-01')
 assert.equal(requiredOnSite({ ...dateRow('Ready', 'on_track'), calc: 'required_on_site: 2027-05-01' }), '2027-05-01')
 assert.equal(requiredOnSite({ ...dateRow('Ready', 'on_track'), calc: 'No stated site date; evaluated 2026-11-19' }), 'not computed')
@@ -511,7 +580,7 @@ const cachedInterfaces = latestInterfaces(mutableRun)
 assert.notEqual(latestInterfaces(mutableRun), cachedInterfaces, 'in-place interface edits invalidate cached derivations')
 assert.equal(latestInterfaces(mutableRun)[0].action, 'OURS changed screening action')
 const beforeAwardItems = reviewItems(mutableRun).length
-;(mutableRun.steps.level as LevelResult).award = { state: 'needs_human', bidder: null, reasons: [], open_items: ['OURS new decision'], confidence: 0 }
+;(mutableRun.steps.level as LevelResult).award!.open_items.push('OURS new decision')
 assert.ok(reviewItems(mutableRun).length > beforeAwardItems, 'in-place step edits update decision counts')
 assert.equal(itemTarget('ours', { ...all[0], requirement: 'R1', step: undefined, pkg: 'p1' }, 'needs'), href('ours', 'compliance', { step: '', pkg: 'p1', req: 'R1' }))
 assert.equal(itemTarget('ours', { ...all[0], requirement: undefined, step: undefined, key: 'change', tool: 'Changes' }, 'needs'), href('ours', 'changes'))

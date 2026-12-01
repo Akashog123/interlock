@@ -21,6 +21,7 @@ tmp_path = scratch_path
 def replay(monkeypatch, tmp_path):
     """The real model class, answering only from the recorded demo cache."""
     monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(DEMO))
     meta = json.loads((DEMO / "recorded_cache" / "RECORDING.json").read_text(encoding="utf-8"))
     for key, value in {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(DEMO / "recorded_cache"),
                        "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"],
@@ -56,12 +57,22 @@ def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, rep
     assert ("impedance_pct", "ours_t1_submittal_rev1_substitution.pdf", 1) in quoted
     assert all(i["quote"] for i in fault["inputs"])
     assert screens["ground_fault"]["state"] == "INDETERMINATE" and screens["ground_fault"]["needs"]
-    assert "inputs" not in screens["voltage_match"]  # a PASS screen stays one line
+    passed = screens["voltage_match"]
+    assert passed["state"] == "PASS" and passed["calc"] and passed["confidence"] == 0.9
+    assert all(i["doc"] and i["page"] and i["quote"] for i in passed["inputs"])
+    assert passed["inputs"] and fault["confidence"] == 0.8
     assert "67.8" in summary["results"]["study_update_request"]
     roles = {c["doc"]: (c["role"], c["bidder"], c["replaced_by"]) for c in summary["results"]["compliance"]}
     assert roles["ours_t1_submittal_rev0.pdf"] == ("replaced", None, "ours_t1_submittal_rev1_substitution.pdf")
     assert roles["ours_bid_b.pdf"] == ("bid", "B", None)
-    assert summary["results"]["award"]["bidder"] == "A"
+    award = summary["results"]["award"]
+    assert (award["state"], award["bidder"]) == ("needs_human", None)
+    assert any("R011" in item for item in award["open_items"])
+    assert any("oil sampling port" in item for item in award["open_items"])
+    assert summary["results"]["award"]["confidence"] == saved_steps(summary)["level"]["award"]["confidence"]
+    assert [row["confidence"] for row in summary["results"]["dates"]] == [
+        row["confidence"] for row in saved_steps(summary)["dates"]["results"]
+    ]
     assert summary["results"]["report"] == "interlock_report.xlsx"
 
 
@@ -92,11 +103,67 @@ def test_open_items_are_capped_and_counted_and_long_text_is_cut():
     assert all(len(i["reason"]) == review.MAX_TEXT for i in shown["items"])
 
 
+@pytest.mark.parametrize("tool, service_args", [
+    ("run_project", {"manifest_path": "project.json", "out_dir": "runs/test"}),
+    ("check_documents", {"spec": "spec.pdf", "packages": []}),
+])
+def test_project_tools_page_open_items(monkeypatch, tool, service_args):
+    steps = {"submittal_ours_sheet": {"findings": [finding(n) for n in range(26)]}}
+
+    def project(*args, **kwargs):
+        return {**service._empty_summary(), "results": {**review.agent_results(steps), "report": None}}
+
+    monkeypatch.setattr(service, tool, project)
+
+    async def go():
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            first = await session.call_tool(tool, service_args)
+            assert not first.is_error
+            return [
+                first,
+                await session.call_tool(tool, {**service_args, "offset": 25}),
+                await session.call_tool(tool, {**service_args, "offset": 26}),
+                await session.call_tool(tool, {**service_args, "offset": -1}),
+                await session.call_tool(tool, service_args),
+            ]
+
+    first, second, past, invalid, repeated = run_async(go())
+    assert not any(reply.is_error for reply in (second, past, repeated))
+    assert invalid.is_error
+    pages = [reply.structured_content["results"]["open_items"] for reply in (first, second, past, repeated)]
+    assert [len(page["items"]) for page in pages] == [25, 1, 0, 25]
+    assert [page["next_offset"] for page in pages] == [25, None, None, 25]
+    assert [page["total"] for page in pages] == [26] * 4
+    assert pages[0] == pages[3]
+    assert [row["key"] for page in pages[:2] for row in page["items"]] == [
+        row["key"] for row in review.review_items(steps)
+    ]
+
+
 def screen(state: str, result: float) -> dict:
     cite = {"doc": "ours_a.pdf", "page": 1, "quote": "q", "verified": True}
     return {"rule": "fault_duty", "from_package": "t1", "to_package": "msb1", "state": state, "result": result,
             "limit": 65.0, "margin_pct": 1.0, "calc": "c", "confidence": 0.9, "inputs": [{"package": "t1", "name": "kva", "value": 1.0,
                                                                            "unit": "kVA", "cite": cite}]}
+
+
+def test_project_summary_preserves_confidence_and_evidence_for_both_screen_verdicts():
+    passing = screen("PASS", 50.0)
+    open_screen = {**screen("INVESTIGATE", 70.0), "to_package": "msb2", "confidence": 0.8}
+    steps = {
+        "interfaces": {"results": [passing, open_screen]},
+        "level": {"award": {"state": "recommend", "bidder": "A", "confidence": 0.95}},
+        "dates": {"results": [{"item": "Board", "state": "on_track", "confidence": 0.75}]},
+    }
+    results = review.agent_results(steps)
+    assert [(row["state"], row["confidence"], row["calc"]) for row in results["interfaces"]] == [
+        ("PASS", 0.9, "c"), ("INVESTIGATE", 0.8, "c"),
+    ]
+    for row in results["interfaces"]:
+        assert [(item["doc"], item["page"], item["quote"]) for item in row["inputs"]] == [("ours_a.pdf", 1, "q")]
+    assert results["award"]["confidence"] == 0.95
+    assert results["dates"][0]["confidence"] == 0.75
 
 
 def test_the_study_request_follows_the_latest_screens_not_an_earlier_draft():

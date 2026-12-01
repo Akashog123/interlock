@@ -38,13 +38,13 @@ class InputError(ValueError):
 
 
 def doc_roots() -> list[Path]:
-    """The folders documents may be read from: the data folder, INTERLOCK_ALLOWED_DIRS, the manifest's."""
-    roots = [config.data_dir().resolve()]
-    roots.extend(config.allowed_dirs())
-    current = folder.get()
-    if current is not None:
-        roots.append(current)
-    return roots
+    """The explicit document allowlist from INTERLOCK_ALLOWED_DIRS."""
+    return config.allowed_dirs()
+
+
+def input_roots() -> list[Path]:
+    """Configured input roots, independent of the current project."""
+    return [config.data_dir().resolve(), *doc_roots()]
 
 
 def resolve_doc(doc: str | Path) -> str:
@@ -54,11 +54,14 @@ def resolve_doc(doc: str | Path) -> str:
     if docs.foreign_absolute(doc):
         raise InputError("document outside allowed folders")
     path = docs.doc_path(doc)
-    roots = doc_roots()
     if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
         return str(path)
     # Resolve before checking containment, including symlinks and parent segments.
-    resolved = (path if path.is_absolute() else (folder.get() or Path.cwd()) / path).resolve()
+    current = folder.get()
+    resolved = (path if path.is_absolute() else (current or Path.cwd()) / path).resolve()
+    roots = input_roots()
+    if current is not None:
+        roots.append(current)
     if not inside(resolved, roots):
         raise InputError("document outside allowed folders")
     if path.suffix.lower() not in (".pdf", ".json"):

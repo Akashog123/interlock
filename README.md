@@ -10,7 +10,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,340](https://img.shields.io/badge/tests-2%2C340-2ea44f)
+![Tests: 2,585](https://img.shields.io/badge/tests-2%2C585-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division
@@ -95,7 +95,7 @@ Or use the review UI with no JSON at all: build it once (`cd ui && npm ci && npm
 
 Over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/mcp`). In Claude Desktop, a buyer can name a folder of PDFs and ask in plain words: *"The supplier sent their data sheet as an alternative. Can I accept it?"* The client calls `list_documents` and `check_documents`, then answers with pages from both documents. To read your own folder, add it to `INTERLOCK_ALLOWED_DIRS` in the server's `env`.
 
-`uv run python mock_amber.py examples/demo/project.json` plays Amber: it starts the server, lists the tools, calls them in order over MCP, and narrates the result.
+`uv run python mock_amber.py examples/demo/project.json` plays Amber: it starts the server, lists the tools, calls them in order over MCP, and narrates the result. With no model key set, it replays the shipped recording offline. Because each finding crosses MCP with a single cite, the server re-decides it; a bid whose page prints two impedance values goes to a person, so the mock's award can wait where the in-process project would not.
 
 ### With Docker (no Python or Node on the host)
 
@@ -138,7 +138,7 @@ flowchart LR
 5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
-8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature the quote itself marks as an option ("PMG available as an option") is not read as standard, and the model never decides a number. An option shown only by a section heading can still slip through: one practice-set finding (Generac "Paralleling Capability" under Configurable Options) did.
+8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature the quote itself marks as an option ("PMG available as an option") is not read as standard, and the model never decides a number. An option shown only by a section heading is handed off too: the governing heading above the quoted line is read, so Generac's "Paralleling Capability" under Configurable Options goes to a person. A quote that excludes the property ("factory witness testing is excluded", "by others") never supports "complies", and a value labelled as another rating of the same unit (a breaker's frame size for its continuous current) goes to a person.
 
 <table>
 <tr>
@@ -158,9 +158,9 @@ All 10 tools return pydantic models with JSON schemas (`src/interlock/schema.py`
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
 | `check_interfaces` | Package ratings and which package feeds which | Seven cross-package screens (PASS, INVESTIGATE or INDETERMINATE) with both quotes, the arithmetic, the assumptions, and a drafted study-update request |
 | `check_changes` | Two versions of a document, earlier findings and screens | What changed, which findings went stale, and a re-run of only the screens a changed value touches, also across manufacturers |
-| `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder | A requirement × bidder table and a delivery row, then either a recommended award with cited reasons or the open items that block one. If any part of the spec went unchecked, the award waits for a person |
-| `date_consequence` | Required-on-site date, cited lead time, review period, open findings | Submit-by and approve-by dates and spare days, with a status of on_track, at_risk or past_order_by. Each open finding costs one revise-and-resubmit round |
-| `run_project` | A JSON project manifest | All of the above, saved as JSON plus an Excel report. The reply carries `results`, so a client with no file access can answer from it |
+| `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder | A requirement × bidder table and a delivery row, then either a recommended award with cited reasons or the open items that block one. If any part of the spec went unchecked, or a spec revision changed or added requirements after the bids were checked, the award waits for a person |
+| `date_consequence` | Required-on-site date, cited lead time, review period, open findings | Submit-by and approve-by dates and spare days, with a status of on_track, at_risk or past_order_by. Open findings add `resubmittal_cycles` revise-and-resubmit rounds (default 1: they are resolved together in one resubmittal) |
+| `run_project` | A JSON project manifest (and an optional `offset` for the next page of open items) | All of the above, saved as JSON plus an Excel report. The reply carries `results`, so a client with no file access can answer from it |
 | `list_documents` | A folder (allowed folders only) | The PDFs in it: pages, pages with no text layer, and the first line of each |
 | `check_documents` | A spec, packages with their submittals, and the links | The same as `run_project`, with no manifest to write. Links are never guessed |
 
@@ -188,7 +188,7 @@ Only `spec` is required. Document names are relative to the manifest's folder. P
 
 ### Interface screens and their engineering basis
 
-Every screen states its assumptions. The utility is treated as unlimited unless its fault level is given. Motor contribution is not included. Results are three-phase symmetrical only and not valid for arc flash or ground faults. PASS needs a 10% margin below the rating. The margin is our choice: at 4 × motor full-load current and 5.75% impedance, it covers running motors up to about half the transformer rating. Beyond that, the fault study decides.
+Every screen states its assumptions. The utility is treated as unlimited unless its fault level is given. Motor contribution is not included. Results are symmetrical only and not valid for arc flash or ground faults. A phase count the documents do not quote is screened both ways; if the single- and three-phase results disagree, the screen is INDETERMINATE and asks for it. PASS needs a 10% margin below the rating. The margin is our choice: at 4 × motor full-load current and 5.75% impedance, it covers running motors up to about half the transformer rating. Beyond that, the fault study decides.
 
 | Screen | Check | Basis |
 |---|---|---|
@@ -238,6 +238,7 @@ The labels were drafted from the PDFs before any Interlock run and checked by ou
 - **Verdicts, 59.0%:** the errors lean cautious. 19 findings the labels say comply went to a person, and 9 were called missing. 37 items the labels call `unclear`, mostly a feature offered only as a catalogue option, were called `missing`.
 - **Quotes, 138 of 140:** one bug, caught by the independent re-check. Generac's "Up to 600 VAC" was read as a 600 V rating and marked `deviates` against the 480 V requirement; it is a maximum, so 480 V complies. Both cites of that value failed the re-check, as they should.
 - **Confidence did not carry over** from the generator set. Hand-offs were right 39% of the time where they state 15%. Answers stated at about 0.80 were right 66% of the time.
+- **Strict matching, reported beside the frozen numbers.** The default grader can credit one long prediction for gold rows on an adjacent page or in another assembly. With `eval/scorecard.py --strict` (same page, conflicting section context rejected, no prediction credited twice), the blind run's recall is 63.5% (66 of 104) instead of 79.8%, and verdicts are 60.6% of 198 matched findings; on the practice run, recall is 89.0% (219 of 246) and verdicts 81.1% of 438. The table above keeps the default matcher, as scored.
 
 We report these as scored. Fixes made after this point are reported beside them, never in their place.
 
@@ -262,8 +263,8 @@ The transformer set was the first blind set; it has been scored more than once, 
 
 - **Tracing.** Every tool call gets an id, and every model call made under it carries that id, worker threads included. The Runs page shows each run as a timeline: tool, output file, seconds, model calls, tokens and cost. Traces hold ids, hashes, tokens, time, cost and errors only. They never hold prompts or document text, and API keys are redacted.
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
-- **File boundaries.** The server reads only folders listed in `INTERLOCK_ALLOWED_DIRS`. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,340 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **File boundaries.** Over MCP the server reads documents and manifests only from the data folder and the folders listed in `INTERLOCK_ALLOWED_DIRS`; a manifest outside them is refused before it is opened, and a manifest's labelled-set folder must sit beside it, in `eval/gold`, or in those roots. The local CLI trusts the manifest path you give it. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,585 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -338,7 +339,7 @@ ui/src/          React + TypeScript review UI
 eval/            scorecard.py, reverify.py, LABELS.md, gold/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,340 tests, one file per module
+tests/           2,585 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.

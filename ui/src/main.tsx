@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { MotionConfig } from 'motion/react'
 import { createRoot } from 'react-dom/client'
+import './styles/fonts/fonts.css' // self-hosted: no requests leave the machine
 import './styles/index.css'
 import App from './app/app.tsx'
 import { AppDataProvider } from './app/app-data.tsx'

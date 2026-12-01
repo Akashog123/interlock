@@ -190,6 +190,19 @@ def test_confidence_is_minimum_of_winners_findings_with_a_cap():
     assert award.bidder == "a" and award.confidence == 0.72
 
 
+@pytest.mark.parametrize("confidence", [0.10, 0.70])
+def test_award_requires_findings_at_or_above_the_handoff_threshold(confidence):
+    bids = [bid("a", 100), bid("b", 200)]
+    findings = {b.bidder: [finding(b.bidder), finding(b.bidder, id="R2", confidence=confidence)] for b in bids}
+    rows, award, _ = level_bids([requirement(), requirement("R2")], bids, findings)
+    if confidence == 0.70:
+        assert award.state == "recommend" and award.bidder == "a" and award.confidence == confidence
+    else:
+        human(award)
+        assert all(cell.finding.verdict == "needs_human" for cell in rows[1].cells)
+        assert any("R2" in item and "confidence" in item for item in award.open_items)
+
+
 def test_words_handoff_keeps_reading_confidence_in_the_table():
     bids = [bid("a", 100), bid("b", 200)]
     findings = checked(bids)
@@ -336,7 +349,19 @@ def test_all_on_time_keeps_lowest_price_and_tie_policy(tied):
         assert "tie" in award.reasons[0]
     else:
         assert award.bidder == "a"
-        assert "a delivery on track: submit by 2027-01-15" in award.reasons
+        assert award.model_dump()["reasons"][1] == (
+            'a delivery on track: submit by 2027-01-15 (a p3: "Lead time 4 to 6 weeks")'
+        )
+
+
+def test_award_delivery_reason_cites_its_winning_lead_time():
+    bids = [delivery_bid("a", 100, 2, 2), delivery_bid("b", 200)]
+    _, award, delivery = level_bids([requirement()], bids, checked(bids), ROS, 7, TODAY)
+    assert (award.state, award.bidder) == ("recommend", "a")
+    assert delivery[0].submit_by == date(2027, 2, 8)
+    reason = award.model_dump()["reasons"][1]
+    assert reason == 'a delivery on track: submit by 2027-02-08 (a p3: "Lead time 2 to 2 weeks")'
+    assert 'b p3: "Lead time 4 to 6 weeks"' not in " ".join(award.reasons)
 
 
 @pytest.mark.parametrize("minimum, maximum, state, spare", [
@@ -353,7 +378,8 @@ def test_price_delivery_tradeoff_goes_to_person(minimum, maximum, state, spare):
     assert award.reasons[0].startswith('a: 100 USD (a p1: "Total price 100 USD")')
     assert f", {state} (spare {spare} days)" in award.reasons[0]
     assert award.reasons[1].startswith('b: 200 USD (b p1: "Total price 200 USD")')
-    assert ", on track (spare 17 to 31 days), 100 more" in award.reasons[1]
+    assert award.reasons[0].endswith(f' (a p3: "Lead time {minimum} to {maximum} weeks")')
+    assert ', on track (spare 17 to 31 days) (b p3: "Lead time 4 to 6 weeks"), 100 more' in award.reasons[1]
 
 
 def test_no_eligible_bid_on_time_even_when_an_excluded_bid_is_on_time():
@@ -410,7 +436,8 @@ def test_missing_or_unverified_lead_time_blocks_bid_without_repeating_it(problem
     assert [r.item for r in delivery] == ["b"]
     reason = "lead time not stated" if problem == "missing" else "lead time cite is not verified for this bid"
     assert reason in award.reasons[-1]
-    assert "Lead time 4 to 6 weeks" not in award.model_dump_json()
+    assert award.reasons[1].endswith(' (b p3: "Lead time 4 to 6 weeks")')
+    assert 'a p3: "Lead time 4 to 6 weeks"' not in " ".join(award.reasons)
     bids[1].lead_time = None
     _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, today=TODAY)
     human(award)
@@ -439,7 +466,7 @@ def test_delegates_basis_open_findings_and_preserves_date_drivers(monkeypatch):
     assert seen[1].open_findings == []
     assert seen[0].cite == bids[0].lead_time.cite
     assert delivery[0].drivers == ["order lead time"]
-    assert "b delivery on track: submit by 2027-01-10" in award.reasons
+    assert award.reasons[1] == 'b delivery on track: submit by 2027-01-10 (b p3: "Lead time 4 to 6 weeks")'
     assert (bids, findings) == before
 
 

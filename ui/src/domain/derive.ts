@@ -108,17 +108,20 @@ function deriveInterfaces(run: RunData, throughRevision?: string): MapResult[] {
   }
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
-export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; step?: string; requirement?: string; pkg?: string; review?: Review }
+export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; doc?: string; step?: string; requirement?: string; pkg?: string; review?: Review }
 /** Decisions only, ordered by consequence; diagnostic notes belong on Runs. */
 function deriveReviewItems(run: RunData): OpenItem[] {
   const items = new Map<string, OpenItem>()
+  const findingGroups = new Map<string, string>()
   const add = (item: OpenItem) => items.set(item.key, item)
   const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}) => add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...extra })
   const extract = run.steps.extract as ExtractResult | undefined
-  const findingItem = (row: Finding, key: string, tool: string, step?: string, pkg?: string) => {
-    if (!['deviates', 'needs_human'].includes(row.verdict)) return
+  const findingItem = (row: Finding, key: string, tool: string, step?: string, pkg?: string, supplier?: string) => {
+    const actions = (row.needs ?? []).filter(action => action.trim())
+    if (!['deviates', 'needs_human'].includes(row.verdict) && !(row.verdict === 'missing' && actions.length)) return
     const requirement = extract?.requirements?.find(item => item.id === row.requirement_id)
-    const bidder = bidsOf(run).find(bid => bid.doc === row.doc)?.bidder ?? (levelOf(run))?.rows.flatMap(item => item.cells).find(cell => sameFinding(cell.finding, row))?.bidder
+    const bidder = supplier || bidsOf(run).find(bid => bid.doc === row.doc)?.bidder
+    findingGroups.set(key, JSON.stringify([bidder ? 'bidder' : 'document', bidder || row.doc || '', row.requirement_id || '']))
     const subject = bidder ? `Bid ${bidder}` : pkg ?? fileName(row.doc)
     const value = row.evidence?.verified && row.evidence.value != null ? `${row.evidence.value}${row.evidence.unit ? ` ${row.evidence.unit}` : ''}` : ''
     // "sound level dB 66 dB" reads twice: drop a trailing unit word when the value prints that unit.
@@ -128,35 +131,48 @@ function deriveReviewItems(run: RunData): OpenItem[] {
     const operators = { '=': '=', '>=': '≥', '<=': '≤', range: '', standard: '', text: '' }
     const required = requirement?.verified && requirement.value != null ? `, required ${operators[requirement.operator]} ${requirement.value}${requirement.operator === 'range' ? `–${requirement.value_max ?? '?'}` : ''}${requirement.unit ? ` ${requirement.unit}` : ''}` : ''
     const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${statuses[row.verdict].label}`}`
-    need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, row.verdict === 'deviates' ? 1 : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: row.needs.length ? row.needs : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
+    need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, tool === 'Compliance' ? (row.verdict === 'deviates' ? 1 : 5) : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: actions.length ? actions : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
   }
   for (const { step, data } of submittals(run)) for (const row of data.findings) {
     findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
   }
   for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
     const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.rule === 'ground_fault' ? (row.state === 'INVESTIGATE' ? 'protection not provided on a main that needs it' : 'confirm protection on the main') : row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${interfaceUnit(row.rule) === 'kA' ? ' kA' : ''} against a ${number(row.limit)}${interfaceUnit(row.rule) === 'kA' ? ' kA rating' : ' limit'}`}`
-    need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', row.state === 'INVESTIGATE' ? 0 : 4, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
+    need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', 0, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
   }
   for (const [step, data] of changeSteps(run)) {
     if (data.error) continue
     const source = revisionSource(run, step)
     const where = source ? `${fileName(source.old)} → ${fileName(source.new)}` : 'Document revision'
-    if (data.addendum_like || !data.same_document) need(`${step}:handoff`, data.addendum_like ? 'Confirm addendum instructions' : 'Confirm the revision documents', data.needs_human?.join('; ') || 'Confirm these documents before applying the revision.', where, 'Changes', 5, { step })
+    if (data.addendum_like || !data.same_document) need(`${step}:handoff`, data.addendum_like ? 'Confirm addendum instructions' : 'Confirm the revision documents', data.needs_human?.join('; ') || 'Confirm these documents before applying the revision.', where, 'Changes', 4, { step })
     for (const row of data.repointed ?? []) if (row.status === 'stale') {
       const requirement = extract?.requirements.find(item => item.id === row.id)
       const title = `Recheck ${requirement ? label(requirement.parameter).toLowerCase() : 'changed requirement'} after revision`
-      need(`${step}:stale:${row.id}`, title, 'The previously cited text changed; review the current document.', where, 'Changes', 5, { step })
+      need(`${step}:stale:${row.id}`, title, 'The previously cited text changed; review the current document.', where, 'Changes', 4, { step })
     }
   }
   const level = levelOf(run)
-  if (level?.award?.state === 'needs_human') for (const text of level.award.open_items) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 6)
+  const awardNotes = level?.award?.state === 'needs_human' ? level.award.open_items : []
+  const extractionNotes = new Set([...(extract?.needs_human ?? []), ...(extract?.coverage?.unaccounted ?? []).map(unit => `text unit ${unit} was not accounted for`)])
+  for (const note of extractionNotes) {
+    const key = `${awardNotes.includes(note) ? 'award' : 'extract'}:${encodeURIComponent(note)}`
+    need(key, 'Confirm specification coverage', note, extract?.doc ? fileName(extract.doc) : '', 'Extraction', 6, { doc: extract?.doc })
+  }
+  for (const text of awardNotes) if (!extractionNotes.has(text)) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 3)
   for (const row of level?.rows ?? []) for (const cell of row.cells) {
     const finding = cell.finding
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
-    if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`)
+    if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`, undefined, cell.bidder)
   }
   for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2)
-  return [...items.values()].sort((a, b) => a.priority - b.priority)
+  const groups = new Map<string, OpenItem[]>()
+  for (const item of items.values()) {
+    const group = findingGroups.get(item.key) ?? item.key
+    const rows = groups.get(group) ?? []
+    rows.push(item)
+    groups.set(group, rows)
+  }
+  return [...groups.values()].sort((a, b) => Math.min(...a.map(item => item.priority)) - Math.min(...b.map(item => item.priority))).flat()
 }
 const interfaceCache = new WeakMap<RunData, { signature: string; revisions: Map<string | undefined, MapResult[]> }>()
 const reviewCache = new WeakMap<RunData, { signature: string; items: OpenItem[] }>()
@@ -281,7 +297,7 @@ export function priceGroups(run: RunData) {
 export function reasonParts(run: RunData, text: string): { text: string; cite?: Cite }[] {
   const bids = bidsOf(run)
   const level = levelOf(run)
-  const cites = [...bids.flatMap(bid => [bid.price?.cite, ...bid.qualifications]), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.evidence)), ...submittals(run).flatMap(row => row.data.findings.map(finding => finding.evidence))].filter((cite): cite is Cite => !!cite && cite.verified)
+  const cites = [...bids.flatMap(bid => [bid.price?.cite, bid.lead_time?.cite, ...bid.qualifications]), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.evidence)), ...submittals(run).flatMap(row => row.data.findings.map(finding => finding.evidence))].filter((cite): cite is Cite => !!cite && cite.verified)
   const docs = [...bids.map(bid => bid.doc), ...submittals(run).map(row => row.data.doc), ...(level?.rows ?? []).flatMap(row => row.cells.map(cell => cell.finding.doc)), ...cites.map(cite => cite.doc)].map(doc => doc.replaceAll('\\', '/'))
   const parts: { text: string; cite?: Cite }[] = []
   let end = 0

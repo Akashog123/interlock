@@ -1,7 +1,7 @@
 """Grade saved tool outputs against gold labels, entirely offline.
 
 Single set: python eval/scorecard.py --gold eval/gold/ours_selftest --pred runs/id/set
-All sets: python eval/scorecard.py --all --pred runs/id [--blind] [--json out.json]
+All sets: python eval/scorecard.py --all --pred runs/id [--blind] [--strict] [--json out.json]
 Synthetic self-test sets verify the grader, not product accuracy on human labels.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 import math
 import re
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from interlock import docs, evidence, interfaces, units
@@ -48,6 +48,10 @@ METRICS = {
     "T3": ("Adversarial expectations", "100%"),
     "B2": ("Cost and seconds per tool", "measured"),
 }
+MATCH_METRICS = ("A1", "A2", "A3", "A4", "T2")
+SECTION_FIELDS = ("clause", "section", "heading")
+
+
 def _id(doc: object) -> str:
     """Document id from a path or id: tools may record full paths, labels use ids."""
     return docs.doc_stem(str(doc or ""))
@@ -129,14 +133,48 @@ def greedy(gold: list[dict], pred: list[dict], score: Callable[[dict, dict], flo
     return matches
 
 
-def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = None
+def section_fields(row: dict) -> dict[str, str]:
+    """Read recorded context in order from clause to heading."""
+    return {field: text for field in SECTION_FIELDS
+            if (text := docs.norm(str(row.get(field) or "")))}
+
+
+def same_section_label(left: str, right: str) -> bool:
+    """Compare a bare title with the same title prefixed by its section number."""
+    def split(text: str) -> tuple[str, str]:
+        section = re.fullmatch(r"section (\d{2})\s*(\d{2})\s*(\d{2}(?:\.\d+)?)(?:\s*[-:]\s*(.*))?", text)
+        return ("".join(section.groups()[:3]), section[4] or "") if section else ("", text)
+
+    gold_number, gold_title = split(left)
+    pred_number, pred_title = split(right)
+    if gold_number and pred_number:
+        return gold_number == pred_number and (
+            not gold_title or not pred_title or gold_title == pred_title)
+    return bool(gold_title) and gold_title == pred_title
+
+
+def same_section(gold: dict, pred: dict) -> bool:
+    """Reject conflicting section context; when either side records none, the page decides alone."""
+    left, right = section_fields(gold), section_fields(pred)
+    if not left or not right:
+        return True
+    return (same_section_label(next(iter(left.values())), next(iter(right.values())))
+            and all(same_section_label(left[field], right[field]) for field in left.keys() & right.keys()))
+
+
+def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = None, *, strict: bool = False
                         ) -> list[tuple[int, int]]:
-    """Match quotes within one page, with numeric equality where gold requires it."""
+    """Match quotes and numbers. Strict pairs must share a page and section and are used once."""
     def score(g: dict, p: dict) -> float:
         if doc is not None and _id(p.get("doc")) != _id(doc):
             return 0
         if abs(g["page"] - p["page"]) > 1:
             return 0
+        if strict:
+            if g["page"] != p["page"] or (g.get("doc") and _id(g["doc"]) != _id(p.get("doc"))):
+                return 0
+            if not same_section(g, p):
+                return 0
         value = overlap(g["quote"], p["quote"])
         if value < 0.6 or (g.get("kind") == "numeric" and not numeric_match(g, p)):
             return 0
@@ -154,6 +192,8 @@ def requirement_matches(gold: list[dict], pred: list[dict], doc: str | None = No
                 not same_value)
 
     matches = greedy(gold, pred, score, preference)
+    if strict:
+        return matches
     matched_gold = {i for i, _ in matches}
     for i, g in enumerate(gold):
         if i in matched_gold:
@@ -349,20 +389,104 @@ def adversarial_case(case: dict, payload: dict, gold: Path) -> bool:
     raise ValueError(f"unknown adversarial expectation: {expect}")
 
 
+def metric_rows(keys: Iterable[str]) -> dict:
+    return {key: {"id": key, "outcome": METRICS[key][0], "value": None, "target": METRICS[key][1],
+                  "status": "not run", "reason": "missing labels or prediction file"} for key in keys}
+
+
+def record_metric(metrics: dict, key: str, value: object, passed: bool, **details: object) -> None:
+    metrics[key].update(value=value, status="PASS" if passed else "FAIL", reason="", **details)
+
+
+def add_cost(costs: dict, tool: str, usd: float | None, seconds: float, calls: int = 1) -> None:
+    """An unpriced call makes the total unknown, while time and call counts still add."""
+    total = costs.setdefault(tool, {"cost_usd": 0.0, "seconds": 0.0, "calls": 0, "cost_known": True})
+    current = total["cost_usd"]
+    total["cost_usd"] = current + usd if current is not None and usd is not None else None
+    total["cost_known"] = total["cost_usd"] is not None
+    total["seconds"] += seconds
+    total["calls"] += calls
+
+
+def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], extract: dict | None,
+                   outputs: dict, spec_doc: str | None, synthetic: bool,
+                   issues: list[str], *, strict: bool) -> None:
+    """Score requirement pairs and their mapped findings with either matching policy."""
+    metrics = report["metrics"]
+    predicted = extract["requirements"] if extract else []
+    matches = requirement_matches(gold_req, predicted, spec_doc, strict=strict) if extract else []
+    mapping: dict[str, list[str]] = {}
+    for i, j in matches:
+        mapping.setdefault(predicted[j]["id"], []).append(gold_req[i]["id"])
+    if len({p["id"] for p in predicted}) != len(predicted):
+        mapping = {}
+        issues.append("duplicate requirement IDs; verdict mapping is ambiguous")
+    if gold_req and extract:
+        matched_pred = len({j for _, j in matches})
+        recall, precision = len(matches) / len(gold_req), matched_pred / len(predicted) if predicted else 0.0
+        record_metric(metrics, "A1", recall, recall >= 0.95, matched=len(matches), total=len(gold_req))
+        record_metric(metrics, "A2", precision, precision >= 0.90, matched=matched_pred, total=len(predicted))
+
+    grouped = defaultdict(list)
+    available_docs = set()
+    for name, output in outputs.items():
+        if name.startswith("submittal_") and not output.get("error"):
+            if name != f"submittal_{_id(output['doc'])}.json":
+                issues.append(f"{name}: supplier document does not match filename")
+                continue
+            available_docs.add(_id(output["doc"]))
+            for finding in output["findings"]:
+                if _id(finding["doc"]) == _id(output["doc"]) and finding["requirement_id"] in mapping:
+                    for gold_id in mapping[finding["requirement_id"]]:
+                        grouped[(gold_id, _id(finding["doc"]))].append(finding)
+    mapped_gold = {gold_id for ids in mapping.values() for gold_id in ids}
+    observations, labelled = [], []
+    for label in gold_find:
+        if label["requirement"] not in mapped_gold or label["doc"] not in available_docs:
+            continue
+        rows = grouped[(label["requirement"], label["doc"])]
+        verdict = "needs_human" if label["verdict"] == "unclear" else label["verdict"]
+        correct = len(rows) == 1 and rows[0]["verdict"] == verdict
+        labelled.append(correct)
+        if len(rows) == 1:
+            observations.append((rows[0]["confidence"], correct))
+        for row in rows:
+            if label["verdict"] in {"deviates", "missing"} and row["verdict"] == "complies":
+                report["dangerous_errors"].append({"requirement": label["requirement"],
+                    "doc": label["doc"], "gold": label["verdict"], "predicted": "complies"})
+    findings_ready = (extract is not None and bool(gold_find)
+                      and all(label["doc"] in available_docs for label in gold_find))
+    if findings_ready and strict and not labelled:
+        for key in ("A3", "A4", "T2"):
+            metrics[key]["reason"] = "no matched labelled findings"
+    elif findings_ready:
+        count = len(report["dangerous_errors"])
+        record_metric(metrics, "A4", count, count == 0)
+        if labelled:
+            accuracy = sum(labelled) / len(labelled)
+            record_metric(metrics, "A3", accuracy, accuracy >= 0.9, count=len(labelled))
+    table = report["reliability"] = reliability(observations)
+    if findings_ready and observations:
+        passed = table["uncalibrated"] or all(b["within_target"] is not False for b in table["buckets"])
+        value = "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else drift(table)
+        record_metric(metrics, "T2", value, passed)
+        if synthetic:
+            # Documents we wrote are clean by construction, so their reliability table says
+            # nothing about real documents. Shown, never scored: calibration needs real labels.
+            metrics["T2"].update(status="not run",
+                                 reason="synthetic set: calibration is scored on real labels only")
+
+
 def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> dict:
     """Grade one set, retaining counts and reasons behind every displayed metric."""
-    metrics = {key: {"id": key, "outcome": outcome, "value": None, "target": target,
-                     "status": "not run", "reason": "missing labels or prediction file"}
-               for key, (outcome, target) in METRICS.items()}
+    metrics = metric_rows(METRICS)
     report = {"set": gold.name, "gold": gold.name, "pred": pred.name, "metrics": metrics,
-              "issues": [], "dangerous_errors": [], "interfaces": [], "adversarial": [], "costs": {}}
-
-    def record(key: str, value: object, passed: bool, **details: object) -> None:
-        metrics[key].update(value=value, status="PASS" if passed else "FAIL", reason="", **details)
+              "issues": [], "dangerous_errors": [], "interfaces": [], "adversarial": [], "costs": {},
+              "strict": {"metrics": metric_rows(MATCH_METRICS), "dangerous_errors": []}}
 
     audit = report["reverification"] = reverify(pred, gold)
     if audit["total"] or audit["failures"]:
-        record("T1", audit["summary"], not audit["failures"], total=audit["total"], found=audit["found"])
+        record_metric(metrics, "T1", audit["summary"], not audit["failures"], total=audit["total"], found=audit["found"])
 
     outputs = {}
     for path in sorted(pred.glob("*.json")):
@@ -372,13 +496,17 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
         try:
             raw = read_json(path)
             output = model.model_validate(raw).model_dump(by_alias=True)
+            if model is ExtractResult and isinstance(raw, dict):
+                # The production schema carries heading only. Saved extractions may also identify a clause.
+                for recorded, requirement in zip(raw.get("requirements", []), output["requirements"]):
+                    for field in SECTION_FIELDS[:-1]:
+                        if isinstance(recorded.get(field), str):
+                            requirement[field] = recorded[field]
             run = output["run"]
             if not all(math.isfinite(run[key]) and run[key] >= 0 for key in ("cost_usd", "seconds")):
                 raise ValueError("cost and seconds must be finite and nonnegative")
-            cost = report["costs"].setdefault(run["tool"], {"cost_usd": 0.0, "seconds": 0.0, "calls": 0})
-            cost["cost_usd"] += run["cost_usd"]
-            cost["seconds"] += run["seconds"]
-            cost["calls"] += 1
+            add_cost(report["costs"], run["tool"], run["cost_usd"] if run["cost_known"] else None,
+                     run["seconds"])
             outputs[path.name] = output
             if output.get("error"):
                 report["issues"].append(f"{path.name}: {output['error']}")
@@ -397,64 +525,11 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
         gold_req, gold_find = labels(gold, "requirements"), labels(gold, "findings")
         gold_changes = labels(gold, "changes")
         extract = usable("extract.json")
-        predicted = extract["requirements"] if extract else []
-        matches = requirement_matches(gold_req, predicted, metadata.get("spec", {}).get("doc")) if extract else []
-        mapping: dict[str, list[str]] = {}
-        for i, j in matches:
-            mapping.setdefault(predicted[j]["id"], []).append(gold_req[i]["id"])
-        if len({p["id"] for p in predicted}) != len(predicted):
-            mapping = {}
-            report["issues"].append("duplicate requirement IDs; verdict mapping is ambiguous")
-        if gold_req and extract:
-            matched_pred = len({j for _, j in matches})
-            recall, precision = len(matches) / len(gold_req), matched_pred / len(predicted) if predicted else 0.0
-            record("A1", recall, recall >= 0.95, matched=len(matches), total=len(gold_req))
-            record("A2", precision, precision >= 0.90, matched=matched_pred, total=len(predicted))
-
-        grouped = defaultdict(list)
-        available_docs = set()
-        for name, output in outputs.items():
-            if name.startswith("submittal_") and not output.get("error"):
-                if name != f"submittal_{_id(output['doc'])}.json":
-                    report["issues"].append(f"{name}: supplier document does not match filename")
-                    continue
-                available_docs.add(_id(output["doc"]))
-                for finding in output["findings"]:
-                    if _id(finding["doc"]) == _id(output["doc"]) and finding["requirement_id"] in mapping:
-                        for gold_id in mapping[finding["requirement_id"]]:
-                            grouped[(gold_id, _id(finding["doc"]))].append(finding)
-        mapped_gold = {gold_id for ids in mapping.values() for gold_id in ids}
-        observations, labelled = [], []
-        for label in gold_find:
-            if label["requirement"] not in mapped_gold or label["doc"] not in available_docs:
-                continue
-            rows = grouped[(label["requirement"], label["doc"])]
-            verdict = "needs_human" if label["verdict"] == "unclear" else label["verdict"]
-            correct = len(rows) == 1 and rows[0]["verdict"] == verdict
-            labelled.append(correct)
-            if len(rows) == 1:
-                observations.append((rows[0]["confidence"], correct))
-            for row in rows:
-                if label["verdict"] in {"deviates", "missing"} and row["verdict"] == "complies":
-                    report["dangerous_errors"].append({"requirement": label["requirement"],
-                        "doc": label["doc"], "gold": label["verdict"], "predicted": "complies"})
-        findings_ready = (extract is not None and bool(gold_find)
-                          and all(label["doc"] in available_docs for label in gold_find))
-        if findings_ready:
-            count = len(report["dangerous_errors"])
-            record("A4", count, count == 0)
-            if labelled:
-                accuracy = sum(labelled) / len(labelled)
-                record("A3", accuracy, accuracy >= 0.9, count=len(labelled))
-        table = report["reliability"] = reliability(observations)
-        if findings_ready and observations:
-            passed = table["uncalibrated"] or all(b["within_target"] is not False for b in table["buckets"])
-            record("T2", "uncalibrated" if table["uncalibrated"] else "calibrated" if passed else drift(table), passed)
-            if report.get("synthetic"):
-                # Documents we wrote are clean by construction, so their reliability table says
-                # nothing about real documents. Shown, never scored: calibration needs real labels.
-                metrics["T2"].update(status="not run",
-                                     reason="synthetic set: calibration is scored on real labels only")
+        spec_doc = metadata.get("spec", {}).get("doc")
+        score_matching(report, gold_req, gold_find, extract, outputs, spec_doc,
+                       report["synthetic"], report["issues"], strict=False)
+        score_matching(report["strict"], gold_req, gold_find, extract, outputs, spec_doc,
+                       report["synthetic"], [], strict=True)
 
         # A case citing documents describes a run: grade what the run produced. A case without
         # citations is a hand calculation of the rule itself (synthetic grader self-tests).
@@ -475,7 +550,7 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
                 report["interfaces"].append({"id": case.get("id"), "correct": False, "reason": str(exc)})
         if report["interfaces"]:
             value = sum(c["correct"] for c in report["interfaces"]) / len(report["interfaces"])
-            record("A5", value, value == 1)
+            record_metric(metrics, "A5", value, value == 1)
 
         changes = usable("changes.json")
         if gold_changes and changes:
@@ -492,7 +567,7 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
             precision = len(change_matches) / len(changes["changes"]) if changes["changes"] else 0.0
             stale = stale_findings(labels(gold, "stale"), pred, outputs, revisions)
             passed = min(precision, recall) >= 0.9 and (stale["recall"] in (None, 1.0))
-            record("A6", {"precision": precision, "recall": recall, **({"stale recall": stale["recall"]}
+            record_metric(metrics, "A6", {"precision": precision, "recall": recall, **({"stale recall": stale["recall"]}
                           if stale["recall"] is not None else {})}, passed,
                    stale_finding_recall=stale["recall"], stale_precision=stale["precision"],
                    stale_reason=stale["reason"], stale_missed=stale["missed"])
@@ -501,7 +576,7 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
             award = usable("level.json")["award"]
             correct = bool(award and award["state"] == bid_gold["expected_award"]
                            and award["bidder"] == bid_gold["expected_bidder"])
-            record("A7", float(correct), correct)
+            record_metric(metrics, "A7", float(correct), correct)
 
         for case in labels(gold, "adversarial"):
             filename = (f"submittal_{case['doc']}.json" if case["tool"] == "check_submittal"
@@ -519,11 +594,11 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
         cases = report["adversarial"]
         if cases and all(c["correct"] is not None for c in cases):
             value = sum(c["correct"] for c in cases) / len(cases)
-            record("T3", value, value == 1)
+            record_metric(metrics, "T3", value, value == 1)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         report["issues"].append(f"gold labels could not be read ({type(exc).__name__})")
     if report["costs"]:
-        record("B2", report["costs"], True)
+        record_metric(metrics, "B2", report["costs"], True)
     report["exit_code"] = int(bool(report["dangerous_errors"] or audit["failures"]))
     return report
 
@@ -539,13 +614,18 @@ def display(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def markdown(report: dict) -> str:
-    """Render the outcome table, red lines, reliability counts and measured costs."""
-    lines = [f"Set: {report['set']}" + (" (OURS synthetic self-test)" if report.get("synthetic") else ""),
-             "", "| ID | Outcome | Value | Target | PASS/FAIL/not run |", "|---|---|---|---|---|"]
-    for row in report["metrics"].values():
+def metric_table(metrics: dict) -> list[str]:
+    lines = ["", "| ID | Outcome | Value | Target | PASS/FAIL/not run |", "|---|---|---|---|---|"]
+    for row in metrics.values():
         value = "see per-tool costs" if row["id"] == "B2" and row["value"] is not None else display(row["value"])
         lines.append(f"| {row['id']} | {row['outcome']} | {value} | {row['target']} | {row['status']} |")
+    return lines
+
+
+def markdown(report: dict, *, strict: bool = False) -> str:
+    """Render the outcome table, red lines, reliability counts and measured costs."""
+    lines = [f"Set: {report['set']}" + (" (OURS synthetic self-test)" if report.get("synthetic") else "")]
+    lines += metric_table(report["metrics"])
     for error in report["dangerous_errors"]:
         lines.append(f"- A4: {error['doc']} / {error['requirement']}: gold {error['gold']}, predicted complies")
     for problem in report["reverification"]["failures"]:
@@ -569,6 +649,8 @@ def markdown(report: dict) -> str:
         lines.append(f"\nA6 stale-finding recall: {display(a6['stale_finding_recall'])}; "
                      f"flags that match a label: {display(a6['stale_precision'])}.")
         lines += [f"- A6 missed: {text}" for text in a6["stale_missed"]]
+    if strict:
+        lines += ["", "Strict requirement matching"] + metric_table(report["strict"]["metrics"])
     return "\n".join(lines)
 
 
@@ -576,7 +658,8 @@ def cost_table(costs: dict) -> list[str]:
     """Show monetary and elapsed measurements as numbers, never percentages."""
     lines = ["", "| Tool | Calls | USD | Seconds |", "|---|---|---|---|"]
     for tool, cost in costs.items():
-        lines.append(f"| {tool} | {cost['calls']} | {cost['cost_usd']:.6f} | {cost['seconds']:.3f} |")
+        usd = f"{cost['cost_usd']:.6f}" if cost["cost_known"] else "unknown"
+        lines.append(f"| {tool} | {cost['calls']} | {usd} | {cost['seconds']:.3f} |")
     return lines
 
 
@@ -587,6 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--gold", type=Path)
     group.add_argument("--all", action="store_true")
     parser.add_argument("--blind", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="also print the strict matching metrics")
     parser.add_argument("--pred", required=True, type=Path)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
@@ -609,13 +693,11 @@ def main(argv: list[str] | None = None) -> int:
     costs = {}
     for report in reports:
         for tool, measured in report["costs"].items():
-            total = costs.setdefault(tool, {"cost_usd": 0.0, "seconds": 0.0, "calls": 0})
-            for key in total:
-                total[key] += measured[key]
+            add_cost(costs, tool, measured["cost_usd"], measured["seconds"], measured["calls"])
     result = {"sets": reports, "skipped": skipped, "costs": costs,
               "exit_code": int(any(r["exit_code"] for r in reports))}
     for report in reports:
-        print(markdown(report))
+        print(markdown(report, strict=args.strict))
         print()
     for message in skipped:
         print(message)
