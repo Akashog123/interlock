@@ -14,7 +14,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division
-Akash O G, Riddhi Kumari, Kashmira Mathale (IIT Madras)
+Akash O G, Riddhi Kumari, Kashmira Matale (IIT Madras)
 
 </div>
 
@@ -32,10 +32,10 @@ Akash O G, Riddhi Kumari, Kashmira Mathale (IIT Madras)
 | | |
 |---|---|
 | **The gap** | The transformer and the switchboard are bought from different suppliers and reviewed by section. Nobody owns the interface between them. |
-| **What it catches** | A substitute transformer that meets its own spec but pushes 67.8 kA into a 65 kA switchboard. |
+| **What it catches** | A substitute transformer that meets its impedance requirement but pushes 67.8 kA into a 65 kA switchboard. |
 | **How it decides** | The model reads the documents and proposes values. **Code makes every numeric decision**, and an independent check re-finds every quote on its page. |
 | **When it doubts** | It stops and refers the item to a person, with what to check. It never guesses a number. |
-| **Proof** | On a blind set Interlock had never seen (a transfer-switch spec and three supplier data sheets, scored once): **0 dangerous errors** (nothing unmet marked "complies") in 249 labelled findings and 138 of 140 quotes re-found, but only 59% of verdicts match the labels: it errs toward asking a person. On the practice set: 0 dangerous errors, 339 of 339 quotes, 79.1% of verdicts. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. |
+| **Proof** | On a blind set Interlock had never seen (a transfer-switch spec and three supplier data sheets, scored once): **0 dangerous errors** (no deviation or missing item marked "complies") in 249 labelled findings and 138 of 140 quotes re-found, but only 59% of verdicts match the labels: it errs toward asking a person. On the practice set: 0 dangerous errors, 339 of 339 quotes, 79.1% of verdicts. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. |
 | **Try it** | `uv sync && uv run python scripts/replay_demo.py`. No API key, about 30 s. |
 
 ## The problem
@@ -95,7 +95,7 @@ Or use the review UI with no JSON at all: build it once (`cd ui && npm ci && npm
 
 Over HTTP: `uv run interlock serve --http` (binds 127.0.0.1:8765, endpoint `/mcp`). In Claude Desktop, a buyer can name a folder of PDFs and ask in plain words: *"The supplier sent their data sheet as an alternative. Can I accept it?"* The client calls `list_documents` and `check_documents`, then answers with pages from both documents. To read your own folder, add it to `INTERLOCK_ALLOWED_DIRS` in the server's `env`.
 
-`python mock_amber.py examples/demo/project.json` plays Amber: it starts the server, lists the tools, calls them in order over MCP, and narrates the result.
+`uv run python mock_amber.py examples/demo/project.json` plays Amber: it starts the server, lists the tools, calls them in order over MCP, and narrates the result.
 
 ### With Docker (no Python or Node on the host)
 
@@ -138,7 +138,7 @@ flowchart LR
 5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
-8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature offered only as an option ("PMG available as an option") is never read as standard, and the model never decides a number.
+8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature the quote itself marks as an option ("PMG available as an option") is not read as standard, and the model never decides a number. An option shown only by a section heading can still slip through: one practice-set finding (Generac "Paralleling Capability" under Configurable Options) did.
 
 <table>
 <tr>
@@ -247,7 +247,7 @@ A dangerous error is a requirement the labels say is not met that Interlock mark
 
 The transformer set was the first blind set; it has been scored more than once, so it is now a second practice set. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
 
-**Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. Fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the spec's 65 kA, a PASS. That run found two gaps in our code, and both were fixed with tests the same day.
+**Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. That run found two gaps in our code, both fixed with tests the same day, and left fault duty indeterminate. Re-run on the same recorded answers, fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the RFQ's 65 kA minimum, a PASS, with 369 of 369 quotes re-found.
 
 **Beyond electrical.** The document agents do not depend on equipment type. Only the interface rules know about transformers.
 
