@@ -1097,32 +1097,44 @@ class DocumentList(TypedDict):
 def list_documents(folder: str) -> DocumentList:
     """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
     Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
-    out: DocumentList = {"folder": str(folder), "documents": [], "more": 0, "error": None}
-    try:
+    from pydantic import Field
+
+    class Listing(BaseModel):
+        folder: str
+        documents: list[ListedDocument] = Field(default_factory=list)
+        more: int = 0
+        error: str | None = None
+        run: RunInfo = Field(default_factory=lambda: RunInfo(tool="list_documents"), exclude=True)
+
+    def action() -> Listing:
         if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
             raise InputError("folder outside allowed folders")
-        path = Path(folder)
-        resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
-        if not inside(resolved, input_roots()):
-            raise InputError("folder outside allowed folders")
-        if not resolved.is_dir():
-            raise InputError("folder not found")
-        pdfs = sorted(p for p in resolved.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
-        out["folder"], out["more"] = str(resolved), max(0, len(pdfs) - MAX_LISTED)
+        try:
+            path = Path(folder)
+            resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
+            if not inside(resolved, input_roots()):
+                raise InputError("folder outside allowed folders")
+            if not resolved.is_dir():
+                raise InputError("folder not found")
+            pdfs = sorted(p for p in resolved.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+        except OSError as exc:
+            raise InputError("document folder could not be read") from exc
+        out = Listing(folder=str(resolved), more=max(0, len(pdfs) - MAX_LISTED))
         for pdf in pdfs[:MAX_LISTED]:
             try:
                 pages = docs.load(pdf)
                 title = next((line.strip() for line in "\n".join(pages[:1]).splitlines() if line.strip()), "")
-                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": len(pages),
-                                         "empty_pages": docs.empty_pages(pages), "title": title[:120]})
+                out.documents.append({"name": pdf.name, "path": str(pdf), "pages": len(pages),
+                                      "empty_pages": docs.empty_pages(pages), "title": title[:120]})
             except Exception:
                 logging.getLogger(__name__).exception("Contained service error")
-                out["documents"].append({"name": pdf.name, "path": str(pdf), "pages": 0, "empty_pages": [],
-                                         "title": "could not be read as a PDF"})
-    except (InputError, OSError) as exc:
-        logging.getLogger(__name__).exception("Document folder could not be listed")
-        out["error"] = str(exc) if isinstance(exc, InputError) else "document folder could not be read"
-    return out
+                out.documents.append({"name": pdf.name, "path": str(pdf), "pages": 0, "empty_pages": [],
+                                      "title": "could not be read as a PDF"})
+        return out
+
+    # The audit uses Listing.run internally while hashing the existing public listing fields.
+    audited = _call("list_documents", {"folder": str(folder)}, Listing(folder=str(folder)), action)  # type: ignore[type-var]
+    return {"folder": audited.folder, "documents": audited.documents, "more": audited.more, "error": audited.error}
 
 
 def check_documents(spec: str, packages: list[DocumentPackage], links: list[PackageLink] | None = None,

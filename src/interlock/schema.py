@@ -127,6 +127,12 @@ class PackageValue(BaseModel):
     value: float
     unit: str
     cite: Cite
+    confidence: float = Field(
+        default_factory=lambda data: CONFIDENCE["requirement_numeric"] if data["cite"].verified else 0.0,
+        ge=0, le=1,
+        description="Rating confidence. Defaults to the numeric extraction policy for verified citations "
+                    "and zero when verification is absent.",
+    )
 
 
 class PackageRecord(BaseModel):

@@ -18,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from test_service import FakeLLM, demo, fake_export, package, page_file, tiny_project
 from test_service import tmp_path as scratch_path
 
-from interlock import server, service
+from interlock import server, service, trace
 
 
 def test_cli_unexpected_error_logs_traceback(monkeypatch, caplog, capsys):
@@ -216,6 +216,23 @@ def test_spec_demo_structured_content_validates(tmp_path):
             assert result.study_update_request
             assert all(i.cite.verified for r in result.results for i in r.inputs)
     run_async(check())
+
+
+def test_list_documents_audits_success_and_rejected_folders(tmp_path):
+    trace_file = tmp_path / "trace.jsonl"
+    token = trace.sink.set(trace_file)
+    try:
+        listed = server.list_documents(str(tmp_path))
+        rejected = server.list_documents(str(tmp_path / "missing"))
+    finally:
+        trace.sink.reset(token)
+    assert listed["error"] is None and listed["documents"] == []
+    assert rejected["error"] == "folder not found" and rejected["documents"] == []
+    records = [json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines()]
+    assert [(row["kind"], row["tool"], row["error"]) for row in records] == [
+        ("tool", "list_documents", None), ("tool", "list_documents", "folder not found"),
+    ]
+    assert len({row["run_id"] for row in records if row["run_id"]}) == 2
 
 
 @pytest.mark.parametrize("transport", ["memory", "stdio", "http"])

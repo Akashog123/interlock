@@ -9,6 +9,7 @@ import pytest
 from openpyxl import load_workbook
 
 from interlock.export import study_update_request, to_xlsx
+from interlock.interfaces import FAULT_ACTION
 from interlock.leveling import to_table
 from interlock.schema import (
     Award,
@@ -106,6 +107,19 @@ def outputs(results):
 @pytest.mark.parametrize("indices", [[], [1], [2], [1, 2]])
 def test_request_none_without_investigate(results, indices):
     assert study_update_request([results[i] for i in indices]) is None
+
+
+@pytest.mark.parametrize("study_impedance", [None, 5.75, 6.0])
+def test_fault_study_draft_requires_evidence_of_changed_inputs(results, study_impedance):
+    screen = results[0].model_copy(deep=True, update={"action": FAULT_ACTION})
+    if study_impedance is not None:
+        screen.inputs.append(InterfaceInput(
+            package="transformer", name="study_impedance_pct", value=study_impedance, unit="%",
+            cite=Cite(doc="study", page=4, quote=f"Transformer impedance: {study_impedance:g}%", verified=True),
+        ))
+    draft = study_update_request([screen])
+    assert (FAULT_ACTION in draft) == (study_impedance == 6.0)
+    assert ("Confirm whether the fault study used these values" in draft) == (study_impedance != 6.0)
 
 
 def test_request_contains_demo_evidence_and_limits(results):

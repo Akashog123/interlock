@@ -69,6 +69,7 @@ EQUIPMENT_VOLTAGE_ASSUMPTION = (
 )
 FAULT_ACTION = ("The fault study assumed different values. Update it with this submittal's "
                 "values before release for manufacture.")
+FAULT_CONFIRM_ACTION = "Confirm whether the fault study used these values; if not, request a study update."
 LINK_NEED = "which package feeds which (one-line diagram or caller)"
 
 
@@ -138,6 +139,18 @@ def fault_duty(source: PackageRecord, load: PackageRecord,
     return _fault_duty([source], load, utility, series_forbidden, iec)
 
 
+def fault_action(inputs: list[InterfaceInput]) -> str:
+    """Claim a discrepancy only for a verified pair of values for the same input."""
+    cited = {(item.package, item.name, item.unit): item.value for item in inputs
+             if item.cite.verified and item.cite.quote.strip() and isfinite(item.value)}
+    for (package, name, unit), value in cited.items():
+        if name.startswith("study_"):
+            current = cited.get((package, name.removeprefix("study_"), unit))
+            if current is not None and current != value:
+                return FAULT_ACTION
+    return FAULT_CONFIRM_ACTION
+
+
 def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
                 utility: PackageRecord | None, series_forbidden: bool,
                 iec: bool) -> InterfaceResult:
@@ -155,7 +168,9 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
     rating = _read(out, load, "sccr_ka")
     series = _read(out, load, "series_rated") if series_forbidden else None
     currents: list[float] = []
+    upper_currents: list[float] = []
     calculations: list[str] = []
+    unknown_phases: list[str] = []
     for source in sources:
         kva = _read(out, source, "kva")
         volts = _read(out, source, "secondary_v")
@@ -181,30 +196,42 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
         if out.needs:
             continue
         assert kva is not None and volts is not None
+        phases = _read(out, source, "phases", optional=True)
+        if phases not in (None, 1, 3):
+            out.needs.append("phase count")
+        if out.needs:
+            continue
+        if phases != 3:
+            out.assumptions = ["symmetrical current only; not valid for arc flash or ground faults"
+                               if text == "three-phase symmetrical only; not valid for arc flash or ground faults"
+                               else text for text in out.assumptions]
+        if phases is None:
+            unknown_phases.append(source.package)
+        elif phases == 1:
+            out.assumptions.append(f"{source.package}: single-phase (quoted); FLA = kVA x 1000 / V")
         try:
-            phases = _read(out, source, "phases", optional=True)
             fla = _fla(kva, volts, 1 if phases == 1 else 3)
-            if phases is None:
-                out.assumptions.append(f"{source.package}: phases not quoted; three-phase current used")
-            elif phases == 1:
-                out.assumptions.append(f"{source.package}: single-phase (quoted); FLA = kVA x 1000 / V")
             if minimum is not None:
                 zmin = minimum
             else:
                 assert nominal is not None  # _read records missing impedance in out.needs.
                 zmin = nominal * (1 - tolerance)
             zu = 100 * kva / (mva * 1000) if mva is not None else 0.0
-            current = fla / ((zmin + zu) / 100) / 1000
+            impedance = (zmin + zu) / 100
+            current = fla / impedance / 1000
+            upper = _fla(kva, volts, 1) / impedance / 1000 if phases is None else current
         except ArithmeticError:
             out.needs.append("calculation outside supported numeric range")
             continue
-        if not all(isfinite(value) and value > 0 for value in (fla, zmin, current)) or not isfinite(zu):
+        if not all(isfinite(value) and value > 0 for value in (fla, zmin, current, upper)) or not isfinite(zu):
             out.needs.append("calculation outside supported numeric range")
             continue
         currents.append(current)
+        upper_currents.append(upper)
         zcalc = f"{minimum:g}" if minimum is not None else f"{nominal:g} x {1 - tolerance:g}"
+        denominator = f"{volts:g}" if phases == 1 else f"(sqrt(3) x {volts:g})"
         calculations.append(
-            f"{source.package}: FLA = {kva:g} x 1000 / (sqrt(3) x {volts:g}) = {fla:.1f} A; "
+            f"{source.package}: FLA = {kva:g} x 1000 / {denominator} = {fla:.1f} A; "
             f"Zmin = {zcalc} = {zmin:.4f} % ({basis}); "
             + (f"Zu = 100 x {kva:g} / ({mva:g} x 1000) = {zu:.4f} %; " if mva is not None else "")
             + f"Isc = {fla:.4f} / (({zmin:.4f} + {zu:.4f}) / 100) / 1000 = {current:.1f} kA")
@@ -215,12 +242,39 @@ def _fault_duty(sources: list[PackageRecord], load: PackageRecord,
     total = sum(currents)
     out.calc += ("; summed Isc = " + " + ".join(f"{v:.4f}" for v in currents)
                  + f" = {total:.1f} kA" if len(currents) > 1 else "")
-    out.calc += f"; PASS line = 0.9 x {rating:g} = {PASS_FRACTION * rating:.1f} kA"
-    _finish(out, total <= PASS_FRACTION * rating and not (series_forbidden and series == 1), total, rating)
-    if series_forbidden and series == 1:
+    pass_line = PASS_FRACTION * rating
+    out.calc += f"; PASS line = 0.9 x {rating:g} = {pass_line:.1f} kA"
+    series_blocked = series_forbidden and series == 1
+    if series_blocked:
         out.assumptions.append("series rating shown; specification requires a fully rated board")
+    passed = total <= pass_line and not series_blocked
+    if unknown_phases:
+        upper = sum(upper_currents)
+        if not isfinite(upper):
+            out.needs.append("calculation outside supported numeric range")
+            return out
+        upper_passed = upper <= pass_line and not series_blocked
+        out.assumptions.append(
+            f"{', '.join(unknown_phases)}: phases not quoted; "
+            f"three-phase case {total:.1f} kA ({'PASS' if passed else 'INVESTIGATE'}), "
+            f"single-phase case {upper:.1f} kA ({'PASS' if upper_passed else 'INVESTIGATE'}). "
+            "The calculation shown uses three-phase for the unquoted sources."
+        )
+        if passed != upper_passed:
+            out.needs.append("phase count")
+            out.limit = round(rating, 1)
+            return out
+    _finish(out, passed, total, rating)
     if out.state == "INVESTIGATE":
-        out.action = FAULT_ACTION
+        # A caller may include prior study inputs as cited study_<rating> values on the source record.
+        by_package = {source.package: source for source in sources}
+        for item in list(out.inputs):
+            source_record = by_package.get(item.package)
+            study = source_record.values.get(f"study_{item.name}") if source_record is not None else None
+            if study is not None and study.cite.verified and study.unit == item.unit and isfinite(study.value):
+                out.inputs.append(InterfaceInput(package=item.package, name=f"study_{item.name}", value=study.value,
+                                                 unit=study.unit, cite=study.cite))
+        out.action = fault_action(out.inputs)
     return out
 
 
