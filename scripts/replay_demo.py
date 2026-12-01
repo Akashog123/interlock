@@ -19,6 +19,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = "examples/demo/recorded_cache"
 
 
+def recording_settings(cache: str | Path, metadata: dict) -> dict[str, str]:
+    """Set the offline cache and the model identity used in its keys."""
+    return {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(cache),
+            "INTERLOCK_PROVIDER": metadata["provider"], "INTERLOCK_MODEL": metadata["model"],
+            "INTERLOCK_EFFORT": metadata["effort"],
+            "INTERLOCK_REASONING_EFFORT": metadata.get("reasoning_effort") or ""}
+
+
 def main() -> int:
     """Require the recording, run without model requests, then return the scorecard status."""
     print(
@@ -43,10 +51,9 @@ def main() -> int:
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     print(f"Recording: {meta['provider']} / {meta['model']} (effort {meta['effort']}), {meta['date']}; "
           f"live run cost USD {meta['cost_usd']:.3f} in {meta['seconds']:.0f} s.", flush=True)
-    env = {**os.environ, "INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": CACHE,
+    env = {**os.environ, **recording_settings(CACHE, meta),
            # The installed CLI needs the repository-only grader for the per-run scorecard.
-           "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
-           "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"], "INTERLOCK_EFFORT": meta["effort"]}
+           "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
     # Each replay starts from an empty folder (like record_demo), so no earlier output or proof is mixed in.
     shutil.rmtree(ROOT / "runs" / "demo_replay", ignore_errors=True)
     try:
