@@ -12,10 +12,10 @@ from typing import Annotated
 
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BeforeValidator
+from pydantic import BeforeValidator, Field
 
 from interlock import config as settings_config
-from interlock import service
+from interlock import review, service
 from interlock.schema import (
     Bid,
     ChangeResult,
@@ -152,19 +152,21 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
 
 
 @mcp.tool()
-def run_project(manifest_path: str, out_dir: str) -> service.ProjectSummary:
+def run_project(manifest_path: str, out_dir: str, offset: Annotated[int, Field(ge=0)] = 0) -> service.ProjectSummary:
     """Run a whole project from a JSON manifest: extract, check every submittal, screen interfaces,
     process revisions, level bids, compute dates, and write each step's JSON plus an Excel report.
 
     out_dir must be inside the runs folder. Output: written paths, counts, cost in USD, seconds,
-    error, and `results`, so you can answer without opening any file: every interface screen (open
-    ones with arithmetic and quoted inputs), the drafted study-update request, compliance counts per
-    document (live submittal, replaced one, or bid), the first 25 items that need a person (each
-    with the supplier's and the spec's quote and page), the award and the order dates. Report states
+    error, and `results`, so you can answer without opening any file: every interface screen with
+    confidence, arithmetic and quoted inputs, the drafted study-update request, compliance counts
+    per document, up to 25 items that need a person starting at `offset`, the award and the order dates.
+    For the next page, repeat the call with `results.open_items.next_offset` when it is not null.
+    Report states
     as written (INVESTIGATE, INDETERMINATE, deviates); a person decides. For a buyer's PDFs with no
     manifest, use check_documents.
     """
-    return service.run_project(manifest_path, out_dir)
+    with review.open_items_page(offset):
+        return service.run_project(manifest_path, out_dir)
 
 
 @mcp.tool()
@@ -179,7 +181,8 @@ def list_documents(folder: str) -> service.DocumentList:
 @mcp.tool()
 def check_documents(spec: str, packages: list[service.DocumentPackage],
                     links: list[service.PackageLink] | None = None, spec_first_page: int | None = None,
-                    spec_last_page: int | None = None, project: str = "") -> service.ProjectSummary:
+                    spec_last_page: int | None = None, project: str = "",
+                    offset: Annotated[int, Field(ge=0)] = 0) -> service.ProjectSummary:
     """Check a buyer's PDFs as one project, with no manifest to write: the spec (and the page range
     of the sections that apply), one entry per package {name, type, submittal (a PDF path, optional:
     without one the package's values come from the spec)}, and links {from_package, to_package} for
@@ -190,9 +193,11 @@ def check_documents(spec: str, packages: list[service.DocumentPackage],
     utility, other.
     Reply: the same as run_project, including `results` (screens, compliance per document, items that
     need a person with both quotes and pages, award, dates). The run and its manifest are saved
-    under the runs folder, so a person can open it in the review UI.
+    under the runs folder, so a person can open it in the review UI. Pass `next_offset` from the
+    open-items page as `offset` on a repeat call to continue.
     """
-    return service.check_documents(spec, packages, links, spec_first_page, spec_last_page, project)
+    with review.open_items_page(offset):
+        return service.check_documents(spec, packages, links, spec_first_page, spec_last_page, project)
 
 
 def cli(argv: list[str] | None = None) -> int:

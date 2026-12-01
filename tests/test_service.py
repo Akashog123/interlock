@@ -862,15 +862,19 @@ def test_scorecard_is_found_when_the_checkout_is_not_on_the_import_path(tmp_path
 
 
 def _transformer(folder: Path, name: str, kva: float, lines: list[str] | None = None,
-                 liquid: bool = False) -> tuple[str, PackageRecord]:
+                 liquid: bool = False, phases: int | None = None) -> tuple[str, PackageRecord]:
     """A transformer snapshot whose quotes are on its own synthetic page; `liquid` states the construction."""
     rated = lines or [f"Capacity Rating: {kva:g} kVA", "Secondary Voltage: 480 V", "Impedance: 5.75 %"]
     construction = ["Construction: liquid-filled"] if liquid else []
+    names = ("kva", "secondary_v", "impedance_pct")
+    values = ((kva, "kVA"), (480, "V"), (5.75, "%"))
+    if phases is not None:
+        rated = [*rated, f"Phase count: {phases} phases"]
+        names += ("phases",)
+        values += ((phases, "count"),)
     path = folder / f"ours_{name}.json"
     path.write_text(json.dumps(["\n".join([*rated, *construction, "Windings shall be copper.", PADDING])]), encoding="utf-8")
     doc = str(path)
-    names = ("kva", "secondary_v", "impedance_pct")
-    values = ((kva, "kVA"), (480, "V"), (5.75, "%"))
     record = PackageRecord(package="t1", type="transformer", doc=doc, values={
         key: PackageValue(value=value, unit=unit, cite=Cite(doc=doc, page=1, quote=quote))
         for key, (value, unit), quote in zip(names, values, rated, strict=True)})
@@ -930,9 +934,9 @@ def test_change_rerun_defaults_to_the_previous_settings(tmp_path, setting):
     settings = {"utility": _utility(tmp_path)} if setting == "utility" else {setting: True}
     board = _series_board(tmp_path)
     links = [Link(from_package="t1", to_package="board", source="caller")]
-    # Liquid-immersed stated, so IEEE -7.5% applies unless the IEC flag widens it to -10%.
-    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000, liquid=True)
-    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550, liquid=True)
+    # Quote the phase count and construction so this isolates the inherited settings.
+    old_doc, old = _transformer(tmp_path, "t1_rev0", 2000, liquid=True, phases=3)
+    new_doc, new = _transformer(tmp_path, "t1_rev1", 2550, liquid=True, phases=3)
     first = service.check_interfaces([old, board], links, **settings)
     change = service.check_changes(old_doc, new_doc, [], [old, board], [new, board], links, first.results)
     full = service.check_interfaces([new, board], links, **settings)

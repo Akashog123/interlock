@@ -11,6 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
+from interlock.interfaces import FAULT_ACTION, FAULT_CONFIRM_ACTION, fault_action
 from interlock.leveling import to_table
 from interlock.plain import BANNED as _BANNED
 from interlock.schema import (
@@ -79,6 +80,9 @@ def study_update_request(results: list[InterfaceResult], project: str = "") -> s
     paragraphs = [f"Subject: Fault study / interface check update requested: {_wording(project)}"]
     for result in investigations:
         checked = _checked(result)
+        action = result.action
+        if result.rule == "fault_duty" and action in (FAULT_ACTION, FAULT_CONFIRM_ACTION):
+            action = fault_action(result.inputs)
         details = (
             f"Arithmetic: {result.calc or 'not supplied'}. "
             f"Result: {result.result if result.result is not None else 'not supplied'}; "
@@ -90,7 +94,7 @@ def study_update_request(results: list[InterfaceResult], project: str = "") -> s
             f"{_RULES[result.rule]}. From {result.from_package} to {result.to_package}. "
             f"Inputs: {_inputs(result) or 'not supplied; confirm the input evidence'}. "
             f"{details}Assumptions: {'; '.join(result.assumptions) or 'not supplied; confirm with the engineer'}. "
-            f"Requested action: {result.action or 'Review the interface and update the study before release'}."
+            f"Requested action: {action or 'Review the interface and update the study before release'}".rstrip(".") + "."
         ))
     also = [r for r in results if r.state == "INDETERMINATE"]
     if also:

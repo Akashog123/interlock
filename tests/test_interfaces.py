@@ -62,7 +62,7 @@ def caller(source: PackageRecord, load: PackageRecord) -> Link:
 def test_spec_demo_substitution() -> None:
     out = rules.fault_duty(transformer(), board())
     assert (out.result, out.state, out.limit, out.margin_pct) == (67.8, "INVESTIGATE", 65, -4.4)
-    assert out.action == rules.FAULT_ACTION
+    assert out.action == rules.FAULT_CONFIRM_ACTION
     assert "3000 x 1000" in out.calc and "5.75 x 0.925" in out.calc
 
 
@@ -89,6 +89,37 @@ def test_spec_calibration() -> None:
     out = rules.fault_duty(transformer(kva=1500), board())
     assert (out.result, out.state) == (33.9, "PASS")
     assert out.result >= 28.71
+
+
+@pytest.mark.parametrize("rating, state", [(42, "INDETERMINATE"), (80, "PASS"), (30, "INVESTIGATE")])
+def test_unknown_fault_phase_checks_both_verdicts(rating: float, state: str) -> None:
+    source = transformer(kva=1500, impedance_min_pct=5)
+    del source.values["phases"]
+    out = rules.fault_duty(source, board(sccr_ka=rating))
+    assert out.state == state
+    assert ("phase count" in out.needs) == (state == "INDETERMINATE")
+    explanation = " ".join(out.assumptions)
+    assert "three-phase" in explanation and "36.1 kA" in explanation
+    assert "single-phase" in explanation and "62.5 kA" in explanation
+
+
+@pytest.mark.parametrize("phases, result, denominator", [(1, 62.5, "480"), (3, 36.1, "(sqrt(3) x 480)")])
+def test_fault_calculation_uses_the_quoted_phase_formula(phases: float, result: float, denominator: str) -> None:
+    out = rules.fault_duty(transformer(kva=1500, impedance_min_pct=5, phases=phases), board(sccr_ka=42))
+    assert out.result == result
+    assert f"FLA = 1500 x 1000 / {denominator} =" in out.calc
+
+
+@pytest.mark.parametrize("study_impedance, expected", [(5.75, rules.FAULT_CONFIRM_ACTION), (6.0, rules.FAULT_ACTION)])
+def test_fault_action_compares_quoted_study_impedance(study_impedance: float, expected: str) -> None:
+    source = transformer()
+    source.values["study_impedance_pct"] = PackageValue(
+        value=study_impedance, unit="%", cite=Cite(doc=source.doc, page=7,
+                                                quote=f"Study impedance: {study_impedance:g}%", verified=True),
+    )
+    out = rules.fault_duty(source, board())
+    assert out.state == "INVESTIGATE" and out.action == expected
+    assert any(item.name == "study_impedance_pct" and item.cite.page == 7 for item in out.inputs)
 
 
 def test_spec_missing_impedance() -> None:
@@ -312,11 +343,23 @@ def test_parallel_missing_input_cannot_pass() -> None:
     assert out.state == "INDETERMINATE" and "kva" in out.needs
 
 
+@pytest.mark.parametrize("rating, state", [(85, "INDETERMINATE"), (120, "PASS")])
+def test_parallel_fault_phase_checks_both_sums(rating: float, state: str) -> None:
+    first, second, load = transformer(kva=1500), transformer(kva=1500), board(sccr_ka=rating)
+    second.package = "source_2"
+    del second.values["phases"]
+    outputs = rules.check_interfaces([first, second, load], [caller(first, load), caller(second, load)])
+    out = next(item for item in outputs if item.rule == "fault_duty")
+    assert out.state == state
+    assert ("phase count" in out.needs) == (state == "INDETERMINATE")
+    assert any("67.8 kA" in note and "92.7 kA" in note for note in out.assumptions)
+
+
 def test_series_rating_restriction() -> None:
     source, load = transformer(kva=500), board(series_rated=1)
     assert rules.fault_duty(source, load).state == "PASS"
     out = rules.fault_duty(source, load, series_forbidden=True)
-    assert out.state == "INVESTIGATE" and out.action == rules.FAULT_ACTION
+    assert out.state == "INVESTIGATE" and out.action == rules.FAULT_CONFIRM_ACTION
     load.values.pop("series_rated")
     assert rules.fault_duty(source, load, series_forbidden=True).needs == ["series_rated"]
 
