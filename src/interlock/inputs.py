@@ -31,13 +31,42 @@ def verify_cite(cite: Cite, value: str | None = None, unit: str | None = None) -
     return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
 
 
+# Currencies accepted by the award rule. A price basis such as USD/lot is not a currency.
+CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK",
+              "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
+_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR", "US$": "USD", "CA$": "CAD", "AU$": "AUD",
+                     "NZ$": "NZD", "HK$": "HKD", "SG$": "SGD", "MX$": "MXN", "CN¥": "CNY", "JP¥": "JPY"}
+_LETTER_CURRENCIES = "|".join(re.escape(token) for token in sorted(
+    CURRENCIES | {symbol for symbol in _CURRENCY_SYMBOLS if symbol[0].isascii() and symbol[0].isalpha()}))
+_PRICE_SIGNS = r"[$¢£¤¥\u20a0-\u20cf]"
+_SIGN_FAMILIES = {"$": {"USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN"}, "¢": {"USD", "CAD", "AUD", "NZD"},
+                  "¥": {"JPY", "CNY"}}
+_CURRENCY_BEFORE = re.compile(rf"((?<!\w)(?:{_LETTER_CURRENCIES})|{_PRICE_SIGNS})\s*$", re.IGNORECASE)
+_CURRENCY_AFTER = re.compile(rf"\s*({_LETTER_CURRENCIES}|{_PRICE_SIGNS})(?!\w|\s+\d)", re.IGNORECASE)
+_PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
+
+
 def price_cite(cite: Cite, value: float, currency: str) -> Cite:
     """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
     checked = verify_cite(cite)
+    currency = docs.norm(currency).upper()
+    printed: set[str] = set()
+    quote = docs.norm(cite.quote, lower=False)
+    for amount in _PRICE_NUMBER.finditer(quote):
+        before = _CURRENCY_BEFORE.search(quote, 0, amount.start())
+        after = _CURRENCY_AFTER.match(quote, amount.end())
+        if (before or after) and units.parse(amount[0])[0].extra.get("number") == value:
+            printed.update(_CURRENCY_SYMBOLS.get(token[1].upper(), token[1].upper())
+                           for token in (before, after) if token)
+    if printed:
+        # A bare sign names a family ("$" is any dollar); a code or qualified sign names one currency.
+        if not all(currency in _SIGN_FAMILIES.get(token, {token}) for token in printed):
+            raise InputError("price currency does not match the quote")
+        return checked
     matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
     if not matches:
         raise InputError("quote does not contain the value")
-    if not any(q.unit is None or q.unit.upper() == currency.upper() for q in matches):
+    if not any(q.unit is None or q.unit.upper() == currency for q in matches):
         raise InputError("price currency does not match the quote")
     return checked
 

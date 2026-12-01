@@ -9,8 +9,10 @@ from typing import TypeGuard
 
 from interlock import dates
 from interlock.docs import norm
+from interlock.inputs import CURRENCIES
 from interlock.schema import (
     CONFIDENCE,
+    NEEDS_HUMAN_BELOW,
     Award,
     Bid,
     Cite,
@@ -22,11 +24,6 @@ from interlock.schema import (
     Requirement,
 )
 from interlock.submittal import HANDOFF_CONFIDENCE
-
-# Award policy: a recommendation is never more confident than the winner's own findings.
-# ISO 4217 currency codes; a price basis such as USD/lot is not a currency.
-# Limit: common currencies only, extend this set when another currency is required.
-_CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK", "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 
 
 def _verified[T: Cite](cite: T | None) -> TypeGuard[T]:
@@ -54,6 +51,11 @@ def _cell(requirement: Requirement, bid: Bid, matches: list[Finding]) -> LevelCe
             reason = "finding cites a different bid document"
         elif (finding.evidence is not None or finding.verdict in {"complies", "deviates"}) and not _verified(finding.evidence):
             reason = "finding evidence is not verified"
+        elif finding.verdict in {"complies", "deviates"} and finding.confidence < NEEDS_HUMAN_BELOW:
+            reason = f"finding confidence is below {NEEDS_HUMAN_BELOW:.2f}"
+            return LevelCell(bidder=bid.bidder, finding=finding.model_copy(update={
+                "verdict": "needs_human", "reason": reason, "needs": [reason], "decided_by": "code",
+            }))
         else:
             return LevelCell(bidder=bid.bidder, finding=finding)
     return LevelCell(bidder=bid.bidder, finding=Finding(
@@ -94,7 +96,7 @@ def level_bids(
     currencies = {norm(b.price.unit).upper() for b in bids if b.price}
     if len(currencies) > 1:
         open_items.append("prices in different currencies")
-    if currencies - _CURRENCIES:
+    if currencies - CURRENCIES:
         open_items.append("unknown currency or price basis; confirm comparable total prices")
     open_items.extend(f"{row.requirement_id}: shared gap, no bid complies" for row in rows if row.shared_gap)
 
@@ -118,7 +120,7 @@ def level_bids(
                         lead_time_weeks_min=lead.weeks_min, lead_time_weeks_max=lead.weeks_max,
                         review_days=review_days, cite=lead.cite, lead_time_basis=lead.basis,
                         open_findings=[f.requirement_id for f in findings.get(bid.bidder, [])
-                                       if f.verdict != "complies"],
+                                       if f.verdict != "complies" or f.confidence < NEEDS_HUMAN_BELOW],
                     )
                     delivery[index] = dates.date_consequence([item], today)[0]
                 except ValueError as exc:
@@ -129,7 +131,7 @@ def level_bids(
             blocked.append("price cite is not verified for this bid")
         elif not isfinite(bid.price.value) or bid.price.value < 0:
             blocked.append("price must be finite and nonnegative")
-        if bid.price and norm(bid.price.unit).upper() not in _CURRENCIES:
+        if bid.price and norm(bid.price.unit).upper() not in CURRENCIES:
             blocked.append("unknown currency or price basis")
         for row in rows:
             finding = row.cells[index].finding
@@ -190,7 +192,9 @@ def level_bids(
             open_items=list(spec_gaps), confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
     if required_on_site is not None:
         result = delivery[winner]
-        reasons.append(f"{bids[winner].bidder} delivery on track: submit by {result.submit_by}")
+        lead = bids[winner].lead_time
+        assert lead is not None
+        reasons.append(f"{bids[winner].bidder} delivery on track: submit by {result.submit_by}" + _cite(lead.cite))
     for index, bid in enumerate(bids):
         if blockers[index]:
             price = ""
@@ -204,8 +208,10 @@ def level_bids(
 def _delivery_option(bid: Bid, delivery: DateResult) -> str:
     """Show an evidenced price and the delegated schedule range for a person."""
     state = "on track" if delivery.state == "on_track" else delivery.state
+    lead = bid.lead_time
+    assert lead is not None
     return (f"{bid.bidder}: {_price(bid)}, {state} "
-            f"(spare {delivery.spare_days_min} to {delivery.spare_days_max} days)")
+            f"(spare {delivery.spare_days_min} to {delivery.spare_days_max} days)" + _cite(lead.cite))
 
 
 def to_table(rows: list[LevelRow], bids: list[Bid]) -> list[list[str]]:
