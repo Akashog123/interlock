@@ -833,8 +833,11 @@ class _Project:
             if change.new is None or change.class_ == "layout":
                 continue
             if change.affected_findings:
-                descriptions = [f"changed {ref} ({bid_requirements[ref].parameter.replace('_', ' ')})"
-                                for ref in change.affected_findings if ref in bid_requirements]
+                # Quote both issues so the reviewer sees the edit itself, not a parameter name.
+                old = docs.norm(change.old.text, lower=False)[:140] if change.old else ""
+                new = docs.norm(change.new.text, lower=False)[:140]
+                edit = f': "{old}" is now "{new}"' if old else f': now "{new}"'
+                descriptions = [f"changed {ref}{edit}" for ref in change.affected_findings if ref in bid_requirements]
             elif change.requirement:
                 owners = page_owners.get(change.new.page)
                 if owners and name not in owners:

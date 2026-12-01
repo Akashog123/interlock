@@ -646,7 +646,7 @@ def test_ui_manifest_qualifications_only_reference_declared_uploads(competing_bi
 
 
 @pytest.mark.parametrize("revision,expected_gap", [
-    ("Capacity Rating: 750 kVA", "changed R001 (kva)"),
+    ("Capacity Rating: 750 kVA", "changed R001: \"Capacity Rating: 500 kVA\" is now \"Capacity Rating: 750 kVA\""),
     ("Capacity Rating: 500 kVA\nThe transformer shall include a permanent oil sampling port.",
      "added requirement"),
     ("Capacity Rating: 500 kVA", None),

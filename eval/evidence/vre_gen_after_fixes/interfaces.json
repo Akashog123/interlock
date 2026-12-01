@@ -1,0 +1,1 @@
+{"error": null, "results": [], "run": {"cache_hits": 0, "cost_known": true, "cost_usd": 0.0, "input_tokens": 0, "log_id": "916d751af03b46408648a591a5d6f926", "model": null, "output_tokens": 0, "seconds": 0.344581899989862, "tool": "check_interfaces"}, "study_update_request": null}

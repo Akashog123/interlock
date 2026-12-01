@@ -135,7 +135,7 @@ flowchart LR
    - a standard denied after its name ("UL 891 certification is not provided");
    - a "shall" sentence the model did not extract;
    - an instruction-style addendum.
-5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
+5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). Each number is the chance that the stated verdict is right, not a grade of the equipment: a held award or an INDETERMINATE screen states 0.95 because code is sure a person must look, not because anything passed. Calibration is measured on supplier findings only. On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
 8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature the quote itself marks as an option ("PMG available as an option") is not read as standard, and the model never decides a number. An option shown only by a section heading is handed off too: the governing heading above the quoted line is read, so Generac's "Paralleling Capability" under Configurable Options goes to a person. A quote that excludes the property ("factory witness testing is excluded", "by others") never supports "complies", and a value labelled as another rating of the same unit (a breaker's frame size for its continuous current) goes to a person.
@@ -212,7 +212,7 @@ The demo uses eight sample PDFs that we wrote, with every page marked as a sampl
 | Requirements not invented (precision) | 90.3% | ≥ 90% |
 | Verdict accuracy | 100% | ≥ 90% |
 | **Deviations marked "complies"** | **0** | 0 |
-| Interface screens vs hand calculation | 100% | 100% |
+| Interface screens vs hand calculation (6 synthetic cases across 3 of the 7 rules) | 100% | 100% |
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Findings a revision makes stale, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
@@ -224,18 +224,20 @@ These numbers show that the pipeline works as designed on documents we wrote. Th
 
 ### Real public documents
 
+Every number in this section can be re-graded from a clone: the saved runs are in [`eval/evidence/`](eval/evidence/README.md), with the exact command for each.
+
 The labels were drafted from the PDFs before any Interlock run and checked by our team on 24 Nov. The check was tool-assisted: a script found every quote on its page and scanned the supplier PDFs for contradictions, and a person decided every disputed row (27 practice, 10 blind). On 28 Nov a written rule settled what a silent data sheet means: if it says nothing about the property, the verdict is `missing` (`eval/LABELS.md`, applied from each label's own reason, never from Interlock's output). `DATA.md` records both steps.
 
 | Set | Recall | Precision | Verdicts | **Dangerous errors** | Quotes re-found | Confidence |
 |---|---|---|---|---|---|---|
 | **Blind**: Oregon State University Section 26 36 00 Transfer Switches vs Cummins B-Series, Generac Power Series and Cummins OTPC data sheets. Scored once, 29 Nov, fresh model answers: USD 0.41, 146 s | 79.8% | 81.5% | **59.0%** | **0** | 138 of 140 | **not calibrated** |
-| Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70. Live run, 28 Nov, fresh model answers: USD 0.58, 245 s | 93.5% | 80.5% | 79.1% | **0** | 339 of 339 | calibrated |
+| Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70. Live run, 28 Nov, fresh model answers, graded with the current labels: USD 0.58, 245 s | 93.5% | 80.5% | 79.1% | **0** | 339 of 339 | over-confident live (hand-offs stated 0.30, right 15%); calibrated on the same answers after hand-offs moved to 0.15 |
 | Second practice set: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA. Model answers from 27 Nov, checked with the current code and labels | 78.3% | 64.8% | 89.2% | **0** | 142 of 142 | 83 findings: too few to call |
 
 **The blind set** is a different kind of equipment, chosen after the code was frozen. Interlock had never run on these four documents. The labels were drafted from the PDFs before any run, every row was reviewed against the PDFs with AI assistance, and Riddhi Kumari confirmed the review (`DATA.md`). It was scored once, at commit `f7747de` (pinned in `eval/gold/ats_osu/set.json`), and these are those numbers, unchanged.
 
 - **What held:** 0 dangerous errors on 249 labelled findings. Nothing the labels say is unmet was marked "complies".
-- **Verdicts, 59.0%:** the errors lean cautious. 19 findings the labels say comply went to a person, and 9 were called missing. 37 items the labels call `unclear`, mostly a feature offered only as a catalogue option, were called `missing`.
+- **Verdicts, 59.0% (147 of 249):** the errors lean cautious. Of 48 findings the labels say comply, 26 went to a person, 16 were called missing and 5 were cleared, so a buyer still reviews most compliant items by hand. 41 items the labels call `unclear`, mostly a feature offered only as a catalogue option, were called `missing`.
 - **Quotes, 138 of 140:** one bug, caught by the independent re-check. Generac's "Up to 600 VAC" was read as a 600 V rating and marked `deviates` against the 480 V requirement; it is a maximum, so 480 V complies. Both cites of that value failed the re-check, as they should.
 - **Confidence did not carry over** from the generator set. Hand-offs were right 39% of the time where they state 15%. Answers stated at about 0.80 were right 66% of the time.
 - **Strict matching, reported beside the frozen numbers.** The default grader can credit one long prediction for gold rows on an adjacent page or in another assembly. With `eval/scorecard.py --strict` (same page, conflicting section context rejected, no prediction credited twice), the blind run's recall is 63.5% (66 of 104) instead of 79.8%, and verdicts are 60.6% of 198 matched findings; on the practice run, recall is 89.0% (219 of 246) and verdicts 81.1% of 438. The table above keeps the default matcher, as scored.
@@ -257,7 +259,7 @@ The transformer set was the first blind set; it has been scored more than once, 
 | EBMUD RFQ 2406 pp. 48–84: seismic, epoxy-bonded rebar, anchoring | 769 of 769 | 393 (21) | 393 of 393 | 52 | $0.255, 190 s |
 | City of Winnipeg 45-2012, Section 23 21 23 Hydronic Pumps (metric + imperial, pump schedule) | 226 of 226 | 167 (14) | 167 of 167 | 59 | $0.098, 141 s |
 
-**Against a real engineer's study.** The Rockford Public Schools bid set gives 28.71 kA for its 1,500 kVA, 480 V transformer (pp. 24, 26). The set prints no impedance, so we assumed the common 5.75%. Our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit, which is above the engineer's figure. A screen should err in that direction.
+**Against a real engineer's study.** The Rockford Public Schools bid set gives 28.71 kA for its 1,500 kVA, 480 V transformer (pp. 24, 26). The set prints no impedance, so we assumed the common 5.75% and a liquid-filled unit (IEEE C57.12.00 −7.5% tolerance; a dry-type unit would use −10%). Our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit, above the engineer's figure: the direction a screen should err. This is one comparison, and the screen leaves out motor contribution, so it does not show that the screen always comes out high.
 
 ## Operations and security
 
@@ -275,8 +277,8 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 | Whole demo project, live (8 documents, 30 pages, 210 findings) | $0.148 | 173 s |
 | Whole demo project, replayed | $0 | about 7 s |
 | New project in the UI: EBMUD pp. 85–103 + one data sheet, live | $0.258 | 237 s |
-| Practice set, live: VRE spec pp. 1–10 + two data sheets (460 findings) | $0.58 | 245 s |
-| Blind set, live: OSU spec pp. 1–4 + three data sheets (312 findings) | $0.41 | 146 s |
+| Practice set, live: VRE spec pp. 1–10 + two data sheets (544 findings emitted, 460 scored against labels) | $0.58 | 245 s |
+| Blind set, live: OSU spec pp. 1–4 + three data sheets (312 labelled rows; 243 findings emitted, 249 scored) | $0.41 | 146 s |
 | `extract_requirements`, 19 pages / 401 text units | $0.171 | 149 s |
 | `check_submittal`, one supplier document | about $0.020 | about 56 s |
 | `build_package`, one document | about $0.004 | about 13 s |
