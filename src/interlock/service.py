@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from interlock import (
     changes,
@@ -61,15 +61,15 @@ from interlock.llm import LLM
 from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
 from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
 from interlock.manifest import build_manifest as build_manifest  # noqa: PLC0414
+from interlock.manifest import manifest_docs
 from interlock.manifest import manifest_fields as _manifest_fields
 from interlock.manifest import project_reason as _project_reason
 from interlock.manifest import route_requirements as route_requirements  # noqa: PLC0414
-from interlock.manifest import validate_manifest as validate_manifest  # noqa: PLC0414
 from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
 from interlock.paths import PACKAGE_NAME as _NAME  # noqa: F401
 from interlock.paths import InputError as InputError  # noqa: PLC0414
-from interlock.paths import doc_roots as _doc_roots
 from interlock.paths import folder as _folder
+from interlock.paths import input_roots
 from interlock.paths import inside as inside  # noqa: PLC0414
 from interlock.paths import page_range as _page_range
 from interlock.paths import resolve_doc as resolve_doc  # noqa: PLC0414
@@ -509,6 +509,28 @@ def _attempt[T: ToolResult](empty: T, action: Callable[[], T]) -> T:
         return empty
 
 
+_QUALIFICATIONS = TypeAdapter(list[Cite])
+
+
+def _validate_project_manifest(config: dict, uploaded_docs: list[object] | None = None) -> None:
+    """Validate the bid citation shape before any of the project documents are opened."""
+    _manifest_fields(config)
+    for index, bid in enumerate((config.get("bids") or {}).get("bids", []), 1):
+        try:
+            qualifications = _QUALIFICATIONS.validate_python(bid.get("qualifications", []))
+        except ValidationError as exc:
+            raise InputError(f"bid {index} 'qualifications': {_project_reason(exc)}") from None
+        if uploaded_docs is not None and any(cite.doc not in uploaded_docs for cite in qualifications):
+            raise InputError(f"bid {index} 'qualifications' must cite a declared project upload")
+
+
+def validate_manifest(config: object) -> None:
+    """Validate a UI manifest, whose document fields have been checked against the project's uploads."""
+    if not isinstance(config, dict):
+        raise InputError("manifest must be an object")
+    _validate_project_manifest(config, uploaded_docs=manifest_docs(config))
+
+
 class _Project:
     """State shared by the ordered project steps, including partial runs used by reports."""
 
@@ -521,6 +543,7 @@ class _Project:
         self.interface_run: InterfaceRun | None = None
         self.screens: list[InterfaceResult] = []  # latest interface screens, after any revision re-runs
         self.combined: ChangeResult | None = None
+        self.revision_gaps: list[str] = []
         self.level: LevelResult | None = None
         self.checked: list[SubmittalResult] = []
         self.outputs: list[ToolResult] = []
@@ -743,6 +766,9 @@ class _Project:
         revisions = []
         previous = self.interface_run.results
         replaced = False
+        original_spec = spec_issue = self.spec["doc"]
+        spec_revision = None
+        revision_old = original_spec
         for index, entry in enumerate(self.config.get("changes", [])):
             after = None
             if entry.get("package"):
@@ -766,15 +792,55 @@ class _Project:
                 ),
             )
             revisions.append(revision)
+            if (self.bid_name and not entry.get("package") and not revision.error and revision.same_document
+                    and (self.same_doc(entry["old"], original_spec) or self.same_doc(entry["old"], spec_issue))):
+                revision_old, spec_issue, spec_revision = entry["old"], entry["new"], revision
             if after and (not revision.error):
                 self.packages = after
                 previous = [r for r in previous if _key(r) in revision.untouched] + revision.rerun
                 replaced = True
+        if self.bid_name and spec_revision is not None:
+            if not self.same_doc(revision_old, original_spec):
+                # Chained changes may undo earlier edits. Compare the latest issue to what the bids used.
+                spec_revision = check_changes(original_spec, spec_issue, self.revision_findings(original_spec))
+            self.revision_gaps = self.spec_revision_gaps(self.bid_name, spec_issue, spec_revision)
         self.screens = self.current_screens(previous) if replaced else previous
         self.combined = _change_report(revisions)
         if self.combined is not None:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")
             self.summary["paths"].append(str(self.dest / "changes.json"))
+
+    def spec_revision_gaps(self, name: str, doc: str, revision: ChangeResult) -> list[str]:
+        """Turn substantive spec edits into review items for bids checked against the original issue."""
+        doc_name = docs.doc_name(doc)
+        if revision.error or not revision.same_document:
+            return [f"spec revision {doc_name} could not be compared with the earlier issue used for the bids"]
+        bid_requirements = {req.id: req for req in self.requirements.get(name, [])}
+        page_owners: dict[int, set[str]] = {}
+        new_pages = {point.id: point.new_page for point in revision.repointed}
+        for package, requirements in self.requirements.items():
+            for req in requirements:
+                page = new_pages.get(req.id)
+                if page is not None:
+                    page_owners.setdefault(page, set()).add(package)
+        gaps: list[str] = []
+        for change in revision.changes:
+            if change.new is None or change.class_ == "layout":
+                continue
+            if change.affected_findings:
+                descriptions = [f"changed {ref} ({bid_requirements[ref].parameter.replace('_', ' ')})"
+                                for ref in change.affected_findings if ref in bid_requirements]
+            elif change.requirement:
+                owners = page_owners.get(change.new.page)
+                if owners and name not in owners:
+                    continue
+                action = "added" if change.type == "added" else "changed"
+                descriptions = [f'{action} requirement "{docs.norm(change.new.text, lower=False)[:140]}"']
+            else:
+                continue
+            gaps.extend(f"spec revision {doc_name} {item}; bids were checked against the earlier issue"
+                        for item in descriptions)
+        return gaps
 
     def bids(self) -> None:
         """Level checked bids only when all bid outputs are available."""
@@ -812,12 +878,16 @@ class _Project:
                 except InputError:
                     pass
                 price = PackageValue(value=entry["price"], unit=entry["currency"], cite=cite)
-            bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price,
+            qualifications = _QUALIFICATIONS.validate_python(entry.get("qualifications", []))
+            for cite in qualifications:
+                cite.doc = resolve_doc(cite.doc)  # The saved bids also go through the independent proof reader.
+                cite.verified = False  # Leveling verifies citations independently of the manifest.
+            bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price, qualifications=qualifications,
                             lead_time=_manifest_lead_time(entry, entry["doc"])))
         (self.dest / "bids.json").write_text(_json(bids), encoding="utf-8")
         self.summary["paths"].append(str(self.dest / "bids.json"))
         when = self.date_entry(name)
-        gaps = self.spec_gaps()
+        gaps = self.spec_gaps() + self.revision_gaps
         if when is None:
             return level_bids(self.requirements[name], bids, found, spec_gaps=gaps, trusted=True)
         return level_bids(self.requirements[name], bids, found, date.fromisoformat(when["required_on_site"]),
@@ -909,11 +979,14 @@ class _Project:
             self.summary["steps"].append({"step": "results", "tool": "run_project",
                                           "error": "results summary could not be built"})
 
-    def prepare(self, manifest_path: str | Path, out_dir: str | Path) -> None:
+    def prepare(self, manifest_path: str | Path, out_dir: str | Path, *, require_allowed_manifest: bool = False) -> None:
         """Validate the manifest before any project document is read."""
-        self.dest = resolve_out_dir(out_dir)
-        self.dest.mkdir(parents=True, exist_ok=True)
+        dest = resolve_out_dir(out_dir)
         self.manifest = Path(manifest_path).resolve()
+        if require_allowed_manifest and not inside(self.manifest, input_roots()):
+            raise InputError("manifest outside allowed folders")
+        self.dest = dest
+        self.dest.mkdir(parents=True, exist_ok=True)
         try:
             self.config = json.loads(self.manifest.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -923,7 +996,7 @@ class _Project:
         if not isinstance(self.config, dict):
             self.config = {}
             raise InputError("manifest must be an object")
-        _manifest_fields(self.config)
+        _validate_project_manifest(self.config)
         if "as_of" in self.config:
             self.today = date.fromisoformat(self.config["as_of"])
         self.summary["project"] = str(self.config.get("project", ""))[:200]
@@ -967,14 +1040,14 @@ class _Project:
         return
 
 
-def run_project(manifest_path: str | Path, out_dir: str | Path) -> ProjectSummary:
+def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allowed_manifest: bool = False) -> ProjectSummary:
     """Run ordered specialist steps and save proof without raising to the caller."""
     started = time.perf_counter()
     summary = _empty_summary()
     project = _Project(summary)
     token = trace_token = None
     try:
-        project.prepare(manifest_path, out_dir)
+        project.prepare(manifest_path, out_dir, require_allowed_manifest=require_allowed_manifest)
         assert project.manifest is not None and project.dest is not None
         token = _folder.set(project.manifest.parent)
         trace_file = project.dest / "trace.jsonl"
@@ -1030,7 +1103,7 @@ def list_documents(folder: str) -> DocumentList:
             raise InputError("folder outside allowed folders")
         path = Path(folder)
         resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
-        if not inside(resolved, _doc_roots()):
+        if not inside(resolved, input_roots()):
             raise InputError("folder outside allowed folders")
         if not resolved.is_dir():
             raise InputError("folder not found")

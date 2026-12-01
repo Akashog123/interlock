@@ -164,7 +164,7 @@ def run_project(manifest_path: str, out_dir: str) -> service.ProjectSummary:
     as written (INVESTIGATE, INDETERMINATE, deviates); a person decides. For a buyer's PDFs with no
     manifest, use check_documents.
     """
-    return service.run_project(manifest_path, out_dir)
+    return service.run_project(manifest_path, out_dir, require_allowed_manifest=True)
 
 
 @mcp.tool()

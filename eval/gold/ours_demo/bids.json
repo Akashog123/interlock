@@ -79,7 +79,7 @@
       "lead_time_basis": "order"
     }
   ],
-  "expected_award": "recommend",
-  "expected_bidder": "A",
-  "why": "A is the only eligible bid; B excludes factory witness testing; C offers 66 dB against 64 dB maximum."
+  "expected_award": "needs_human",
+  "expected_bidder": null,
+  "why": "Against the original issue A is the only eligible bid (B excludes factory witness testing; C offers 66 dB against 64 dB maximum), but the revised specification tightens the sound limit to 62 dB and adds a permanent oil sampling port, and the bids were checked against the original issue, so the award holds."
 }

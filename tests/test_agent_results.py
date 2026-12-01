@@ -21,6 +21,7 @@ tmp_path = scratch_path
 def replay(monkeypatch, tmp_path):
     """The real model class, answering only from the recorded demo cache."""
     monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(DEMO))
     meta = json.loads((DEMO / "recorded_cache" / "RECORDING.json").read_text(encoding="utf-8"))
     for key, value in {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(DEMO / "recorded_cache"),
                        "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"],
@@ -61,7 +62,10 @@ def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, rep
     roles = {c["doc"]: (c["role"], c["bidder"], c["replaced_by"]) for c in summary["results"]["compliance"]}
     assert roles["ours_t1_submittal_rev0.pdf"] == ("replaced", None, "ours_t1_submittal_rev1_substitution.pdf")
     assert roles["ours_bid_b.pdf"] == ("bid", "B", None)
-    assert summary["results"]["award"]["bidder"] == "A"
+    award = summary["results"]["award"]
+    assert (award["state"], award["bidder"]) == ("needs_human", None)
+    assert any("R011" in item for item in award["open_items"])
+    assert any("oil sampling port" in item for item in award["open_items"])
     assert summary["results"]["report"] == "interlock_report.xlsx"
 
 
