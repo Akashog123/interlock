@@ -212,7 +212,7 @@ The demo uses eight sample PDFs that we wrote, with every page marked as a sampl
 | Requirements not invented (precision) | 90.3% | ≥ 90% |
 | Verdict accuracy | 100% | ≥ 90% |
 | **Deviations marked "complies"** | **0** | 0 |
-| Interface screens vs hand calculation | 100% | 100% |
+| Interface screens vs hand calculation (6 synthetic cases across 3 of the 7 rules) | 100% | 100% |
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Findings a revision makes stale, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
@@ -257,7 +257,7 @@ The transformer set was the first blind set; it has been scored more than once, 
 | EBMUD RFQ 2406 pp. 48–84: seismic, epoxy-bonded rebar, anchoring | 769 of 769 | 393 (21) | 393 of 393 | 52 | $0.255, 190 s |
 | City of Winnipeg 45-2012, Section 23 21 23 Hydronic Pumps (metric + imperial, pump schedule) | 226 of 226 | 167 (14) | 167 of 167 | 59 | $0.098, 141 s |
 
-**Against a real engineer's study.** The Rockford Public Schools bid set gives 28.71 kA for its 1,500 kVA, 480 V transformer (pp. 24, 26). The set prints no impedance, so we assumed the common 5.75%. Our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit, which is above the engineer's figure. A screen should err in that direction.
+**Against a real engineer's study.** The Rockford Public Schools bid set gives 28.71 kA for its 1,500 kVA, 480 V transformer (pp. 24, 26). The set prints no impedance, so we assumed the common 5.75% and a liquid-filled unit (IEEE C57.12.00 −7.5% tolerance; a dry-type unit would use −10%). Our screen gives 31.4 kA at nominal impedance and 33.9 kA at the tolerance limit, above the engineer's figure: the direction a screen should err. This is one comparison, and the screen leaves out motor contribution, so it does not show that the screen always comes out high.
 
 ## Operations and security
 
