@@ -14,7 +14,38 @@ FIXTURE = Path(__file__).resolve().parents[1] / "ui" / "fixtures" / "demo_run"
 def fixture_steps() -> dict:
     """The reference run as the API serves it: every step file except the summary."""
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(FIXTURE.glob("*.json"))
-            if p.name not in {"summary.json", "open_items.json"}}
+            if p.name not in {"summary.json", "open_items.json", "owners.json"}}
+
+
+def test_owner_routing_matches_shared_file():
+    owners = json.loads((FIXTURE / "owners.json").read_text(encoding="utf-8"))
+    routed = {item["key"]: item["owner"] for item in review.review_items(fixture_steps())}
+    assert routed == owners
+
+
+def test_missing_finding_routes_to_supplier_with_requirement_quote():
+    steps = {
+        "extract": {"requirements": [{"id": "R1", "quote": "Shall be 42 volts", "doc": "spec.pdf", "page": 2}]},
+        "submittal_x": {"findings": [{"doc": "a.pdf", "requirement_id": "R1", "verdict": "missing",
+                                     "needs": ["Provide datasheet"], "reason": "not found"}],
+                        "package": {"package": "gen"}},
+    }
+    item = review.review_items(steps)[0]
+    assert item["owner"] == "supplier"
+    assert "42 volts" in item["evidence_needed"]
+    assert item["release_consequence"] == "blocks submittal approval for gen"
+
+
+def test_dates_route_to_buyer_with_submit_by():
+    steps = {"dates": {"results": [{"item": "gen", "state": "at_risk", "submit_by": "2026-03-01", "action": "Order now"}]}}
+    item = review.review_items(steps)[0]
+    assert item["owner"] == "buyer"
+    assert item["release_consequence"] == "order-by 2026-03-01"
+
+
+def test_owner_fields_do_not_change_keys():
+    expected = json.loads((FIXTURE / "open_items.json").read_text(encoding="utf-8"))
+    assert sorted(item["key"] for item in review.review_items(fixture_steps())) == sorted(expected)
 
 
 def test_review_item_keys_match_the_shared_reference_file():
@@ -108,6 +139,7 @@ def test_not_screened_link_is_queued():
     steps = {"interfaces": {"results": [row]}}
     item = next(i for i in review.review_items(steps) if i["key"] == "interface:not_screened:msb1->ups1")
     assert item["tool"] == "Interfaces"
+    assert item["owner"] == "engineer"
 
 
 def test_a_screen_with_an_unverified_input_needs_a_person_even_if_it_passed():

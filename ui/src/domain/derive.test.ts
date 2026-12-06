@@ -22,8 +22,8 @@ console.log('Change class labels passed: all three classes, with and without the
 
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const files = readdirSync(folder).filter(name => name.endsWith('.json'))
-// open_items.json is the shared reference for review items, not a run step.
-const steps = Object.fromEntries(files.filter(name => name !== 'summary.json' && name !== 'open_items.json').map(name =>
+// open_items.json and owners.json are shared references, not run steps.
+const steps = Object.fromEntries(files.filter(name => name !== 'summary.json' && name !== 'open_items.json' && name !== 'owners.json').map(name =>
   [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 const run: RunData = { id: 'reference', summary: JSON.parse(readFileSync(resolve(folder, 'summary.json'), 'utf8')), steps, reviews: [] }
 const rows = packages(run)
@@ -164,6 +164,9 @@ assert.deepEqual(all.map(item => item.key), [
 // One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
 assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
   'reviewItems keys match ui/fixtures/demo_run/open_items.json (written by scripts/refresh_fixture.py)')
+const owners = Object.fromEntries(reviewItems(run).map(item => [item.key, item.owner]))
+assert.deepEqual(owners, JSON.parse(readFileSync(resolve(folder, 'owners.json'), 'utf8')),
+  'reviewItems owners match ui/fixtures/demo_run/owners.json')
 assert.equal(all[0].priority, 0)
 assert.ok(all.some(item => item.priority === 1))
 assert.ok(all.every(item => item.reason && item.needs.length))

@@ -108,13 +108,44 @@ function deriveInterfaces(run: RunData, throughRevision?: string): MapResult[] {
   }
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
-export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; cite?: Cite; doc?: string; step?: string; requirement?: string; pkg?: string; review?: Review }
+export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; owner: string; evidence_needed: string; release_consequence: string; cite?: Cite; doc?: string; step?: string; requirement?: string; pkg?: string; review?: Review }
+type RouteRow = { verdict?: Verdict; submit_by?: string | null; from_package?: string; to_package?: string; bidder?: string; package?: string; requirement_quote?: string }
+function route(item: Pick<OpenItem, 'tool' | 'where'>, row?: RouteRow): Pick<OpenItem, 'owner' | 'evidence_needed' | 'release_consequence'> {
+  const { tool, where } = item
+  let owner = 'engineer', evidence_needed = '', release_consequence = ''
+  const verdict = row?.verdict ?? ''
+  if (tool === 'Dates') {
+    owner = 'buyer'
+    evidence_needed = 'supplier-confirmed lead time'
+    if (row?.submit_by) release_consequence = `order-by ${row.submit_by}`
+  } else if (tool === 'Bids' && where === 'Award') {
+    owner = 'buyer'
+    release_consequence = 'award held'
+  } else if (tool === 'Interfaces') {
+    evidence_needed = 'fault study / coordination study confirming inputs'
+    if (row?.from_package && row?.to_package) release_consequence = `blocks release of ${row.from_package}→${row.to_package}`
+  } else if (tool === 'Compliance' || tool === 'Bids') {
+    if (verdict === 'missing') {
+      owner = 'supplier'
+      const quote = row?.requirement_quote?.trim()
+      if (quote) evidence_needed = `document page showing ${quote}`
+    } else if (verdict === 'deviates') evidence_needed = 'accept or reject deviation; supplier deviation statement'
+    const pkg = row?.package?.trim()
+    const bidder = row?.bidder?.trim()
+    if (tool === 'Compliance' && pkg) release_consequence = `blocks submittal approval for ${pkg}`
+    else if (tool === 'Bids' && ['missing', 'deviates'].includes(verdict) && bidder) release_consequence = `blocks award to ${bidder}`
+  }
+  return { owner, evidence_needed, release_consequence }
+}
 /** Decisions only, ordered by consequence; diagnostic notes belong on Runs. */
 function deriveReviewItems(run: RunData): OpenItem[] {
   const items = new Map<string, OpenItem>()
   const findingGroups = new Map<string, string>()
   const add = (item: OpenItem) => items.set(item.key, item)
-  const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}) => add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...extra })
+  const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}, routeRow?: RouteRow) => {
+    const routed = route({ tool, where }, routeRow)
+    add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...routed, ...extra })
+  }
   const extract = run.steps.extract as ExtractResult | undefined
   const findingItem = (row: Finding, key: string, tool: string, step?: string, pkg?: string, supplier?: string) => {
     const actions = (row.needs ?? []).filter(action => action.trim())
@@ -131,14 +162,15 @@ function deriveReviewItems(run: RunData): OpenItem[] {
     const operators = { '=': '=', '>=': '≥', '<=': '≤', range: '', standard: '', text: '' }
     const required = requirement?.verified && requirement.value != null ? `, required ${operators[requirement.operator]} ${requirement.value}${requirement.operator === 'range' ? `–${requirement.value_max ?? '?'}` : ''}${requirement.unit ? ` ${requirement.unit}` : ''}` : ''
     const title = `${subject}: ${parameter.charAt(0).toLowerCase() + parameter.slice(1)}${value ? ` ${value}${required}` : ` · ${statuses[row.verdict].label}`}`
-    need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, tool === 'Compliance' ? (row.verdict === 'deviates' ? 1 : 5) : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: actions.length ? actions : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id })
+    const reqQuote = requirement?.quote
+    need(key, title, title, `${fileName(row.doc)} · ${row.requirement_id}`, tool, tool === 'Compliance' ? (row.verdict === 'deviates' ? 1 : 5) : 3, { reason: row.reason, cite: row.evidence ?? undefined, needs: actions.length ? actions : ['Confirm the supplier response against the requirement.'], step, pkg, requirement: row.requirement_id }, { verdict: row.verdict, bidder, package: pkg, requirement_quote: reqQuote })
   }
   for (const { step, data } of submittals(run)) for (const row of data.findings) {
     findingItem(row, findingKey(step, row.requirement_id), 'Compliance', step, data.package?.package)
   }
   for (const row of latestInterfaces(run)) if (row.state !== 'PASS') {
     const title = `${label(row.rule)} ${row.from_package} → ${row.to_package}: ${row.rule === 'ground_fault' ? (row.state === 'INVESTIGATE' ? 'protection not provided on a main that needs it' : 'confirm protection on the main') : row.result == null || row.limit == null ? 'confirm screening inputs' : `${number(row.result)}${interfaceUnit(row.rule) === 'kA' ? ' kA' : ''} against a ${number(row.limit)}${interfaceUnit(row.rule) === 'kA' ? ' kA rating' : ' limit'}`}`
-    need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', 0, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] })
+    need(`interface:${interfaceKey(row)}`, title, title, `${row.from_package} → ${row.to_package}`, 'Interfaces', 0, { reason: row.action || row.needs.join('; ') || 'Confirm the screening inputs.', cite: row.inputs.find(input => input.cite.verified)?.cite, needs: row.needs.length ? row.needs : [row.action || 'Ask the engineer to review this connection and its calculation.'] }, { from_package: row.from_package, to_package: row.to_package })
   }
   for (const [step, data] of changeSteps(run)) {
     if (data.error) continue
@@ -164,7 +196,7 @@ function deriveReviewItems(run: RunData): OpenItem[] {
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
     if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`, undefined, cell.bidder)
   }
-  for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2)
+  for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2, {}, { submit_by: row.submit_by })
   const groups = new Map<string, OpenItem[]>()
   for (const item of items.values()) {
     const group = findingGroups.get(item.key) ?? item.key
