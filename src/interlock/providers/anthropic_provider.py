@@ -6,6 +6,7 @@ from typing import Any
 import anthropic
 from pydantic import BaseModel, ValidationError
 
+from interlock import config as settings_config
 from interlock.providers import ProviderReply, ReplyError, RetryableError
 
 
@@ -16,13 +17,19 @@ def complete_json(
     messages = client.beta.messages
     raw_messages = getattr(messages, "with_raw_response", None)
     parse = raw_messages.parse if raw_messages is not None else messages.parse
+    request: dict[str, Any] = {
+        "model": model,
+        "max_tokens": 16000,
+        "system": system,
+        "messages": [{"role": "user", "content": user}],
+        "output_format": schema,
+        "output_config": {"effort": effort or "medium"},
+    }
+    if not settings_config.private():
+        request["betas"] = ["server-side-fallback-2026-07-01"]
+        request["fallbacks"] = "default"
     try:
-        response = parse(
-            model=model, max_tokens=16000, system=system,
-            messages=[{"role": "user", "content": user}], output_format=schema,
-            output_config={"effort": effort or "medium"},
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-        )
+        response = parse(**request)
     except (anthropic.APIConnectionError, TimeoutError, ConnectionError) as exc:
         raise RetryableError(timed_out=isinstance(exc, (anthropic.APITimeoutError, TimeoutError))) from None
     except anthropic.APIStatusError as exc:

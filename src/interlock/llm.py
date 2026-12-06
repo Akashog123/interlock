@@ -4,16 +4,19 @@ One configurable model client; cache replay and errors work without a model."""
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import logging
 import math
 import os  # noqa: F401 - compatibility: callers inspect llm.os.environ
+import socket
 import threading
 import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from openai import OpenAI
 from pydantic import BaseModel, ValidationError
@@ -36,6 +39,24 @@ NO_MODEL = (
     "no model configured: set INTERLOCK_MODEL, INTERLOCK_API_KEY "
     "(INTERLOCK_BASE_URL is optional; see .env.example)"
 )
+
+
+def private_endpoint_error(provider: str, base_url: str | None) -> str | None:
+    """Refuse cloud or unknown endpoints when private mode is on; None means allowed."""
+    if provider == "gemini":
+        return "private mode: the gemini client cannot use a local endpoint"
+    host = urlsplit(base_url or "").hostname
+    if not host:
+        return "private mode: set INTERLOCK_BASE_URL to a model server on this machine or private network"
+    try:
+        addrs = {
+            ipaddress.ip_address(str(a[4][0]).split("%")[0]) for a in socket.getaddrinfo(host, None)
+        }
+    except (OSError, ValueError):
+        return f"private mode: cannot resolve {host}"
+    if not addrs or any(not (a.is_loopback or a.is_private or a.is_link_local) for a in addrs):
+        return f"private mode: {host} is not a local or private-network address"
+    return None
 
 
 def _price(value: str | None) -> float | None:
@@ -94,9 +115,14 @@ class LLM:
         self.model = model if model is not None else self.settings.get("INTERLOCK_MODEL")
         if not self.model and self.provider == "anthropic":
             self.model = "claude-opus-5-5"
-        self.api_key = self.settings.get("INTERLOCK_API_KEY") or self.settings.get(
-            {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(self.provider, "")
-        )
+        if self.settings.get("INTERLOCK_PRIVATE") == "1":
+            self.api_key = self.settings.get("INTERLOCK_API_KEY")
+        else:
+            self.api_key = self.settings.get("INTERLOCK_API_KEY") or self.settings.get(
+                {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}.get(
+                    self.provider, ""
+                )
+            )
         self.effort = self.settings.get("INTERLOCK_EFFORT") or "medium"
         # OpenAI-compatible only, sent as `reasoning_effort` when set; "none" turns off thinking on local models.
         self.reasoning = self.settings.get("INTERLOCK_REASONING_EFFORT") or None
@@ -159,6 +185,13 @@ class LLM:
         if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
             self._trace(system, user, error=NO_MODEL)
             return None, NO_MODEL
+        if self.settings.get("INTERLOCK_PRIVATE") == "1":
+            endpoint_error = private_endpoint_error(
+                self.provider, self.settings.get("INTERLOCK_BASE_URL") or None
+            )
+            if endpoint_error:
+                self._trace(system, user, error=endpoint_error)
+                return None, endpoint_error
         if self.client is None:
             if not self.api_key:
                 return None, NO_MODEL
