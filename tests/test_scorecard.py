@@ -11,9 +11,13 @@ from pathlib import Path
 import pytest
 
 from eval import reverify, scorecard
-from interlock import docs
+from interlock import docs, review
 
 GOLD = Path(__file__).resolve().parents[1] / "eval" / "gold" / "ours_selftest"
+GOLD_ROOT = Path(__file__).resolve().parents[1] / "eval" / "gold"
+NUMERIC_SELF_MATCH_EXCEPTIONS = {
+    ("ats_osu", "G059"), ("ats_osu", "G079"), ("bed_s0110", "G037"),
+}
 
 
 def save(path: Path, value: object) -> None:
@@ -700,3 +704,75 @@ def test_calibration_is_not_scored_on_a_synthetic_set(case: tuple[Path, Path]) -
     assert report["metrics"]["T2"]["status"] == "not run"
     assert "synthetic" in report["metrics"]["T2"]["reason"]
     assert report["reliability"]["buckets"]
+
+
+def test_bare_inch_gold_unit_matches() -> None:
+    gold = {"page": 1, "quote": "One inch diameter", "kind": "numeric", "value": "1", "unit": "in"}
+    match = {"page": 1, "quote": "One inch diameter", "kind": "numeric", "value": "1", "unit": "inch"}
+    wrong = {**match, "unit": "ft"}
+    assert scorecard.numeric_match(gold, match)
+    assert not scorecard.numeric_match(gold, wrong)
+
+
+def test_every_real_numeric_gold_row_matches_itself() -> None:
+    missing = []
+    for name in ("ats_osu", "vre_gen", "bed_s0110"):
+        gold = GOLD_ROOT / name
+        for row in scorecard.labels(gold, "requirements"):
+            if row.get("kind") != "numeric":
+                continue
+            if (name, row["id"]) in NUMERIC_SELF_MATCH_EXCEPTIONS:
+                continue
+            if not scorecard.numeric_match(row, row):
+                missing.append(f"{name}/{row['id']} unit={row.get('unit')!r}")
+    assert not missing, missing
+
+
+def test_compliant_clearance_counts_cleared_complies_labels(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    report = scorecard.score_set(gold, pred)
+    v1 = report["metrics"]["V1"]
+    assert v1["value"] == 1.0
+    assert v1["matched"] == 3
+    assert v1["total"] == 3
+
+
+def test_compliant_clearance_drops_when_handed_off(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    output["findings"][1]["verdict"] = "needs_human"
+    save(pred / "submittal_ours_supplier.json", output)
+    assert scorecard.score_set(gold, pred)["metrics"]["V1"]["value"] == pytest.approx(2 / 3)
+
+
+def test_unclear_cleared_is_a_false_clear(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    output = edit(pred, "submittal_ours_supplier.json")
+    output["findings"][3]["verdict"] = "complies"
+    save(pred / "submittal_ours_supplier.json", output)
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["A4"]["value"] == 1
+    assert report["dangerous_errors"][0]["gold"] == "unclear"
+
+
+def test_reviewer_items_match_review_queue(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    steps = scorecard.steps_from_outputs({
+        name: json.loads((pred / name).read_text(encoding="utf-8"))
+        for name in (p.name for p in pred.glob("*.json"))
+    })
+    report = scorecard.score_set(gold, pred)
+    assert report["metrics"]["V2"]["value"] == len(review.review_items(steps))
+
+
+def test_scope_recall_splits_equipment_execution(case: tuple[Path, Path]) -> None:
+    gold, pred = case
+    rows = scorecard.labels(gold, "requirements")
+    for row in rows:
+        row["scope"] = "equipment" if row["id"] in {"G001", "G002"} else "execution"
+    path = gold / "requirements.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    report = scorecard.score_set(gold, pred)
+    scope = report["scope_recall"]
+    assert scope["equipment"]["total"] == 2
+    assert scope["execution"]["total"] == len(rows) - 2

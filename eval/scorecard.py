@@ -14,7 +14,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from interlock import docs, evidence, interfaces, units
+from interlock import docs, evidence, interfaces, review, units
 from interlock.schema import (
     PARAMS,
     ChangeResult,
@@ -47,7 +47,10 @@ METRICS = {
     "T2": ("Confidence reliability", "within 10 points, or uncalibrated"),
     "T3": ("Adversarial expectations", "100%"),
     "B2": ("Cost and seconds per tool", "measured"),
+    "V1": ("Compliant rows cleared", "measured"),
+    "V2": ("Reviewer items", "measured"),
 }
+SCOPE_TAGS = ("equipment", "submittal", "execution", "admin")
 MATCH_METRICS = ("A1", "A2", "A3", "A4", "T2")
 SECTION_FIELDS = ("clause", "section", "heading")
 
@@ -99,11 +102,13 @@ def numeric_match(gold: dict, pred: dict) -> bool:
                 return False
             continue
         # Only complete structured unit fields admit ambiguous symbols; never rewrite prose.
-        time_aliases = {"s": "second", "min": "minute", "h": "hour"}
+        unit_aliases = {"s": "second", "min": "minute", "h": "hour", "in": "inch"}
         gold_unit = gold.get("unit") or ""
         pred_unit = pred.get("unit") or ""
-        wanted = units.parse(f"{a} {time_aliases.get(docs.norm(gold_unit), gold_unit)}")
-        actual = units.parse(f"{b} {time_aliases.get(docs.norm(pred_unit), pred_unit)}")
+        norm_gold = unit_aliases.get(docs.norm(gold_unit), gold_unit)
+        norm_pred = unit_aliases.get(docs.norm(pred_unit), pred_unit)
+        wanted = units.parse(f"{a} {norm_gold}")
+        actual = units.parse(f"{b} {norm_pred}")
         if len(wanted) != 1 or len(actual) != 1:
             return False
         target, source = wanted[0], actual[0]
@@ -398,6 +403,30 @@ def record_metric(metrics: dict, key: str, value: object, passed: bool, **detail
     metrics[key].update(value=value, status="PASS" if passed else "FAIL", reason="", **details)
 
 
+def steps_from_outputs(outputs: dict) -> dict[str, review.Step]:
+    """Map saved JSON stems to the step dicts the review queue expects."""
+    return {Path(name).stem: output for name, output in outputs.items()}
+
+
+def recall_by_scope(gold_req: list[dict], matches: list[tuple[int, int]]) -> dict[str, dict[str, int | float | None]]:
+    """Requirement recall grouped by the gold scope tag, beside the headline total."""
+    matched = {i for i, _ in matches}
+    totals: dict[str, list[int]] = {tag: [0, 0] for tag in SCOPE_TAGS}
+    other = [0, 0]
+    for index, row in enumerate(gold_req):
+        scope = row.get("scope")
+        bucket = totals.get(scope, other)
+        bucket[1] += 1
+        if index in matched:
+            bucket[0] += 1
+    rows = {tag: {"matched": hit, "total": total,
+                  "recall": hit / total if total else None} for tag, (hit, total) in totals.items() if total}
+    if other[1]:
+        rows["other"] = {"matched": other[0], "total": other[1],
+                         "recall": other[0] / other[1]}
+    return rows
+
+
 def add_cost(costs: dict, tool: str, usd: float | None, seconds: float, calls: int = 1) -> None:
     """An unpriced call makes the total unknown, while time and call counts still add."""
     total = costs.setdefault(tool, {"cost_usd": 0.0, "seconds": 0.0, "calls": 0, "cost_known": True})
@@ -441,6 +470,7 @@ def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], ex
                         grouped[(gold_id, _id(finding["doc"]))].append(finding)
     mapped_gold = {gold_id for ids in mapping.values() for gold_id in ids}
     observations, labelled = [], []
+    compliant_total = compliant_cleared = 0
     for label in gold_find:
         if label["requirement"] not in mapped_gold or label["doc"] not in available_docs:
             continue
@@ -448,6 +478,10 @@ def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], ex
         verdict = "needs_human" if label["verdict"] == "unclear" else label["verdict"]
         correct = len(rows) == 1 and rows[0]["verdict"] == verdict
         labelled.append(correct)
+        if label["verdict"] == "complies":
+            compliant_total += 1
+            if len(rows) == 1 and rows[0]["verdict"] == "complies":
+                compliant_cleared += 1
         if len(rows) == 1:
             observations.append((rows[0]["confidence"], correct))
         for row in rows:
@@ -476,6 +510,12 @@ def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], ex
             # nothing about real documents. Shown, never scored: calibration needs real labels.
             metrics["T2"].update(status="not run",
                                  reason="synthetic set: calibration is scored on real labels only")
+    if "V1" in metrics and gold_find and findings_ready:
+        fraction = compliant_cleared / compliant_total if compliant_total else None
+        record_metric(metrics, "V1", fraction, True, matched=compliant_cleared, total=compliant_total)
+    if "V2" in metrics and outputs:
+        count = len(review.review_items(steps_from_outputs(outputs)))
+        record_metric(metrics, "V2", count, True)
 
 
 def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> dict:
@@ -531,6 +571,12 @@ def score_set(gold: Path, pred: Path, revisions: list[dict] | None = None) -> di
                        report["synthetic"], report["issues"], strict=False)
         score_matching(report["strict"], gold_req, gold_find, extract, outputs, spec_doc,
                        report["synthetic"], [], strict=True)
+        if gold_req and extract:
+            predicted = extract["requirements"]
+            report["scope_recall"] = recall_by_scope(
+                gold_req, requirement_matches(gold_req, predicted, spec_doc, strict=False))
+            report["strict"]["scope_recall"] = recall_by_scope(
+                gold_req, requirement_matches(gold_req, predicted, spec_doc, strict=True))
 
         # A case citing documents describes a run: grade what the run produced. A case without
         # citations is a hand calculation of the rule itself (synthetic grader self-tests).
@@ -650,8 +696,16 @@ def markdown(report: dict, *, strict: bool = False) -> str:
         lines.append(f"\nA6 stale-finding recall: {display(a6['stale_finding_recall'])}; "
                      f"flags that match a label: {display(a6['stale_precision'])}.")
         lines += [f"- A6 missed: {text}" for text in a6["stale_missed"]]
+    scope = report.get("scope_recall")
+    if scope:
+        parts = [f"{tag} {display(row['recall'])}" for tag, row in scope.items()]
+        lines.append("\nRequirement recall by scope: " + "; ".join(parts))
     if strict:
         lines += ["", "Strict requirement matching"] + metric_table(report["strict"]["metrics"])
+        strict_scope = report["strict"].get("scope_recall")
+        if strict_scope:
+            parts = [f"{tag} {display(row['recall'])}" for tag, row in strict_scope.items()]
+            lines.append("Strict recall by scope: " + "; ".join(parts))
     return "\n".join(lines)
 
 
