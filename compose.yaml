@@ -31,6 +31,47 @@ services:
       - ./data:/app/data
     extra_hosts: ["host.docker.internal:host-gateway"]
 
+  ollama:
+    profiles: ["private"]
+    image: ollama/ollama:0.11.4
+    volumes:
+      - ./.local-llm/models:/root/.ollama
+    networks:
+      - private
+      - egress
+
+  ollama-pull:
+    profiles: ["private"]
+    image: ollama/ollama:0.11.4
+    entrypoint: ["sh", "-c", "OLLAMA_HOST=ollama:11434 ollama pull $${INTERLOCK_MODEL:-qwen3.5:9b-q4_K_M}"]
+    depends_on:
+      - ollama
+    networks:
+      - private
+
+  private:
+    profiles: ["private"]
+    build: .
+    command: ["ui", "--host", "0.0.0.0", "--port", "8770"]
+    ports:
+      - "127.0.0.1:8770:8770"
+    environment:
+      INTERLOCK_PRIVATE: "1"
+      INTERLOCK_PROVIDER: openai
+      INTERLOCK_BASE_URL: http://ollama:11434/v1
+      INTERLOCK_MODEL: ${INTERLOCK_MODEL:-qwen3.5:9b-q4_K_M}
+      INTERLOCK_API_KEY: ollama
+      INTERLOCK_REASONING_EFFORT: none
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+    networks:
+      - private
+      - default
+    volumes:
+      - ./runs:/app/runs
+      - ./data:/app/data
+
   demo:
     profiles: ["demo"]
     build: .
@@ -45,3 +86,8 @@ services:
     volumes:
       - ./runs:/app/runs
       - ./data:/app/data
+
+networks:
+  private:
+    internal: true
+  egress: {}

@@ -10,6 +10,14 @@ def environment() -> dict[str, str]:
     return dict(os.environ)
 
 
+def private() -> bool:
+    """True when only local or private-network model endpoints are permitted."""
+    try:
+        return settings().get("INTERLOCK_PRIVATE") == "1"
+    except (OSError, UnicodeError):
+        return environment().get("INTERLOCK_PRIVATE") == "1"
+
+
 def settings() -> dict[str, str]:
     """Read simple dotenv assignments without overriding the real environment."""
     settings: dict[str, str] = {}
