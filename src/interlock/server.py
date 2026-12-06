@@ -152,7 +152,8 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
 
 
 @mcp.tool()
-def run_project(manifest_path: str, out_dir: str, offset: Annotated[int, Field(ge=0)] = 0) -> service.ProjectSummary:
+def run_project(manifest_path: str = "", out_dir: str = "", offset: Annotated[int, Field(ge=0)] = 0,
+                run: str = "") -> service.ProjectSummary:
     """Run a whole project from a JSON manifest: extract, check every submittal, screen interfaces,
     process revisions, level bids, compute dates, and write each step's JSON plus an Excel report.
 
@@ -160,11 +161,15 @@ def run_project(manifest_path: str, out_dir: str, offset: Annotated[int, Field(g
     error, and `results`, so you can answer without opening any file: every interface screen with
     confidence, arithmetic and quoted inputs, the drafted study-update request, compliance counts
     per document, up to 25 items that need a person starting at `offset`, the award and the order dates.
-    For the next page, repeat the call with `results.open_items.next_offset` when it is not null.
+    `results.run` names the saved folder (relative to the runs root) for paging without a re-run.
+    For the next page, call the same tool with `run=results.run` and `offset=results.open_items.next_offset`
+    when it is not null (otherwise repeat with `offset` only for a fresh run).
     Report states
     as written (INVESTIGATE, INDETERMINATE, deviates); a person decides. For a buyer's PDFs with no
     manifest, use check_documents.
     """
+    if run:
+        return service.open_items_page(run, offset, tool="run_project")
     with review.open_items_page(offset):
         return service.run_project(manifest_path, out_dir, require_allowed_manifest=True)
 
@@ -179,10 +184,10 @@ def list_documents(folder: str) -> service.DocumentList:
 
 
 @mcp.tool()
-def check_documents(spec: str, packages: list[service.DocumentPackage],
+def check_documents(spec: str = "", packages: list[service.DocumentPackage] | None = None,
                     links: list[service.PackageLink] | None = None, spec_first_page: int | None = None,
                     spec_last_page: int | None = None, project: str = "",
-                    offset: Annotated[int, Field(ge=0)] = 0) -> service.ProjectSummary:
+                    offset: Annotated[int, Field(ge=0)] = 0, run: str = "") -> service.ProjectSummary:
     """Check a buyer's PDFs as one project, with no manifest to write: the spec (and the page range
     of the sections that apply), one entry per package {name, type, submittal (a PDF path, optional:
     without one the package's values come from the spec)}, and links {from_package, to_package} for
@@ -193,11 +198,14 @@ def check_documents(spec: str, packages: list[service.DocumentPackage],
     utility, other.
     Reply: the same as run_project, including `results` (screens, compliance per document, items that
     need a person with both quotes and pages, award, dates). The run and its manifest are saved
-    under the runs folder, so a person can open it in the review UI. Pass `next_offset` from the
-    open-items page as `offset` on a repeat call to continue.
+    under the runs folder, so a person can open it in the review UI. For the next page of open items,
+    call the same tool with `run=results.run` and `offset=results.open_items.next_offset` when it is
+    not null.
     """
+    if run:
+        return service.open_items_page(run, offset, tool="check_documents")
     with review.open_items_page(offset):
-        return service.check_documents(spec, packages, links, spec_first_page, spec_last_page, project)
+        return service.check_documents(spec, packages or [], links, spec_first_page, spec_last_page, project)
 
 
 def cli(argv: list[str] | None = None) -> int:

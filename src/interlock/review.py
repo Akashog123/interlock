@@ -156,6 +156,18 @@ def _who(review: Step) -> str:
     return name if name and name.lower() != "local reviewer" else "unnamed"
 
 
+def _last_decision_line(decision: Step | None) -> str:
+    if not decision:
+        return ""
+    return f"{decision['decision']} by {_who(decision)}, {str(decision.get('time', ''))[:10]}"
+
+
+def annotate_last_decisions(items: list[dict[str, Any]], reviews: list[Step]) -> list[dict[str, Any]]:
+    """Attach the latest review record to each item without changing queue membership."""
+    latest = _latest(reviews)
+    return [{**item, "last_decision": _last_decision_line(latest.get(item["key"]))} for item in items]
+
+
 def open_decisions(steps: dict[str, Step], reviews: list[Step]) -> list[dict[str, Any]]:
     """Items still open (latest decision is not "resolve"), each with its latest decision if any."""
     latest = _latest(reviews)
@@ -164,8 +176,7 @@ def open_decisions(steps: dict[str, Step], reviews: list[Step]) -> list[dict[str
         decision = latest.get(item["key"])
         if decision and decision.get("decision") == "resolve":
             continue
-        out.append({**item, "last_decision": (f"{decision['decision']} by {_who(decision)}, {str(decision.get('time', ''))[:10]}"
-                                              if decision else "")})
+        out.append({**item, "last_decision": _last_decision_line(decision)})
     return out
 
 

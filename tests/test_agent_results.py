@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 from mcp import ClientSession
 from mcp.client._memory import InMemoryTransport
-from test_server import run_async
+from test_server import OUTPUTS, run_async
 from test_service import tmp_path as scratch_path
 
 from interlock import review, server, service
+from interlock.runs import load_run
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "examples" / "demo"
+EVIDENCE = ROOT / "eval" / "evidence" / "ebmud_after_fixes"
 tmp_path = scratch_path
 
 
@@ -94,6 +97,94 @@ def test_open_items_are_the_review_screens_items_with_both_sides_quoted(tmp_path
 def finding(n: int, verdict: str = "deviates") -> dict:
     return {"requirement_id": f"R{n:03d}", "doc": "ours_sheet.pdf", "verdict": verdict, "reason": "x" * 400,
             "evidence": {"doc": "ours_sheet.pdf", "page": 1, "quote": "q", "verified": True}}
+
+
+@pytest.fixture
+def saved_run(tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    shutil.copytree(EVIDENCE, runs / "x")
+    monkeypatch.setenv("INTERLOCK_RUNS", str(runs))
+    return runs
+
+
+def test_open_items_reads_saved_run_without_rerun(monkeypatch, saved_run):
+    def boom(*args, **kwargs):
+        raise AssertionError("must not re-run the project")
+
+    monkeypatch.setattr(service, "run_project", boom)
+    monkeypatch.setattr(service, "check_documents", boom)
+
+    async def go():
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            first = await session.call_tool("run_project", {"run": "x", "offset": 0})
+            second = await session.call_tool("run_project", {"run": "x", "offset": 25})
+            return first, second
+
+    first, second = run_async(go())
+    assert not first.is_error and not second.is_error
+    _, steps, _ = load_run(saved_run / "x")
+    total = len(review.review_items(steps))
+    pages = [first.structured_content["results"]["open_items"], second.structured_content["results"]["open_items"]]
+    assert pages[0]["total"] == total and pages[1]["total"] == total
+    assert [len(page["items"]) for page in pages] == [25, min(review.MAX_ITEMS, total - 25)]
+    assert [page["next_offset"] for page in pages] == [25, 50 if total > 50 else None]
+    assert len(list(saved_run.iterdir())) == 1
+
+
+def test_saved_run_paging_rejects_traversal(monkeypatch, saved_run):
+    def blocked(*_args, **_kwargs):
+        raise AssertionError("read outside root")
+
+    monkeypatch.setattr(service, "_load_run", blocked)
+
+    async def go():
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            return [
+                await session.call_tool("run_project", {"run": "../x", "offset": 0}),
+                await session.call_tool("run_project", {"run": str((saved_run / "x").resolve()), "offset": 0}),
+            ]
+
+    for reply in run_async(go()):
+        assert not reply.is_error
+        assert reply.structured_content.get("error") == "run not found"
+
+
+def test_saved_run_page_shows_last_decision(saved_run):
+    _, steps, _ = load_run(saved_run / "x")
+    key = review.review_items(steps)[0]["key"]
+    record = {"key": key, "decision": "resolve", "reviewer": "Pat", "time": "2026-12-01T12:00:00Z", "note": "ok"}
+    with (saved_run / "x" / "reviews.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record) + "\n")
+
+    async def go():
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            return await session.call_tool("run_project", {"run": "x", "offset": 0})
+
+    reply = run_async(go())
+    assert not reply.is_error
+    open_items = reply.structured_content["results"]["open_items"]
+    assert open_items["total"] == len(review.review_items(steps))
+    row = next(item for item in open_items["items"] if item["key"] == key)
+    assert row["last_decision"].startswith("resolve by")
+
+
+def test_project_reply_names_run(tmp_path, replay):
+    summary = call_run_project(tmp_path / "named-run")
+    assert summary["results"]["run"] == "named-run"
+
+
+def test_mcp_still_exposes_ten_tools():
+    async def go():
+        async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            return (await session.list_tools()).tools
+
+    tools = run_async(go())
+    assert len(tools) == 10
+    assert {tool.name for tool in tools} == set(OUTPUTS)
 
 
 def test_open_items_are_capped_and_counted_and_long_text_is_cut():
