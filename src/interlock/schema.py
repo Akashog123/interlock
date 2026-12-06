@@ -46,6 +46,7 @@ CONFIDENCE = {
     "requirement_words": 0.80,  # extracted requirement in words: quote verified, classified by the model
     "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)
     "code_calc_uncited": 0.75,  # code arithmetic on caller-typed inputs that carry no verified cite
+    "award_estimate": 0.75,  # recommend whose total includes a buyer estimate: caller-typed, approved, not quoted
 }
 NEEDS_HUMAN_BELOW = 0.70
 
@@ -215,12 +216,28 @@ class LeadTime(BaseModel):
     cite: Cite | None = None
 
 
+class Adjustment(BaseModel):
+    """A commercial line on one bid: scope the bid excludes that must be added back, or an allowance
+    the base price already carries. Code decides how it counts; an unchecked line counts as unknown."""
+    kind: Literal["add_back", "allowance"]
+    item: str = Field(min_length=1, max_length=200)
+    requirement_id: str | None = Field(None, description="Requirement whose deviates/missing blocker this add-back answers.")
+    scope: Cite = Field(description="Where the bid states the exclusion or allowance; must be the bid's own document.")
+    basis: Literal["firm", "estimate", "unknown"] = "unknown"
+    amount: float | None = Field(None, ge=0)
+    currency: str | None = Field(None, description="Defaults to the bid price currency.")
+    amount_cite: Cite | None = Field(None, description="Firm amounts only: the bid's quote that prints the amount.")
+    approved_by: str | None = Field(None, description="Estimates only: who approved the buyer estimate.")
+    approved_on: date | None = None
+
+
 class Bid(BaseModel):
     bidder: str
     doc: str
     price: PackageValue | None = None
     qualifications: list[Cite] = Field(default_factory=list, description="Exclusions, clarifications, alternates.")
     lead_time: LeadTime | None = None
+    adjustments: list[Adjustment] = Field(default_factory=list, description="Add-backs and allowances.")
 
 
 class LevelCell(BaseModel):
@@ -234,12 +251,27 @@ class LevelRow(BaseModel):
     shared_gap: bool = Field(description="True when no bid complies.")
 
 
+class LedgerRow(BaseModel):
+    """One bid's commercial total, computed in code from verified amounts."""
+    bidder: str
+    currency: str
+    base: float | None = Field(None, description="Verified bid price; None when it is not usable.")
+    firm: float = 0.0
+    estimate: float = 0.0
+    unknown_items: list[str] = Field(default_factory=list, description="Add-backs with no checked amount.")
+    allowances: list[str] = Field(default_factory=list, description="Listed only: already in the base price.")
+    known_total: float | None = Field(None, description="base + firm + estimate; a floor while unknown_items remain.")
+    notes: list[str] = Field(default_factory=list)
+
+
 class Award(BaseModel):
     state: Literal["recommend", "needs_human"]
     bidder: str | None = None
     reasons: list[str] = Field(default_factory=list)
     open_items: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0, le=1)
+    ledger: list[LedgerRow] = Field(default_factory=list, description="Present when any bid has adjustments.")
+    questions: list[str] = Field(default_factory=list, description="Drafted supplier questions for unpriced items.")
 
 
 class DateItem(BaseModel):

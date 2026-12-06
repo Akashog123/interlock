@@ -9,7 +9,9 @@ Project manifests use this format (document paths are relative to the manifest):
  "links": [{"from": "t1", "to": "msb1"}],
  "series_forbidden": true, "changes": [{"old": "path", "new": "path", "package": "t1"}],
  "bids": {"package": "t1", "bids": [{"bidder": "A", "doc": "path", "price": 182000,
-          "currency": "USD", "price_page": 1, "price_quote": "..."}]},
+          "currency": "USD", "price_page": 1, "price_quote": "...",
+          "adjustments": [{"kind": "add_back", "item": "witness testing", "requirement_id": "R036",
+                           "page": 3, "quote": "...", "basis": "unknown"}]}]},
  "dates": [{"item": "t1", "required_on_site": "2027-03-15", "lead_time_weeks_min": 30,
             "lead_time_weeks_max": 40, "review_days": 14}]}
 
@@ -80,6 +82,7 @@ from interlock.reverify import reverify
 from interlock.runs import load_run as _load_run
 from interlock.schema import (
     PARAMS,
+    Adjustment,
     Bid,
     ChangeResult,
     Cite,
@@ -352,6 +355,8 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                     # Never trust the supplied flag; leveling lists "price cite is not verified" and blocks the award.
                     bid.price.cite = bid.price.cite.model_copy(update={"verified": False})
             bid.qualifications = [_cite(cite) for cite in bid.qualifications]
+            for adjustment in bid.adjustments:
+                _check_adjustment(adjustment, bid)
             if bid.lead_time and bid.lead_time.cite:
                 lead, lead_cite = bid.lead_time, bid.lead_time.cite
                 try:
@@ -378,6 +383,58 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                                                     required_on_site, review_days, today, spec_gaps)
         return LevelResult(rows=rows, award=award, delivery=delivery, run=RunInfo(tool="level_bids"))
     return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
+
+
+def _check_adjustment(adjustment: Adjustment, bid: Bid) -> None:
+    """Re-verify an adjustment's quotes on the bid's own document; never trust a supplied flag. A failed
+    scope quote leaves the line unknown and any blocker it would clear in place; a failed amount quote
+    makes a firm amount unknown."""
+    try:
+        if resolve_doc(adjustment.scope.doc) != bid.doc:
+            raise InputError("adjustment cites a different bid document")
+        adjustment.scope = _cite(adjustment.scope)
+    except InputError:
+        adjustment.scope = adjustment.scope.model_copy(update={"verified": False})
+    if adjustment.amount_cite is None:
+        return
+    try:
+        if resolve_doc(adjustment.amount_cite.doc) != bid.doc or adjustment.amount is None:
+            raise InputError("adjustment amount cites a different bid document")
+        currency = adjustment.currency or (bid.price.unit if bid.price else "")
+        adjustment.amount_cite = _price_cite(adjustment.amount_cite, adjustment.amount, currency)
+    except InputError:
+        adjustment.amount_cite = adjustment.amount_cite.model_copy(update={"verified": False})
+
+
+_ADJUSTMENT_KEYS = {"kind", "item", "requirement_id", "page", "quote", "basis", "amount", "currency",
+                    "amount_page", "amount_quote", "approved_by", "approved_on"}
+
+
+def _manifest_adjustments(entry: dict[str, Any], where: str) -> list[Adjustment]:
+    """A bid's adjustments from the manifest. Every quote is on the bid's own document, so the entry takes
+    no document key; cites start unverified and level_bids checks them."""
+    raw = entry.get("adjustments", [])
+    if not isinstance(raw, list):
+        raise InputError(f"{where} 'adjustments' must be a list")
+    result = []
+    for index, item in enumerate(raw, 1):
+        name = f"{where} adjustment {index}"
+        if not isinstance(item, dict):
+            raise InputError(f"{name} must be an object")
+        if extra := sorted(set(item) - _ADJUSTMENT_KEYS):
+            raise InputError(f"{name} has unknown field '{extra[0]}'; quotes are read from the bid document")
+        if ("amount_page" in item) != ("amount_quote" in item):
+            raise InputError(f"{name} needs both 'amount_page' and 'amount_quote'")
+        try:
+            result.append(Adjustment.model_validate({
+                **{key: item[key] for key in item if key not in {"page", "quote", "amount_page", "amount_quote"}},
+                "scope": {"doc": entry["doc"], "page": item.get("page"), "quote": item.get("quote")},
+                "amount_cite": {"doc": entry["doc"], "page": item["amount_page"], "quote": item["amount_quote"]}
+                if "amount_page" in item else None,
+            }))
+        except ValidationError as exc:
+            raise InputError(f"{name}: {_project_reason(exc)}") from None
+    return result
 
 
 def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
@@ -531,6 +588,7 @@ def _validate_project_manifest(config: dict, uploaded_docs: list[object] | None 
             raise InputError(f"bid {index} 'qualifications': {_project_reason(exc)}") from None
         if uploaded_docs is not None and any(cite.doc not in uploaded_docs for cite in qualifications):
             raise InputError(f"bid {index} 'qualifications' must cite a declared project upload")
+        _manifest_adjustments(bid, f"bid {index}")
 
 
 def validate_manifest(config: object) -> None:
@@ -908,8 +966,13 @@ class _Project:
             for cite in qualifications:
                 cite.doc = resolve_doc(cite.doc)  # The saved bids also go through the independent proof reader.
                 cite.verified = False  # Leveling verifies citations independently of the manifest.
+            adjustments = _manifest_adjustments(entry, entry["bidder"])
+            for adjustment in adjustments:
+                adjustment.scope.doc = result.doc
+                if adjustment.amount_cite:
+                    adjustment.amount_cite.doc = result.doc
             bids.append(Bid(bidder=entry["bidder"], doc=result.doc, price=price, qualifications=qualifications,
-                            lead_time=_manifest_lead_time(entry, entry["doc"])))
+                            lead_time=_manifest_lead_time(entry, entry["doc"]), adjustments=adjustments))
         (self.dest / "bids.json").write_text(_json(bids), encoding="utf-8")
         self.summary["paths"].append(str(self.dest / "bids.json"))
         when = self.date_entry(name)

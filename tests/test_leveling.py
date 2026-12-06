@@ -8,6 +8,7 @@ from interlock import dates
 from interlock.leveling import level_bids, to_table
 from interlock.schema import (
     CONFIDENCE,
+    Adjustment,
     Bid,
     Cite,
     Evidence,
@@ -512,3 +513,205 @@ def test_no_automatic_award_while_part_of_the_spec_went_unchecked():
     assert award.state == "needs_human" and award.open_items == gaps
     assert any("a: lowest eligible price" in reason for reason in award.reasons)
     assert level_bids([requirement()], bids, findings, spec_gaps=[])[1].state == "recommend"
+
+
+# Commercial ledger: add-backs, allowances, firm/estimate/unknown amounts and the break-even bound.
+WITNESS = "Factory witness testing is excluded."
+
+
+def add_back(name: str, basis: str = "unknown", amount: float | None = None, kind: str = "add_back",
+             requirement_id: str | None = "R1", scope_verified: bool = True, **extra) -> Adjustment:
+    amount_cite = None
+    if basis == "firm":
+        amount_cite = Cite(doc=name, page=4, quote=f"Witness testing adder: USD {amount}", verified=True)
+    return Adjustment(kind=kind, item="factory witness testing", requirement_id=requirement_id,
+                      scope=Cite(doc=name, page=3, quote=WITNESS, verified=scope_verified),
+                      basis=basis, amount=amount, amount_cite=amount_cite, **extra)
+
+
+def excluded_b(adjustment: Adjustment | None = None, price: float = 398500) -> tuple[list[Bid], dict]:
+    """A complies at 412000; B is cheaper but deviates on R1 (excluded scope)."""
+    bids = [bid("a", 412000), bid("b", price)]
+    if adjustment:
+        bids[1].adjustments = [adjustment]
+    return bids, {"a": [finding("a")], "b": [finding("b", "deviates")]}
+
+
+@pytest.mark.parametrize("case", ["clean", "exclusion", "tie", "qualification", "unchecked", "delivery"])
+def test_no_adjustments_output_unchanged(case):
+    bids, findings = excluded_b()
+    ros = None
+    if case == "clean":
+        findings["b"] = [finding("b")]
+    elif case == "tie":
+        bids, findings = [bid("a", 100), bid("b", 100)], checked([bid("a", 1), bid("b", 1)])
+    elif case == "qualification":
+        bids[0].qualifications = [Cite(doc="a", page=3, quote="Installation excluded", verified=True)]
+    elif case == "unchecked":
+        findings = {}
+    elif case == "delivery":
+        bids, ros = [delivery_bid("a", 100), delivery_bid("b", 90, 20, 30)], ROS
+        findings = checked(bids)
+    _, award, _ = level_bids([requirement()], bids, findings, ros, 0, TODAY)
+    # With no adjustments nothing new appears: no ledger, no questions, no ledger lines in the reasons.
+    assert award.ledger == [] and award.questions == []
+    assert not any("known total" in reason or "next eligible bid" in reason for reason in award.reasons)
+
+
+def test_unknown_add_back_on_cheapest_gives_break_even():
+    bids, findings = excluded_b(add_back("b"))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    human(award)
+    assert any("b stays lowest while factory witness testing total at most USD 13500" in item
+               for item in award.open_items)
+    assert len(award.questions) == 1 and WITNESS in award.questions[0]
+    ledger = {row.bidder: row for row in award.ledger}
+    assert ledger["b"].unknown_items == ["factory witness testing"]
+    assert ledger["b"].known_total == 398500 and ledger["a"].known_total == 412000
+    # The original verdict stays visible next to the add-back.
+    assert "R1 deviates: excluded scope added back (unknown)" in ledger["b"].notes
+    assert any("R1 deviates: excluded scope added back (unknown)" in reason for reason in award.reasons)
+
+
+def test_unknown_on_losing_bid_does_not_hold_award():
+    bids = [bid("a", 400000), bid("b", 450000)]
+    bids[1].adjustments = [add_back("b", requirement_id=None)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.state == "recommend" and award.bidder == "a"
+    assert {row.bidder for row in award.ledger} == {"a", "b"}
+    assert award.questions == []
+    assert any("next eligible bid b is USD 50000 higher" in reason for reason in award.reasons)
+
+
+def test_firm_add_back_changes_ranking():
+    bids, findings = excluded_b(add_back("b", "firm", 20000))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "a"
+    assert any("next eligible bid b is USD 6500 higher" in reason for reason in award.reasons)
+    assert {row.bidder: row.known_total for row in award.ledger}["b"] == 418500
+    assert any("b: known total USD 418500 (base 398500 + firm 20000)" in reason for reason in award.reasons)
+
+
+def test_firm_amount_with_unverified_quote_counts_as_unknown():
+    adjustment = add_back("b", "firm", 20000)
+    assert adjustment.amount_cite is not None
+    adjustment.amount_cite.verified = False
+    bids, findings = excluded_b(adjustment)
+    _, award, _ = level_bids([requirement()], bids, findings)
+    human(award)
+    assert {row.bidder: row.unknown_items for row in award.ledger}["b"] == ["factory witness testing"]
+
+
+def test_estimate_requires_approver_else_unknown():
+    bids, findings = excluded_b(add_back("b", "estimate", 5000))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    human(award)
+    assert any("b stays lowest while factory witness testing total at most USD 13500" in item
+               for item in award.open_items)
+
+
+def test_estimate_with_approver_recommends_and_names_it():
+    bids, findings = excluded_b(add_back("b", "estimate", 5000, approved_by="J. Rivera",
+                                         approved_on=date(2026, 12, 1)))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "b"
+    assert any("includes buyer estimate USD 5000 for factory witness testing, approved by J. Rivera on 2026-12-01"
+               in reason for reason in award.reasons)
+    assert award.confidence <= CONFIDENCE["award_estimate"] < CONFIDENCE["award_recommend"]
+    assert any("next eligible bid a is USD 8500 higher" in reason for reason in award.reasons)
+
+
+@pytest.mark.parametrize("problem", ["needs_human", "unverified", "low_confidence", "not_checked"])
+def test_add_back_never_clears_needs_human_or_unverified_finding(problem):
+    bids, findings = excluded_b(add_back("b", "firm", 1000))
+    if problem == "needs_human":
+        findings["b"] = [finding("b", "needs_human")]
+    elif problem == "unverified":
+        assert findings["b"][0].evidence is not None
+        findings["b"][0].evidence.verified = False
+    elif problem == "low_confidence":
+        findings["b"] = [finding("b", "deviates", confidence=0.5)]
+    else:
+        findings.pop("b")
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "a"
+    assert any(reason.startswith("b: 398500 USD") and "excluded: R1" in reason for reason in award.reasons)
+
+
+def test_unverified_scope_cite_does_not_clear_blocker():
+    bids, findings = excluded_b(add_back("b", "firm", 1000, scope_verified=False))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "a"
+    assert any("excluded: R1: deviates" in reason for reason in award.reasons)
+    assert {row.bidder: row.unknown_items for row in award.ledger}["b"] == ["factory witness testing"]
+
+
+def test_unverified_scope_on_cheapest_holds_award_and_names_the_line():
+    bids = [bid("a", 100), bid("b", 200)]
+    bids[0].adjustments = [add_back("a", "firm", 10, requirement_id=None, scope_verified=False)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    human(award)
+    assert award.open_items == [("a stays lowest while factory witness testing total at most USD 100; "
+                                "above that the award moves to b")]
+    assert award.questions == [("Please confirm a firm price for factory witness testing; "
+                               "the cited exclusion was not found on a p3.")]
+
+
+def test_adjustment_currency_mismatch_blocks_bid():
+    bids, findings = excluded_b(add_back("b", "firm", 1000, currency="EUR"))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "a"
+    assert any("adjustment currency differs from the bid price" in reason for reason in award.reasons)
+
+
+def test_break_even_with_tie_is_zero_and_needs_human():
+    bids = [bid("a", 100), bid("b", 100)]
+    bids[0].adjustments = [add_back("a", requirement_id=None)]
+    bids[1].adjustments = [add_back("b", requirement_id=None)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    human(award)
+    assert "a stays lowest while factory witness testing total at most USD 0; above that the award may move to b" \
+        in award.open_items
+    assert len(award.questions) == 2
+
+
+def test_only_bid_with_unknown_has_no_bound_and_needs_human():
+    bids = [bid("a", 100), bid("b", 200)]
+    bids[0].adjustments = [add_back("a", requirement_id=None)]
+    findings = {"a": [finding("a")], "b": [finding("b", "missing")]}
+    _, award, _ = level_bids([requirement()], bids, findings)
+    human(award)
+    assert "a: factory witness testing not priced and no other eligible bid to compare" in award.open_items
+
+
+def test_break_even_also_holds_a_price_against_delivery_choice():
+    bids = [delivery_bid("a", 100), delivery_bid("b", 90, 20, 30)]
+    bids[1].adjustments = [add_back("b", requirement_id=None)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids), ROS, 0, TODAY)
+    human(award)
+    assert award.open_items == ["price against delivery: choose between b and a",
+                                ("b stays lowest while factory witness testing total at most USD 10; "
+                                "above that the award moves to a")]
+
+
+def test_allowance_listed_not_added():
+    bids = [bid("a", 100), bid("b", 200)]
+    bids[0].adjustments = [add_back("a", "firm", 50, kind="allowance", requirement_id=None)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.state == "recommend" and award.bidder == "a"
+    row = {row.bidder: row for row in award.ledger}["a"]
+    assert row.known_total == 100 and row.allowances == ["factory witness testing (USD 50)"]
+    assert any("next eligible bid b is USD 100 higher" in reason for reason in award.reasons)
+
+
+def test_allowance_never_clears_a_requirement_but_priced_scope_clears_its_qualification():
+    bids, findings = excluded_b(add_back("b", "firm", 1000, kind="allowance"))
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.bidder == "a" and any("excluded: R1: deviates" in reason for reason in award.reasons)
+
+    bids, findings = excluded_b(add_back("b", "firm", 1000, requirement_id=None))
+    findings["b"] = [finding("b")]
+    bids[1].qualifications = [Cite(doc="b", page=3, quote=WITNESS, verified=True)]
+    _, award, _ = level_bids([requirement()], bids, findings)
+    assert award.state == "recommend" and award.bidder == "b"
+    assert any("qualification priced in the ledger" in reason for reason in award.reasons)

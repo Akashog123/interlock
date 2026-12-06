@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -1407,3 +1408,65 @@ def test_spec_context_is_path_guarded(monkeypatch):
     monkeypatch.setattr(service, "_requirements", lambda items: [service.Requirement.model_validate(i) for i in items])
     service.check_submittal([req | {"doc": "ours_spec"}], "ours_supplier", "g1", "generator")
     assert called == [{"spec_pages": {"ours_spec": ["ours_spec page"]}}]
+
+
+# Commercial ledger inputs: adjustment quotes are re-checked on the bid's own document.
+def test_level_bids_reverifies_adjustment_cites(tmp_path):
+    from interlock.schema import Adjustment
+    text = "Total price: 100 USD. Installation excluded. Installation adder: USD 20."
+    files = {name: page_file(tmp_path, f"bid_{name}", text.replace("100", price))
+            for name, price in (("a", "100"), ("b", "150"))}
+
+    def priced(name: str, scope_quote: str, amount_quote: str) -> Bid:
+        doc = files[name]
+        price_quote = f"Total price: {100 if name == 'a' else 150} USD."
+        return Bid(bidder=name, doc=doc, price=PackageValue(
+            value=100 if name == "a" else 150, unit="USD", cite=Cite(doc=doc, page=1, quote=price_quote)),
+            adjustments=[Adjustment(kind="add_back", item="installation", basis="firm", amount=20,
+                                    scope=Cite(doc=doc, page=1, quote=scope_quote, verified=True),
+                                    amount_cite=Cite(doc=doc, page=1, quote=amount_quote, verified=True))])
+
+    good = service.level_bids([], [priced("a", "Installation excluded.", "Installation adder: USD 20."),
+                                   priced("b", "Installation excluded.", "Installation adder: USD 20.")], {})
+    assert good.error is None
+    assert {row.bidder: row.known_total for row in good.award.ledger} == {"a": 120, "b": 170}
+    # Forged flags are not trusted: an absent scope quote or a wrong amount leaves the line unknown.
+    forged = service.level_bids([], [priced("a", "Installation included.", "Installation adder: USD 20."),
+                                     priced("b", "Installation excluded.", "Installation adder: USD 25.")], {})
+    assert forged.error is None
+    assert {row.bidder: row.unknown_items for row in forged.award.ledger} == {"a": ["installation"],
+                                                                               "b": ["installation"]}
+    assert all(row.firm == 0 for row in forged.award.ledger)
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"basis": "guess"}, "bid 1 adjustment 1: manifest field 'basis'"),
+    ({"amount": -5}, "bid 1 adjustment 1: manifest field 'amount'"),
+    ({"doc": "elsewhere.pdf"}, "bid 1 adjustment 1 has unknown field 'doc'"),
+    ({"amount_page": 1}, "bid 1 adjustment 1 needs both 'amount_page' and 'amount_quote'"),
+    ({"quote": None}, "bid 1 adjustment 1: manifest field 'scope.quote'"),
+])
+def test_manifest_adjustment_fields_named(competing_bids, change, reason):
+    _, config, quote = competing_bids
+    entry = {"kind": "add_back", "item": "installation", "page": 1, "quote": quote, "basis": "unknown"}
+    config["bids"]["bids"][0]["adjustments"] = [entry]
+    service.validate_manifest(config)
+    entry.update(change)
+    with pytest.raises(service.InputError, match=re.escape(reason)):
+        service.validate_manifest(config)
+
+
+def test_project_unpriced_add_back_on_cheapest_holds_award(tmp_path, competing_bids):
+    manifest, config, quote = competing_bids
+    config["bids"]["bids"][0]["adjustments"] = [
+        {"kind": "add_back", "item": "installation", "page": 1, "quote": quote, "basis": "unknown"}]
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+
+    level = project_output(tmp_path, manifest, "level")
+    award = level["award"]
+    assert (award["state"], award["bidder"]) == ("needs_human", None)
+    assert "A stays lowest while installation total at most USD 1000; above that the award moves to B" \
+        in award["open_items"]
+    assert award["questions"] == [f'Please confirm a firm price for installation, excluded at ours_bid_A.json p1: "{quote}"']
+    saved = json.loads((tmp_path / "out" / "bids.json").read_text(encoding="utf-8"))
+    assert saved[0]["adjustments"][0]["scope"]["doc"] == saved[0]["doc"]

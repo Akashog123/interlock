@@ -4,7 +4,7 @@ import { stamp } from './project.ts'
 import { href } from '../state/router.ts'
 import { verdicts } from './types.ts'
 export { verdicts }
-import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord, Config, ScoreMetric, SavedRun } from './types.ts'
+import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LedgerRow, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord, Config, ScoreMetric, SavedRun } from './types.ts'
 
 const problemOrder: Record<Verdict, number> = { deviates: 0, missing: 1, needs_human: 2, complies: 3 }
 /** Problems first (deviates, missing, needs a person), then complies; requirement order kept within each.
@@ -109,7 +109,7 @@ function deriveInterfaces(run: RunData, throughRevision?: string): MapResult[] {
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
 export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; owner: string; evidence_needed: string; release_consequence: string; cite?: Cite; doc?: string; step?: string; requirement?: string; pkg?: string; review?: Review }
-type RouteRow = { verdict?: Verdict; submit_by?: string | null; from_package?: string; to_package?: string; bidder?: string; package?: string; requirement_quote?: string }
+type RouteRow = { unpriced?: string; verdict?: Verdict; submit_by?: string | null; from_package?: string; to_package?: string; bidder?: string; package?: string; requirement_quote?: string }
 function route(item: Pick<OpenItem, 'tool' | 'where'>, row?: RouteRow): Pick<OpenItem, 'owner' | 'evidence_needed' | 'release_consequence'> {
   const { tool, where } = item
   let owner = 'engineer', evidence_needed = '', release_consequence = ''
@@ -119,7 +119,9 @@ function route(item: Pick<OpenItem, 'tool' | 'where'>, row?: RouteRow): Pick<Ope
     evidence_needed = 'supplier-confirmed lead time'
     if (row?.submit_by) release_consequence = `order-by ${row.submit_by}`
   } else if (tool === 'Bids' && where === 'Award') {
-    owner = 'buyer'
+    // An unpriced add-back on the lowest bid needs the supplier's firm price; other award holds are the buyer's.
+    owner = row?.unpriced ? 'supplier' : 'buyer'
+    if (row?.unpriced) evidence_needed = `firm price for ${row.unpriced}`
     release_consequence = 'award held'
   } else if (tool === 'Interfaces') {
     evidence_needed = 'fault study / coordination study confirming inputs'
@@ -136,6 +138,14 @@ function route(item: Pick<OpenItem, 'tool' | 'where'>, row?: RouteRow): Pick<Ope
     else if (tool === 'Bids' && ['missing', 'deviates'].includes(verdict) && bidder) release_consequence = `blocks award to ${bidder}`
   }
   return { owner, evidence_needed, release_consequence }
+}
+/** The unpriced items an award hold names, when the hold is a ledger break-even line. */
+function unpriced(text: string, ledger: LedgerRow[]): string {
+  for (const row of ledger) {
+    const items = (row.unknown_items ?? []).join(', ')
+    if (items && (text.startsWith(`${row.bidder} stays lowest while ${items} total at most `) || text.startsWith(`${row.bidder}: ${items} not priced`))) return items
+  }
+  return ''
 }
 /** Decisions only, ordered by consequence; diagnostic notes belong on Runs. */
 function deriveReviewItems(run: RunData): OpenItem[] {
@@ -190,7 +200,7 @@ function deriveReviewItems(run: RunData): OpenItem[] {
     const key = `${awardNotes.includes(note) ? 'award' : 'extract'}:${encodeURIComponent(note)}`
     need(key, 'Confirm specification coverage', note, extract?.doc ? fileName(extract.doc) : '', 'Extraction', 6, { doc: extract?.doc })
   }
-  for (const text of awardNotes) if (!extractionNotes.has(text)) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 3)
+  for (const text of awardNotes) if (!extractionNotes.has(text)) need(`award:${encodeURIComponent(text)}`, `Award: ${text}`, text, 'Award', 'Bids', 3, {}, { unpriced: unpriced(text, level?.award?.ledger ?? []) })
   for (const row of level?.rows ?? []) for (const cell of row.cells) {
     const finding = cell.finding
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
