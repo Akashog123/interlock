@@ -1,0 +1,24 @@
+{
+  "project": "Winnipeg 209-2011 Section 26 33 53 static UPS against the named Liebert NX and a substitute Liebert APM2 (blind)",
+  "spec": {
+    "doc": "winnipeg_209-2011_263353_ups",
+    "first_page": 2,
+    "last_page": 5
+  },
+  "packages": [
+    {
+      "name": "ups_nx",
+      "type": "ups",
+      "spec_section": "uninterruptible",
+      "submittal": "liebert_nx_10-30kva_sl25220"
+    },
+    {
+      "name": "ups_apm2",
+      "type": "ups",
+      "spec_section": "uninterruptible",
+      "submittal": "liebert_apm2_sl71300"
+    }
+  ],
+  "links": [],
+  "gold": "."
+}

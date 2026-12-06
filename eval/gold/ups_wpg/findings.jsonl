@@ -1,0 +1,198 @@
+{"requirement": "G001", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "schedule bundle (FX/HX, NIC, alarm, Type D bypass) not on sheet (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G001", "doc": "liebert_apm2_sl71300", "verdict": "deviates", "page": 1, "quote": "Liebert® APM2 10-150kVA, 208V", "why": "schedule names Liebert NX for every UPS; APM2 offered"}
+{"requirement": "G002", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "The Liebert NX is a true on-line", "why": "named model"}
+{"requirement": "G002", "doc": "liebert_apm2_sl71300", "verdict": "deviates", "page": 1, "quote": "Liebert® APM2 10-150kVA, 208V", "why": "APM2 is not the NX Series named as plant standard"}
+{"requirement": "G003", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "The Liebert NX is a true on-line", "why": "Liebert is the named maker"}
+{"requirement": "G003", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 1, "quote": "Vertiv™ Liebert® APM2", "why": "same Liebert brand (Vertiv); the model, not the manufacturer, differs, which G002 catches"}
+{"requirement": "G004", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "CSA C22.2 No. 107.3 not cited (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G004", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "UL 1778 5th Edition; CSA 22.2 NO 107.3", "why": "standard listed (written CSA 22.2, not C22.2)"}
+{"requirement": "G005", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "and CSA certified", "why": "CSA certified"}
+{"requirement": "G005", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "UL 1778 5th Edition; CSA 22.2 NO 107.3", "why": "lists the UL and CSA safety standards; read as an approval claim"}
+{"requirement": "G006", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "true on-line, double conversion", "why": "stated"}
+{"requirement": "G006", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 1, "quote": "The Liebert® APM2 UPS is an online", "why": "online, and double conversion mode stated on page 1"}
+{"requirement": "G007", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G007", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G008", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no static bypass switch mentioned; only an external maintenance bypass note"}
+{"requirement": "G008", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "page": 2, "quote": "components including bypass module", "why": "a hot-swappable bypass module and bypass tolerances imply a static bypass but it is not named"}
+{"requirement": "G009", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated; only an input frequency range"}
+{"requirement": "G009", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated; only an input frequency range"}
+{"requirement": "G010", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "120/208VAC, 60Hz", "why": "208 V input"}
+{"requirement": "G010", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal input voltage 208/220V (3-phase 3-wire + N + PE)", "why": "208 V selectable"}
+{"requirement": "G011", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "3-phase, 4-wire plus ground", "why": "three-phase"}
+{"requirement": "G011", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal input voltage 208/220V (3-phase 3-wire + N + PE)", "why": "three-phase"}
+{"requirement": "G012", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "120/208VAC, 60Hz", "why": "208 V output"}
+{"requirement": "G012", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal output voltage 208/220V (3-phase 3-wire + N + PE)", "why": "208 V selectable"}
+{"requirement": "G013", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "3-phase, 3- or 4-wire plus ground", "why": "three-phase"}
+{"requirement": "G013", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal output voltage 208/220V (3-phase 3-wire + N + PE)", "why": "three-phase"}
+{"requirement": "G014", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "3-phase, 3- or 4-wire plus ground", "why": "4-wire plus ground available"}
+{"requirement": "G014", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal output voltage 208/220V (3-phase 3-wire + N + PE)", "why": "3 wire + N + PE = 4-wire plus ground"}
+{"requirement": "G015", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 2, "quote": "15 12 208 208 42", "why": "15 kVA / 12 kW row in site planning table"}
+{"requirement": "G015", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "page": 3, "quote": "10,20,25,30,40,45,50,60", "why": "ratings list for the 208 V frame skips 15, though the power module is 15kW/kVA; the brief's 15 kVA assumption does not match a listed rating"}
+{"requirement": "G016", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 2, "quote": "15 12 208 208 42", "why": "15 kVA / 12 kW = 0.8 pf"}
+{"requirement": "G016", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "why": "unity-rated (kW = kVA) covers rated kVA at 0.8 lagging (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G017", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "battery chemistry not stated; only FR/HR model letters"}
+{"requirement": "G017", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "page": 3, "quote": "Modular VRLA or Lithium Ion", "why": "VRLA offered as one of two choices; the offer does not pick one"}
+{"requirement": "G018", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G018", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "only 'quicker charging recovery' and charger current; no recharge time"}
+{"requirement": "G019", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G019", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G020", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "unclear", "page": 1, "quote": "HR 45 26 17 9", "why": "15 kVA HR gives 26 min at an unstated load (likely full load); 'design load' is the schedule's part load (3.0-3.9 kW), which the sheet does not cover"}
+{"requirement": "G020", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "no runtime figures"}
+{"requirement": "G021", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no 120 min NEWPCC runtime (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G021", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "no runtime figures"}
+{"requirement": "G022", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "true on-line, double conversion", "why": "on-line double conversion is this mode by definition"}
+{"requirement": "G022", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 1, "quote": "The Liebert® APM2 UPS is an online", "why": "online double-conversion UPS"}
+{"requirement": "G023", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "unclear", "why": "output stays within 1% on loss or return of input (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G023", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "no-break transfer to battery not stated"}
+{"requirement": "G024", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "automatic restart not stated"}
+{"requirement": "G024", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G025", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "unclear", "why": "current walk-in stated (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G025", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "walk-in not stated"}
+{"requirement": "G026", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no bypass transfer stated"}
+{"requirement": "G026", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "bypass module named but no transfer behaviour stated"}
+{"requirement": "G027", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "deviates", "page": 1, "quote": "3-phase, 4-wire plus ground", "why": "input needs a neutral (4-wire) where spec asks 3-wire plus ground"}
+{"requirement": "G027", "doc": "liebert_apm2_sl71300", "verdict": "deviates", "page": 3, "quote": "Nominal input voltage 208/220V (3-phase 3-wire + N + PE)", "why": "input needs a neutral (3-wire + N)"}
+{"requirement": "G028", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "+10%, -20%", "why": "same window"}
+{"requirement": "G028", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "125-249V", "why": "125-249 V on 208 V is about -40%/+20%, wider than required"}
+{"requirement": "G029", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "57-63Hz", "why": "57-63 Hz = ±5% of 60 Hz"}
+{"requirement": "G029", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Input frequency range 40 to 70 Hz", "why": "wider than ±5%"}
+{"requirement": "G030", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "0.99 lagging minimum", "why": "0.99 at full load"}
+{"requirement": "G030", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Input power factor at full load 0.99", "why": "0.99 at full load"}
+{"requirement": "G031", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G031", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G032", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "125% of full load input current", "why": "125%"}
+{"requirement": "G032", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G033", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "20 seconds to full load", "why": "20 s"}
+{"requirement": "G033", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G034", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "only the 20 s figure; field adjustment not stated"}
+{"requirement": "G034", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G035", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "4% maximum reflected THD", "why": "4%"}
+{"requirement": "G035", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Current THD at full linear load* < 3%", "why": "<3% at full linear load"}
+{"requirement": "G036", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Sustains input surges without damage, per criteria listed in IEC 1000-4-5", "why": "same wording"}
+{"requirement": "G036", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G037", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "3-phase, 3- or 4-wire plus ground", "why": "4-wire plus ground available"}
+{"requirement": "G037", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "Nominal output voltage 208/220V (3-phase 3-wire + N + PE)", "why": "3 wire + N + PE"}
+{"requirement": "G038", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "1% for balanced load", "why": "1%"}
+{"requirement": "G038", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G039", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "2% for 100% unbalanced load", "why": "2%"}
+{"requirement": "G039", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G040", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "±0.05% single module", "why": "0.05% single module"}
+{"requirement": "G040", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G041", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G041", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G042", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G042", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G043", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "120° ±0.5° for balanced load", "why": "±0.5°"}
+{"requirement": "G043", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G044", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "120° ±1° for 100% unbalanced load", "why": "±1°"}
+{"requirement": "G044", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G045", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G045", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "bypass frequency tolerance ±10% is stated, not the inverter sync range (silence rule)"}
+{"requirement": "G046", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G046", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "bypass frequency tolerance is a different property (silence rule)"}
+{"requirement": "G047", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "For linear loads, 1% THD", "why": "1%"}
+{"requirement": "G047", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "THDv at full linear load ≤ 1%", "why": "≤1%"}
+{"requirement": "G048", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Less than 4% THD for 100% nonlinear loads without kVA/kW derating", "why": "<4% (crest factor not stated)"}
+{"requirement": "G048", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G049", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "0.70 lagging to 0.95 leading without derating", "why": "same"}
+{"requirement": "G049", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "only unity output pf; load pf range not stated"}
+{"requirement": "G050", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 2, "quote": "15 12 208 208 42", "why": "kW/kVA = 0.8"}
+{"requirement": "G050", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "why": "unity rating covers 0.8 lagging (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G051", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "125% of full load for 10 minutes", "why": "10 min"}
+{"requirement": "G051", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "105% to 125% for 10 min", "why": "10 min"}
+{"requirement": "G052", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "150% for one minute", "why": "1 min"}
+{"requirement": "G052", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "125% to 150% for 1 min", "why": "1 min"}
+{"requirement": "G053", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Voltage Adjustment Range ±5%", "why": "±5%"}
+{"requirement": "G053", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G054", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "deviates", "page": 1, "quote": "±5% deviation for 100% load step", "why": "±5% exceeds ±4%"}
+{"requirement": "G054", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G055", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "±1% for loss or return of AC input", "why": "±1%"}
+{"requirement": "G055", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G056", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G056", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G057", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "unclear", "page": 1, "quote": "Recover to ±5% of output voltage within 1/2 cycle", "why": "faster (1/2 cycle) but to a looser band (5%, not 1%); not comparable"}
+{"requirement": "G057", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G058", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "only regulation (2%) and phase balance under unbalanced load; voltage unbalance not stated"}
+{"requirement": "G058", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G059", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "UPS: 32° to 104°F (0-40°C)", "why": "0-40 °C"}
+{"requirement": "G059", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "32°F to 122°F (0°C to 50°C)", "why": "0-50 °C covers it"}
+{"requirement": "G060", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Battery: 68° to 86°F (20-30°C)", "why": "20-30 °C"}
+{"requirement": "G060", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G061", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "-4° to 158°F (-20° to 70°C)", "why": "non-operating -20 to 70 °C"}
+{"requirement": "G061", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G062", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "non-operating range is given for the unit, not the battery"}
+{"requirement": "G062", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G063", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Relative Humidity 0-95% non-condensing", "why": "same"}
+{"requirement": "G063", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "0% to 95%, non-condensing", "why": "same"}
+{"requirement": "G064", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Up to 3,300 ft. (1,000m) without derating", "why": "1000 m"}
+{"requirement": "G064", "doc": "liebert_apm2_sl71300", "verdict": "complies", "page": 3, "quote": "<1500 m without derating", "why": "1500 m"}
+{"requirement": "G065", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "unclear", "page": 1, "quote": "Less than 54 dBA typical", "why": "54 dBA is a typical figure; spec wants a maximum under any normal condition"}
+{"requirement": "G065", "doc": "liebert_apm2_sl71300", "verdict": "deviates", "page": 3, "quote": "Noise within 1 m (no fan) ≤ 65 dB", "why": "65 dB exceeds 54 dBA"}
+{"requirement": "G066", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G066", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "why": "monitored internal batteries / intelligent BMS (decided by a person from labeller/checker disagreement, 7 Dec)"}
+{"requirement": "G067", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G067", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "BMS stated, scheduled tests not"}
+{"requirement": "G068", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G068", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G069", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G069", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G070", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G070", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G071", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G071", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G072", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "controls not described"}
+{"requirement": "G072", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "page": 2, "quote": "Large, Intuitive 9-inch Full Color touchscreen HMI", "why": "touchscreen HMI and front access design; front mounting of controls implied, not stated"}
+{"requirement": "G073", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "factory testing not stated"}
+{"requirement": "G073", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "factory testing not stated"}
+{"requirement": "G074", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no relay card or status contacts"}
+{"requirement": "G074", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "only a UNITY communication card; no relay contacts"}
+{"requirement": "G075", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G075", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G076", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G076", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G077", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G077", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G078", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G078", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G079", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no bypass cabinet offered; note only says to consult Liebert for an external maintenance bypass"}
+{"requirement": "G079", "doc": "liebert_apm2_sl71300", "verdict": "unclear", "page": 2, "quote": "Maintenance Bypass Cabinet.", "why": "listed under optional matching ancillaries"}
+{"requirement": "G080", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G080", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G081", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G081", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G082", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G082", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "a dual input transformer cabinet is an option but no 600 V primary is stated"}
+{"requirement": "G083", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G083", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G084", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "not stated"}
+{"requirement": "G084", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "not stated"}
+{"requirement": "G085", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G085", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G086", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G086", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G087", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G087", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G088", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G088", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G089", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G089", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G090", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G090", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G091", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G091", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G092", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G092", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G093", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G093", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G094", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G094", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G095", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G095", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G096", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G096", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G097", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G097", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "execution work on site; a product data sheet is silent on it"}
+{"requirement": "G098", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "missing", "why": "no bypass or reverse transfer to bypass is described; only an external maintenance bypass note (same as G026)"}
+{"requirement": "G098", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "a bypass module and bypass tolerances are listed but no transfer of load to bypass is stated (same as G026)"}
+{"requirement": "G099", "doc": "liebert_nx_10-30kva_sl25220", "verdict": "complies", "page": 1, "quote": "Up to 3,300 ft. (1,000m) without derating", "why": "rated without derating to 1000 m, matching the spec's threshold, so derating applies above it"}
+{"requirement": "G099", "doc": "liebert_apm2_sl71300", "verdict": "missing", "why": "Altitude performance is stated but derating is not (silence rule; decided by a person, 7 Dec)"}

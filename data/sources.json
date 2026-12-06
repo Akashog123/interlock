@@ -127,5 +127,29 @@
     "publisher": "Cummins Inc.",
     "what": "Specification sheet S-1270 (06/18), OTPC transfer switch, open and closed transition, 40-4000 A (12 pages)",
     "used_for": "supplier submittal 3 of blind set 2 (BLIND)"
+  },
+  {
+    "id": "winnipeg_209-2011_263353_ups",
+    "sha256": "8e2361644604a820aa60d7f5c1606d7fe6d343edb2cceb89707a48abadfd5854",
+    "url": "https://legacy.winnipeg.ca/finance/findata/matmgt/documents/2011/209-2011/209-2011_ADDENDUM_2/209-2011_Addendum_2-Section_263353.pdf",
+    "publisher": "City of Winnipeg",
+    "what": "Bid Opportunity 209-2011 Addendum 2, Section 26 33 53 Static Uninterruptible Power Supply (10 pages; PART 2 on pp. 2-5, schedule p. 9)",
+    "used_for": "blind set ups_wpg (BLIND): spec"
+  },
+  {
+    "id": "liebert_nx_10-30kva_sl25220",
+    "sha256": "91aa1f832912c0b93b31e21e0a4deaa74d266ad18d2a8660b32b78c025513523",
+    "url": "https://vertiv.com/48f5d5/globalassets/products/critical-power/uninterruptible-power-supplies-ups/liebert-nx-10-30-site-planning-data.pdf",
+    "publisher": "Vertiv",
+    "what": "Liebert NX 10-30 kVA, 208 V site planning data SL-25220 (2 pages)",
+    "used_for": "blind set ups_wpg (BLIND): named-maker submittal"
+  },
+  {
+    "id": "liebert_apm2_sl71300",
+    "sha256": "6e78f7569e2ba83ad8b7cd42e6fcc4ed71faaf23325fc3e1658c26df81e9c83c",
+    "url": "https://www.vertiv.com/49cc15/globalassets/shared/vertiv-liebert-apm2-data-sheet-sl-71300.pdf",
+    "publisher": "Vertiv",
+    "what": "Liebert APM2 data sheet SL-71300 (4 pages)",
+    "used_for": "blind set ups_wpg (BLIND): substitute submittal"
   }
 ]
