@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from interlock import submittal
-from interlock.schema import CONFIDENCE, PackageValue
+from interlock.schema import CONFIDENCE, Coverage, PackageValue
 
 
 def test_package_rating_gets_confidence_when_built(monkeypatch):
@@ -18,6 +18,10 @@ def test_package_rating_gets_confidence_when_built(monkeypatch):
     assert rating is not None, notes
     assert rating.cite.verified and rating.value == 500
     assert rating.model_dump()["confidence"] == CONFIDENCE["requirement_numeric"]
+
+
+def test_coverage_accepts_saved_json_without_ocr_pages():
+    assert Coverage.model_validate({"units": 10, "accounted": 8, "requirements": 3}).ocr_pages == []
 
 
 def test_package_value_accepts_legacy_json_and_bounds_explicit_confidence():

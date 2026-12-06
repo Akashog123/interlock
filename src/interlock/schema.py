@@ -294,6 +294,7 @@ class Coverage(BaseModel):
     requirements: int = 0
     rejected_quotes: int = 0
     empty_pages: list[int] = Field(default_factory=list)
+    ocr_pages: list[int] = Field(default_factory=list)
     unaccounted: list[str] = Field(default_factory=list, description="First 80 chars of each unit left over.")
 
     @property

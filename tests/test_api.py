@@ -542,6 +542,38 @@ def test_the_reviewer_name_is_trimmed_and_kept(client):
     assert got.status_code == 201 and got.json()["reviewer"] == "Riddhi K"
 
 
+def test_long_review_key_closes_item(client, tmp_path):
+    from urllib.parse import quote
+
+    enc_safe = "-_.!~*'()"
+    note = "Confirm specification language on page 97."
+    while len(f"extract:{quote(note, safe=enc_safe)}") <= 200:
+        note += " Review the long-form note text."
+    folder = tmp_path / "runs" / "longkey"
+    folder.mkdir(parents=True)
+    (folder / "summary.json").write_text(json.dumps({"paths": []}), encoding="utf-8")
+    (folder / "extract.json").write_text(
+        json.dumps({"doc": "spec.pdf", "needs_human": [note], "coverage": {"units": 1, "accounted": 0}}),
+        encoding="utf-8",
+    )
+    key = f"extract:{quote(note, safe=enc_safe)}"
+    assert len(key) > 200
+    before = client.get("/api/runs/longkey/open").json()["open"]
+    saved = client.post("/api/runs/longkey/reviews",
+                        json={"key": key, "decision": "resolve", "reviewer": "Riddhi K", "note": "Checked."})
+    assert saved.status_code == 201 and saved.json()["key"] == key
+    assert client.get("/api/runs/longkey/open").json() == {"open": before - 1}
+    line = (folder / "reviews.jsonl").read_text(encoding="utf-8").splitlines()[0]
+    assert json.loads(line)["key"] == key
+
+
+def test_review_key_over_limit_rejected(client, tmp_path):
+    key = "x" * 5000
+    got = client.post("/api/runs/demo/reviews", json={"key": key, "decision": "resolve", "reviewer": "Riddhi K"})
+    assert got.status_code == 400 and got.json()["error"] == "review key too long"
+    assert not (tmp_path / "runs/demo/reviews.jsonl").exists()
+
+
 # --- CF2: the Excel report as of now, opening on what still needs a person --------------------------------------
 
 REFERENCE = Path(__file__).resolve().parents[1] / "ui" / "fixtures" / "demo_run"
