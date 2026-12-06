@@ -74,6 +74,7 @@ HIGHLIGHT = (0.114, 0.373, 0.749)  # #1d5fbf, the sheet's one chart hue
 MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
+MAX_REVIEW_KEY = 4096  # Limit: longest measured open-item key is 319; bounds reviews.jsonl growth
 _jobs: dict[str, dict] = {}
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -478,7 +479,10 @@ async def add_review(request: Request) -> JSONResponse:
         return _error(str(exc) or "bad request")
     if not (folder / "summary.json").exists():
         return _error("run not found", 404)
-    key, decision = str(body.get("key", ""))[:200], str(body.get("decision", ""))
+    key = str(body.get("key", ""))
+    if len(key) > MAX_REVIEW_KEY:
+        return _error("review key too long")
+    decision = str(body.get("decision", ""))
     note, reviewer = str(body.get("note", ""))[:2000].strip(), str(body.get("reviewer", ""))[:80].strip()
     if not key or decision not in DECISIONS:
         return _error("key and a decision (accept, override, resolve, reopen) are required")

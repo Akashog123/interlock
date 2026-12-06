@@ -42,7 +42,7 @@ export interface InterfaceRun extends Output { results: InterfaceResult[]; study
 export interface ExtractResult extends Output {
   doc: string; first_page: number; last_page: number; requirements: Requirement[]
   not_requirements: { page: number; text: string; category: 'heading' | 'admin' | 'definition' | 'informational' | 'reference' | 'other' }[]
-  coverage: { units: number; accounted: number; requirements: number; rejected_quotes: number; empty_pages: number[]; unaccounted: string[] }
+  coverage: { units: number; accounted: number; requirements: number; rejected_quotes: number; empty_pages: number[]; ocr_pages?: number[]; unaccounted: string[] }
   needs_human: string[]
 }
 export interface SubmittalResult extends Output { doc: string; package: PackageRecord | null; findings: Finding[]; counts: Record<string, number>; needs_human: string[] }
