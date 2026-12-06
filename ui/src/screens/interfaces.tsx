@@ -26,6 +26,7 @@ const descriptions = {
   chiller_feeder: 'Circuit ampacity and protection vs equipment ratings',
   generator_ats: 'Matching supply, continuous current and withstand and closing rating',
   ground_fault: 'Main disconnect equipment protection screening',
+  not_screened: 'Declared link with no automated screening rule',
 }
 
 function InputEvidence({ input }: { input: InterfaceInput }) {

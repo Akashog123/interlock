@@ -392,6 +392,24 @@ def test_change_reruns_are_reported_and_queued(tmp_path, outputs):
         book.close()
 
 
+def test_not_screened_row_exports_without_key_error(tmp_path, outputs) -> None:
+    need = "no screening rule for switchboard -> ups: an engineer checks this connection"
+    row = InterfaceResult(
+        rule="not_screened", from_package="msb1", to_package="ups1", state="INDETERMINATE",
+        needs=[need], confidence=0.95,
+    )
+    bundle = {**outputs, "interfaces": InterfaceRun(results=[row], run=RunInfo(tool="interfaces", seconds=0.01))}
+    path = tmp_path / "report.xlsx"
+    to_xlsx(str(path), **bundle)
+    book = load_workbook(path)
+    try:
+        need_rows = list(book["Needs a person"].iter_rows(min_row=2, values_only=True))
+        row = next(r for r in need_rows if r[0] == "Interfaces" and r[1] == "not_screened:msb1->ups1")
+        assert row[2] == "INDETERMINATE" and need in str(row[3])
+    finally:
+        book.close()
+
+
 def test_study_request_names_every_interface_rule() -> None:
     """Every rule the contract allows can be drafted; an INVESTIGATE must never crash the request."""
     from typing import get_args

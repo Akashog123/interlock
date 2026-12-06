@@ -358,7 +358,7 @@ assert.deepEqual(reviewItems(grouped).map(item => item.key), [
   'finding:submittal_b:R001', 'level:C:R001',
 ])
 assert.deepEqual(reviewItems(grouped)[0].needs, ['Confirm the response'])
-const expectedLabels = { sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', winding_material: 'Winding material', tolerance_pct: 'Tolerance %', nominal_kva: 'Nominal kVA', nominal_kv: 'Nominal kV', fault_ka: 'Fault kA', bypass_hz: 'Bypass Hz' }
+const expectedLabels = { sccr_ka: 'Short-circuit rating', kva: 'Capacity', kva_rating: 'Capacity', impedance_pct: 'Impedance', impedance_min_pct: 'Guaranteed minimum impedance', secondary_v: 'Secondary voltage', primary_v: 'Primary voltage', voltage_v: 'Voltage', main_breaker_a: 'Main breaker', phases: 'Phases', wires: 'Wires', hz: 'Frequency', mca_a: 'Minimum circuit ampacity', mocp_a: 'Maximum overcurrent protection', ampacity_a: 'Conductor ampacity', ocpd_a: 'Feeder breaker', fault_mva: 'Utility fault level', fault_duty: 'Fault duty', voltage_match: 'Voltage match', secondary_protection: 'Secondary protection', ups_bypass: 'UPS bypass', chiller_feeder: 'Chiller feeder', not_screened: 'Not screened', winding_material: 'Winding material', tolerance_pct: 'Tolerance %', nominal_kva: 'Nominal kVA', nominal_kv: 'Nominal kV', fault_ka: 'Fault kA', bypass_hz: 'Bypass Hz' }
 for (const [parameter, expected] of Object.entries(expectedLabels)) assert.equal(label(parameter), expected)
 assert.equal(label('kva'), 'Capacity')
 assert.equal(projectName(run.summary, 'ours_spec.pdf'), run.summary.project)
@@ -415,9 +415,15 @@ assert.equal(interfaceValue({ ...displayRow, state: 'PASS', result: null, limit:
 assert.equal(interfaceValue({ ...displayRow, state: 'PASS', limit: null }), 'no numeric limit')
 console.log('Formatting checks passed: units, numeric limits, zero and missing inputs.')
 for (const rule of ['fault_duty', 'generator_ats'] as const) assert.equal(interfaceUnit(rule), 'kA')
-for (const rule of ['secondary_protection', 'voltage_match', 'ups_bypass', 'chiller_feeder', 'ground_fault'] as const) {
+for (const rule of ['secondary_protection', 'voltage_match', 'ups_bypass', 'chiller_feeder', 'ground_fault', 'not_screened'] as const) {
   assert.equal(interfaceUnit(rule), '')
 }
+
+const { validStep } = await import('../api/validate.ts')
+assert.equal(validStep('interfaces', { run: { tool: 'interfaces' }, results: [{
+  rule: 'not_screened', from_package: 'msb1', to_package: 'ups1', state: 'INDETERMINATE', inputs: [],
+  calc: '', assumptions: [], needs: ['engineer checks'], action: '', confidence: 0.95,
+}] }), true, 'validate accepts a not_screened row')
 
 // Boolean inputs are answers, and screening summaries never call them UI screens.
 const { inputValue, interfaceFinding } = await import('./derive.ts')

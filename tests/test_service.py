@@ -60,6 +60,14 @@ from interlock.schema import (
 POST_STEPS = [{"step": "reverify", "tool": "reverify", "error": None},
               {"step": "scorecard", "tool": "scorecard", "skipped": "no labelled set for this project"}]
 
+
+def assert_project_steps(steps: list, *, shared_routing: bool = False) -> None:
+    if shared_routing:
+        assert steps[0]["step"] == "routing_shared" and steps[0]["tool"] == "run_project"
+        assert steps[-len(POST_STEPS):] == POST_STEPS
+    else:
+        assert steps == POST_STEPS
+
 PADDING = " OURS synthetic equipment document; ratings are for software testing only."
 
 
@@ -726,7 +734,8 @@ def test_parallel_project_matches_sequential_files(tmp_path, monkeypatch, fake_m
         monkeypatch.setenv("INTERLOCK_PROJECT_CONCURRENCY", str(concurrency))
         out = tmp_path / "runs" / str(concurrency)
         summary = service.run_project(manifest, out)
-        assert summary["error"] is None and summary["steps"] == POST_STEPS
+        assert summary["error"] is None
+        assert_project_steps(summary["steps"], shared_routing=True)
         saved.append({p.name: stable(json.loads(p.read_text(encoding="utf-8"))) for p in out.glob("*.json")})
     assert saved[0] == saved[1]
 
@@ -755,7 +764,8 @@ def test_package_and_bid_checks_overlap_with_manifest_context(tmp_path, monkeypa
 
     monkeypatch.setattr(service, "check_submittal", check)
     summary = service.run_project(manifest, tmp_path / "runs" / "overlap")
-    assert summary["error"] is None and summary["steps"] == POST_STEPS
+    assert summary["error"] is None
+    assert_project_steps(summary["steps"], shared_routing=True)
     assert sorted(started[:3]) == ["second", "source", "source"]
 
 
@@ -1260,6 +1270,54 @@ def test_routing_empty_section_name_gets_nothing():
     reqs = [_routed_req("R1", "transformer")]
     routed, unrouted = route_requirements(reqs, {"t1": "transformer", "x": ""})
     assert routed["x"] == [] and [r.id for r in routed["t1"]] == ["R1"] and unrouted == []
+
+
+def test_shared_section_warns_without_blocking_award(monkeypatch, tmp_path):
+    from interlock.schema import Coverage, ExtractResult, RunInfo
+
+    project = service._Project({"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0,  # type: ignore[typeddict-item]
+                                "cost_known": True, "seconds": 0.0, "error": None})
+    project.dest = tmp_path
+    project.config = {
+        "spec": {"doc": "ours"},
+        "packages": [
+            {"name": "g1", "type": "generator", "spec_section": "generator"},
+            {"name": "g2", "type": "generator", "spec_section": "Generator"},
+        ],
+    }
+
+    def fake_extract(*_args):
+        return ExtractResult(doc="ours", first_page=1, last_page=1, requirements=[],
+                             coverage=Coverage(units=0, accounted=0, requirements=0), run=RunInfo(tool="extract"))
+
+    monkeypatch.setattr(service, "extract", fake_extract)
+    project.extract()
+    shared = [step for step in project.summary["steps"] if step.get("step") == "routing_shared"]
+    assert len(shared) == 1 and "g1" in shared[0]["skipped"] and "g2" in shared[0]["skipped"]
+    assert not any("share spec section" in gap for gap in project.spec_gaps())
+
+
+def test_distinct_sections_do_not_warn(monkeypatch, tmp_path):
+    from interlock.schema import Coverage, ExtractResult, RunInfo
+
+    project = service._Project({"paths": [], "steps": [], "counts": {}, "cost_usd": 0.0,  # type: ignore[typeddict-item]
+                                "cost_known": True, "seconds": 0.0, "error": None})
+    project.dest = tmp_path
+    project.config = {
+        "spec": {"doc": "ours"},
+        "packages": [
+            {"name": "t1", "type": "transformer", "spec_section": "transformer"},
+            {"name": "msb1", "type": "switchboard", "spec_section": "switchboard"},
+        ],
+    }
+
+    def fake_extract(*_args):
+        return ExtractResult(doc="ours", first_page=1, last_page=1, requirements=[],
+                             coverage=Coverage(units=0, accounted=0, requirements=0), run=RunInfo(tool="extract"))
+
+    monkeypatch.setattr(service, "extract", fake_extract)
+    project.extract()
+    assert not any(step.get("step") == "routing_shared" for step in project.summary["steps"])
 
 
 def test_investigate_screen_counts_as_an_open_item_for_its_packages():

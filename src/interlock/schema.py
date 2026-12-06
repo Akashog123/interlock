@@ -160,7 +160,7 @@ class InterfaceInput(BaseModel):
 
 class InterfaceResult(BaseModel):
     rule: Literal["fault_duty", "voltage_match", "secondary_protection", "ups_bypass", "chiller_feeder",
-                  "generator_ats", "ground_fault"]
+                  "generator_ats", "ground_fault", "not_screened"]
     from_package: str
     to_package: str
     state: State

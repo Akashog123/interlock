@@ -99,6 +99,17 @@ def test_award_keys_are_encoded_like_the_browser(text, encoded):
     assert [item["key"] for item in review.review_items(steps)] == [f"award:{encoded}"]
 
 
+def test_not_screened_link_is_queued():
+    row = {
+        "rule": "not_screened", "from_package": "msb1", "to_package": "ups1", "state": "INDETERMINATE",
+        "confidence": 0.95, "inputs": [], "needs": ["no screening rule for switchboard -> ups"],
+        "calc": "", "assumptions": [], "action": "",
+    }
+    steps = {"interfaces": {"results": [row]}}
+    item = next(i for i in review.review_items(steps) if i["key"] == "interface:not_screened:msb1->ups1")
+    assert item["tool"] == "Interfaces"
+
+
 def test_a_screen_with_an_unverified_input_needs_a_person_even_if_it_passed():
     steps = fixture_steps()
     passed = next(r for r in steps["interfaces"]["results"] if r["state"] == "PASS")

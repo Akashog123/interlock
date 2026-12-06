@@ -607,6 +607,20 @@ class _Project:
                       f"{len(unrouted)} requirements come before any package's spec section and were not checked "
                       f"({', '.join(r.id for r in unrouted[:20])}{' ...' if len(unrouted) > 20 else ''}); "
                       f"headings: {'; '.join(headings[:10])}")
+        by_key: dict[str, list[str]] = {}
+        for name, package in self.definitions.items():
+            key = docs.norm(package["spec_section"])
+            if key:
+                by_key.setdefault(key, []).append(name)
+        for key, names in sorted(by_key.items()):
+            if len(names) >= 2:
+                self.skip(
+                    "routing_shared",
+                    "run_project",
+                    f"{', '.join(sorted(names))} share spec section '{key}': each is checked against every "
+                    "requirement in it. Right for alternate bids for one item; for different units, check "
+                    "unit-specific schedule values by hand",
+                )
         self.bidding = self.config.get("bids") or {}
         self.bid_name = self.bidding.get("package")
         self.bid_entries = self.bidding.get("bids", [])

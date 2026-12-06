@@ -573,4 +573,14 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link],
                     outputs.append(_fault_duty(sources, load, utility, series_forbidden, iec))
                 else:
                     outputs.append(checks[rule](source, load))
+    by_name = {package.package: package for package in packages}
+    for frm, to in sorted(connected):
+        src_pkg, load_pkg = by_name.get(frm), by_name.get(to)
+        if src_pkg is None or load_pkg is None or duplicate_names or (src_pkg.type, load_pkg.type) in RULES_FOR:
+            continue
+        out = _start("not_screened", src_pkg, load_pkg)
+        hint = (f"; if {to} feeds {frm}, declare the link that way"
+                if (load_pkg.type, src_pkg.type) in RULES_FOR else "")
+        out.needs = [f"no screening rule for {src_pkg.type} -> {load_pkg.type}: an engineer checks this connection{hint}"]
+        outputs.append(out)
     return outputs
