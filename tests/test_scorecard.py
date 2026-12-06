@@ -141,12 +141,12 @@ def test_strict_requirement_match_checks_document_when_label_carries_it() -> Non
     assert scorecard.requirement_matches(gold, pred) == [(0, 0)]
 
 
-@pytest.mark.parametrize("gold_verdict", ["deviates", "missing"])
+@pytest.mark.parametrize("gold_verdict", ["deviates", "missing", "unclear"])
 def test_dangerous_complies_is_red_line(case: tuple[Path, Path], gold_verdict: str,
                                       tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
     gold, pred = case
     output = edit(pred, "submittal_ours_supplier.json")
-    index = 0 if gold_verdict == "deviates" else 2
+    index = {"deviates": 0, "missing": 2, "unclear": 3}[gold_verdict]
     output["findings"][index]["verdict"] = "complies"
     save(pred / "submittal_ours_supplier.json", output)
     dest = tmp_path / "out.json"
@@ -154,7 +154,7 @@ def test_dangerous_complies_is_red_line(case: tuple[Path, Path], gold_verdict: s
     report = reverify.read_json(dest)["sets"][0]
     assert report["metrics"]["A4"]["value"] == 1
     assert report["dangerous_errors"][0]["gold"] == gold_verdict
-    assert "A4: ours_supplier" in capsys.readouterr().out
+    assert f"A4: ours_supplier / G00{index + 1}: gold {gold_verdict}, predicted complies" in capsys.readouterr().out
 
 
 def test_fabricated_quote_is_red_line(case: tuple[Path, Path]) -> None:

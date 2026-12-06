@@ -169,11 +169,13 @@ def extract(doc: str, first_page: int | None = None, last_page: int | None = Non
 
 
 def check_submittal(requirements: list[Requirement], doc: str, package: str, package_type: str) -> SubmittalResult:
-    """Check supplier evidence against verified requirements."""
+    """Check supplier evidence against verified requirements, with the spec pages as list context."""
     inputs = {"requirements": requirements, "doc": doc, "package": package, "package_type": package_type}
     def action() -> SubmittalResult:
         resolved, _ = _load(doc)
-        return submittal.check_submittal(_requirements(requirements), resolved, package, package_type)
+        checked = _requirements(requirements)  # path-guards and resolves every spec document
+        spec_pages = {spec: _load(spec)[1] for spec in {req.doc for req in checked}}
+        return submittal.check_submittal(checked, resolved, package, package_type, spec_pages=spec_pages)
     return _call("check_submittal", inputs, SubmittalResult(doc=str(doc), run=RunInfo(tool="check_submittal")), action)
 
 

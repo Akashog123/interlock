@@ -1710,3 +1710,28 @@ def test_revision_dual_frequency_with_separate_candidate(monkeypatch, other, exp
     finding = screen(monkeypatch, [quote + "\n" + alternate + PADDING],
         requirement(value="60", unit="Hz"), FakeLLM(numeric=[item])).findings[0]
     assert finding.verdict == expected
+
+
+ENGINE_LIST = ["L. Engine Instruments and Controls:\n1. Engine-mounted instruments:\na. Oil pressure gauge.",
+               "c. Run time meter."]
+
+
+@pytest.mark.parametrize("spec,page,supplier,verdict", [
+    (ENGINE_LIST, 2, "Engine Battery volts\nRun Time", "needs_human"),
+    (["R. Generator Instruments and Controls:\n6. Frequency meter.\n7. Run time meter."], 1,
+     "Engine Battery volts\nRun Time", "complies"),
+    (ENGINE_LIST, 2, "Engine-mounted run time meter", "complies"),
+    (None, 2, "Engine Battery volts\nRun Time", "complies"),
+])
+def test_parent_mounting_qualifier_hands_off(monkeypatch, spec, page, supplier, verdict) -> None:
+    quote = spec[page - 1].splitlines()[-1] if spec else "c. Run time meter."
+    req = requirement(kind="words", operator="text", page=page, quote=quote, parameter="run_time_meter")
+    item = {"id": req.id, "judgment": "complies", "page": 1, "quote": supplier, "confidence": .9, "reason": "quoted"}
+    monkeypatch.setattr(docs, "load", lambda doc: [supplier + PADDING])
+    result = submittal.check_submittal([req], "ours_supplier", "ours_package", "generator",
+                                       FakeLLM(words=[item]), spec_pages=spec and {"ours_spec": spec})
+    finding = result.findings[0]
+    assert finding.verdict == verdict and finding.evidence.quote == supplier
+    if verdict == "needs_human":
+        assert "Engine-mounted instruments:" in finding.reason and "engine-mounted" in finding.reason
+        assert finding.needs == [finding.reason] and finding.confidence == submittal.HANDOFF_CONFIDENCE
