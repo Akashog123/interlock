@@ -118,8 +118,8 @@ _TOKEN = re.compile(
     rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{NUMBER})"
     # A hyphen joins number and unit only when the following token is a recognised unit.
     rf"(?:\s*-?\s*(?P<u1>{_UNIT}))?"
-    rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{NUMBER}))?"
-    rf"(?:\s*(?P<u2>{_UNIT}))?", re.IGNORECASE,
+    # A second unit belongs to a second number; "15 kV phase to phase" keeps its kV.
+    rf"(?:\s*(?P<sep>y\s*/|/|to\b|-)\s*(?P<b>[+-]?{NUMBER})(?:\s*(?P<u2>{_UNIT}))?)?", re.IGNORECASE,
 )
 
 
@@ -187,6 +187,10 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
     if unit is not None and after and ((per and per[2] != "count") or after[1].lower() in _DENOMINATORS):
         # "4,000 volts per mil" is a dielectric strength, not 4000 V: a compound unit is never
         # read as its first word. "125 kA per mode" is a qualifier and keeps its unit.
+        q.unit, q.reason = unit, "compound unit not supported"
+        return q
+    if unit is not None and re.match(r"-?\s*(?:pounds?|lbs?|lbf)\b", text[match.end():], re.IGNORECASE):
+        # "160 inch-pound" is a torque or impact energy, not a length.
         q.unit, q.reason = unit, "compound unit not supported"
         return q
     if unit is None:
@@ -270,6 +274,10 @@ def parse(text: str) -> list[Quantity]:
                     lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], source,
                     flags=re.IGNORECASE)
     source = re.sub(r"(\d)-in\b", r"\1 inch", source, flags=re.IGNORECASE)
+    # An inch mark right after a number ('6.0" x 18.0"'; norm turns a curly mark straight), unless the
+    # number closes a quotation ('see "Table 3"'): an odd count of quote marks not after a digit opens one.
+    source = re.sub(r'(?<=\d)"(?![\w"])',
+                    lambda m: m[0] if len(re.findall(r'(?<!\d)"', source[:m.start()])) % 2 else " inch", source)
     # "65,000 rms symmetrical amperes": the qualifier sits between number and unit. Symmetrical rms
     # is how short-circuit ratings are stated, so it is dropped. "Asymmetrical" is a different
     # quantity and is left in place, so it does not parse and goes to a person.
@@ -296,6 +304,13 @@ def parse(text: str) -> list[Quantity]:
         if q.reason == "range units have different dimensions" and match["sep"] and {
                 (_unit(match["u1"]) or (0, "", ""))[2], (_unit(match["u2"]) or (0, "", ""))[2]} == {"voltage", "voltage_dc"}:
             # "24 VDC to 120 VAC" names two values (a relay's input and output), not a range.
+            quantities += parse(source[match.start():match.start("sep")]) + parse(source[match.start("b"):match.end()])
+            previous, previous_end = quantities[-1], match.end()
+            continue
+        if (q.reason == "slash voltage connection is ambiguous" and match["u1"] and match["u2"]
+                and norm(match["u1"]) == norm(match["u2"]) and "y" not in match["sep"].lower()):
+            # "8.3 kV/14.4 kV": each number carries the same printed unit, so these are two stated
+            # voltages. A mixed pair ("4.16 kV/480 V", primary/secondary) stays unresolved.
             quantities += parse(source[match.start():match.start("sep")]) + parse(source[match.start("b"):match.end()])
             previous, previous_end = quantities[-1], match.end()
             continue

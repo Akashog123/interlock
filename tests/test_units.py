@@ -361,3 +361,37 @@ def test_a_winding_connection_after_a_voltage_unit_is_not_part_of_the_unit(unit,
     """Found on a live EBMUD run: a data sheet's "480 / 277 V Wye" came back with unit "V Wye" and the
     transformer's secondary voltage was rejected, so every interface screen waited on it."""
     assert canonical_unit(unit) == expected
+
+
+@pytest.mark.parametrize("text", ["160 inch-pound impact", "160-in-lb", "160 in-lb", "50 ft-lb", "25 foot pounds"])
+def test_torque_is_never_a_length(text):
+    """A coating's "160 inch-pound" impact resistance is not 160 inches."""
+    assert not any(q.dim == "length" for q in parse(text))
+
+
+def test_each_voltage_printed_with_its_own_unit_is_its_own_value():
+    assert [(q.value, q.unit) for q in parse("rated for 8.3 kV/14.4 kV")] == [(8300, "V"), (14400, "V")]
+    q = parse_value("480 V/277 V")  # a balanced wye pair keeps its meaning
+    assert (q.value, q.extra["line_neutral_v"]) == (480, 277)
+
+
+def test_a_qualifier_after_the_unit_keeps_the_voltage():
+    assert [(q.value, q.unit) for q in parse("15 kV phase to phase")] == [(15000, "V")]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ('6.0" x 18.0" minimum', [6.0, 18.0]), ("depth of 24\u201d", [24.0]), ('a 2" conduit', [2.0]),
+])
+def test_inch_mark_after_a_number_is_inches(text, expected):
+    assert [(q.value, q.unit) for q in parse(text)] == [(v, "in") for v in expected]
+
+
+@pytest.mark.parametrize("text", ['see "Table 3"', "see \u201cType 3\u201d"])
+def test_a_number_closing_a_quotation_is_not_inches(text):
+    assert parse_value(text).dim is None
+
+
+def test_parser_regressions_stay_fixed():
+    assert parse("three phase")[0].extra == {"phases": 3}
+    q = parse_value("480Y/277 V")
+    assert (q.value, q.extra) == (480, {"line_neutral_v": 277, "wye": True})

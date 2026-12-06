@@ -1735,3 +1735,73 @@ def test_parent_mounting_qualifier_hands_off(monkeypatch, spec, page, supplier, 
     if verdict == "needs_human":
         assert "Engine-mounted instruments:" in finding.reason and "engine-mounted" in finding.reason
         assert finding.needs == [finding.reason] and finding.confidence == submittal.HANDOFF_CONFIDENCE
+
+
+@pytest.mark.parametrize("value,parameter,quote,verdict", [
+    ("mineral oil", "insulating_fluid", "Ratings\nMineral Oil Cooled", "complies"),
+    ("dead-front", "high_voltage_termination_and_equipment_design", "Dead Front, Loop Feed, Fused & Non-PCB", "complies"),
+    ("diesel", "fuel_type", "Isuzu Tier 4 Final, liquid-cooled, four cylinder diesel engine.", "complies"),
+    ("Frequency meter", "frequency_meter", "Generator frequency", "needs_human"),
+    ("mineral oil", "insulating_fluid", "No mineral oil; FR3 natural ester", "needs_human"),
+    ("dead-front", "high_voltage_termination_and_equipment_design", "Dead front optional", "needs_human"),
+    ("provided", "fuel_type", "Fuel type provided by others on site", "needs_human"),
+])
+@pytest.mark.parametrize("supplied", [False, True])
+def test_words_value_in_quote_supports_paraphrase(monkeypatch, value, parameter, quote, verdict, supplied) -> None:
+    """The spec's own value, printed and not negated in the verified quote, supports a model's complies."""
+    req = requirement(kind="words", operator="text", quote="The unit shall be as specified herein.",
+                      parameter=parameter, value=value)
+    pages = [quote + PADDING]
+    if supplied:
+        finding = submittal.Finding(requirement_id=req.id, doc="ours_supplier", verdict="complies",
+                                    confidence=.9, reason="quoted", decided_by="model",
+                                    evidence={"doc": "ours_supplier", "page": 1, "quote": quote, "verified": True})
+        finding = submittal.recheck(req, finding, pages)
+    else:
+        item = {"id": req.id, "judgment": "complies", "page": 1, "quote": quote, "confidence": .9, "reason": "quoted"}
+        finding = screen(monkeypatch, pages, req, FakeLLM(words=[item])).findings[0]
+    assert finding.verdict == verdict and finding.decided_by == "model"
+    if "optional" in quote:
+        assert finding.reason == "offered as an option; confirm it is in the quoted scope"
+    elif value == "Frequency meter":
+        assert finding.reason == "the cited text does not state frequency meter; check it"
+
+
+@pytest.mark.parametrize("operator,required,unit,quote,verdict", [
+    ("<=", "2", "%", "Voltage regulation +/- 0.5%", "complies"),
+    (">=", "5", "%", "\u2022 Voltage adjustment \u00b110%", "complies"),
+    ("<=", "0.25", "%", "Voltage regulation \u00b10.5%", "deviates"),
+    ("=", "2", "%", "Voltage regulation \u00b10.5%", "needs_human"),
+    ("<=", "5", "V", "Voltage regulation \u00b15%", "needs_human"),
+])
+def test_symmetric_tolerance_compares_magnitude(monkeypatch, operator, required, unit, quote, verdict) -> None:
+    """The model reads the printed tolerance as its value ("+/- 0.5"); code compares its size."""
+    printed = "10" if "10" in quote else "0.5"
+    req = requirement(operator=operator, value=required, unit=unit, parameter="voltage_regulation")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value=f"+/- {printed}", unit="%", quote=quote)])).findings[0]
+    assert finding.verdict == verdict
+    if verdict == "needs_human":
+        assert finding.decided_by != "model"
+        if operator == "=":
+            assert "tolerance has no nominal value" in finding.reason
+    else:
+        assert finding.decided_by == "code"
+        assert finding.evidence.value == printed
+        assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING],
+                                            finding.evidence.value, finding.evidence.unit).ok
+
+
+@pytest.mark.parametrize("value,unit,verdict", [
+    ("0 to 30", "min", "complies"), ("0 to 120", "sec", "deviates"), ("0 to 45", "min", "needs_human"),
+])
+def test_range_uses_the_range_the_model_named(monkeypatch, value, unit, verdict) -> None:
+    quote = "\u2022 Transfer normal to emergency: 0 to 120 sec Re-transfer \nemergency to normal: 0 to 30 min"
+    req = requirement(operator="range", value="0", value_max="1800", unit="seconds", parameter="time_delay")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == verdict
+    if verdict != "needs_human":
+        assert finding.decided_by == "code" and "adjustable range" in finding.reason
+        assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING],
+                                            finding.evidence.value, finding.evidence.unit).ok
