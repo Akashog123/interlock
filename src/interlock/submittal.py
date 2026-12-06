@@ -421,9 +421,24 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
     target = req.unit or ""
     quantities = [q for q in units.parse(candidate.quote)
                   if q.unit and units.convert(1, q.unit, target) is not None]
+    named = units.parse(f"{candidate.value} {candidate.unit}") if candidate.value and candidate.unit else []
+    if req.operator == "range" and len(quantities) > 1 and len(named) == 1 and named[0].high is not None:
+        # Two printed ranges ("0 to 120 sec ... 0 to 30 min"): keep the one whose endpoints the model named.
+        quantities = [q for q in quantities if q.low is not None and q.high is not None and q.unit == named[0].unit
+                      and math.isclose(q.low, named[0].low or 0.0, rel_tol=1e-9)
+                      and math.isclose(q.high, named[0].high, rel_tol=1e-9)]
     if len(quantities) != 1:
         return None
     quantity = quantities[0]
+    if (req.operator in {"<=", ">="} and quantity.dim == "percent" and quantity.high is not None
+            and quantity.reason == "tolerance has no nominal value" and quantity.low == -quantity.high):
+        # "Voltage regulation +/- 0.5%" against "2% maximum": the size of a symmetric tolerance is the
+        # value compared. An "=" requirement still needs a nominal and goes to a person.
+        # Limit: trusts the model that the tolerance is the requirement's property, not a tolerance on another value.
+        cite = _checked(candidate.model_copy(update={"value": f"{quantity.high:g}", "unit": "%"}), doc, pages)
+        complies, how = _compare(req, quantity.high)
+        required = _scalar(req.value, req.unit, target)
+        return complies, f"document states +/-{quantity.high:g} %; required {how} {required:g} %", cite
     ratings = quantity.extra.get("hz_set")
     if (req.operator == "=" and quantity.dim == "frequency" and ratings
             and any(q.extra.get("hz_set") == ratings for line in candidate.quote.splitlines()
@@ -753,6 +768,20 @@ def _option_section(lines: list[str], index: int) -> bool:
     return False
 
 
+# A value that only affirms ("yes", "provided") names no property, so it cannot support a reading.
+_BARE_VALUES = _support_terms("yes true provided included standard required supplied furnished applicable", min_len=1)
+
+
+def _value_stated(req: Requirement, quote: str) -> bool:
+    """The spec's own value ("mineral oil", "diesel") is printed, not negated, in the verified quote."""
+    terms = _expanded(_support_terms(req.value or "") - _GENERIC_PROPERTY_TERMS)
+    if not terms or terms <= _BARE_VALUES or not terms <= _expanded(_support_terms(quote, min_len=1)):
+        return False
+    text = docs.norm(quote)
+    return not any(docs.negated(quote, word.start()) for word in re.finditer(r"[a-z]+", text)
+                   if _expanded(_support_terms(word[0], min_len=1)) & terms)
+
+
 def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
     """Require property support and unqualified scope for a model's positive words reading."""
     if req.kind != "words" or finding.verdict != "complies" or finding.decided_by != "model":
@@ -770,7 +799,7 @@ def _words_support(req: Requirement, finding: Finding, pages: list[str]) -> Find
           or any(_option_section(lines, first) for _, _, first, _ in rows)):
         reason = "offered as an option; confirm it is in the quoted scope"
     else:
-        if _property_support(req, quote)[0]:
+        if _property_support(req, quote)[0] or _value_stated(req, quote):
             return finding
         reason = f"the cited text does not state {property_name}; check it"
     return _human(req, finding.doc, reason, "model").model_copy(update={"evidence": cite})
