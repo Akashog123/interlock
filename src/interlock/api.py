@@ -5,7 +5,7 @@ HTTP API for the review UI. Same service layer as MCP; serves the built UI from 
     interlock ui            # http://127.0.0.1:8770
 
 Endpoints (JSON unless stated):
-    GET  /api/config                       provider, model, whether a key is set (never the key)
+    GET  /api/config                       provider, model, whether a key is set (never the key), private mode
     GET  /api/runs                         saved project runs (folders under INTERLOCK_RUNS with summary.json)
     GET  /api/runs/{run}                   {"summary", "steps": {file stem: tool output}, "reviews": [...]}
     POST /api/runs                         {"manifest": path, "name": run name} -> starts run_project in the background
@@ -132,7 +132,8 @@ class LocalRequests(BaseHTTPMiddleware):
 async def config(_: Request) -> JSONResponse:
     model = LLM()
     return JSONResponse({"provider": model.provider, "model": model.model, "key_set": bool(model.api_key),
-                         "offline": model.settings.get("INTERLOCK_OFFLINE") == "1"})
+                         "offline": model.settings.get("INTERLOCK_OFFLINE") == "1",
+                         "private": settings_config.private()})
 
 
 async def runs(_: Request) -> JSONResponse:

@@ -178,6 +178,12 @@ def test_config_never_returns_the_key(client, monkeypatch):
     assert "sk-secret-value" not in body and '"key_set":true' in body.replace(" ", "")
 
 
+@pytest.mark.parametrize("value,expected", [("1", True), ("0", False)])
+def test_config_reports_private_mode(client, monkeypatch, value, expected):
+    monkeypatch.setenv("INTERLOCK_PRIVATE", value)
+    assert client.get("/api/config").json()["private"] is expected
+
+
 def test_runs_and_run_detail(client):
     runs = client.get("/api/runs").json()
     assert runs[0]["id"] == "demo" and runs[0]["project"] == "ours_spec"
