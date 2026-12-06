@@ -493,6 +493,29 @@ def test_link_direction_and_unsupported_pairs() -> None:
     assert rules.check_interfaces([package("a", "feeder"), board()], []) == []
 
 
+def test_declared_link_without_rule_is_not_screened() -> None:
+    msb, ups = package("msb1", "switchboard"), package("ups1", "ups")
+    outputs = rules.check_interfaces([msb, ups], [caller(msb, ups)])
+    assert len(outputs) == 1
+    row = outputs[0]
+    assert row.rule == "not_screened" and row.state == "INDETERMINATE"
+    assert row.confidence == pytest.approx(0.95) and row.inputs == []
+    assert "switchboard -> ups" in row.needs[0]
+
+
+def test_reversed_supported_link_hints_direction() -> None:
+    source, load = transformer(), board()
+    outputs = rules.check_interfaces([source, load], [caller(load, source)])
+    assert outputs[0].needs == [rules.LINK_NEED]
+    extra = [row for row in outputs if row.rule == "not_screened"]
+    assert len(extra) == 1 and extra[0].from_package == "board" and extra[0].to_package == "source"
+    assert "declare the link that way" in extra[0].needs[0]
+
+
+def test_undeclared_unsupported_pair_stays_silent() -> None:
+    assert rules.check_interfaces([package("a", "feeder"), board()], []) == []
+
+
 def test_ambiguous_package_identifiers() -> None:
     source, load = transformer(), board()
     load.package = source.package
@@ -525,6 +548,9 @@ def test_every_dispatch_pair_runs_without_exception(source_kind: str, load_kind:
     matched = [item for item in outputs if item.from_package == "source" and item.to_package == "load"]
     assert [item.rule for item in matched] == rules.RULES_FOR[(source_kind, load_kind)]
     assert all(item.state == "INDETERMINATE" for item in matched)
+    reverse = [item for item in outputs if item.from_package == "load" and item.to_package == "source"]
+    if (load_kind, source_kind) not in rules.RULES_FOR:
+        assert len(reverse) == 1 and reverse[0].rule == "not_screened"
 
 
 @pytest.mark.parametrize(("rule", "pair", "name", "state"), [

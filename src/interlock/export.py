@@ -34,6 +34,7 @@ _RULES = {
     "chiller_feeder": "Check feeder ampacity and overcurrent protection against the chiller ratings; Max Fuse permits fuses only; chiller short-circuit rating not checked",
     "generator_ats": "Screen ATS ratings; convert X″d to generator kVA base, then -10%; unknown base: lower bound, below rating: needs basis; WCR basis and utility-side fault current not checked",
     "ground_fault": "Confirm ground-fault protection of equipment on the main, or the exception that applies",
+    "not_screened": "No Interlock rule covers this equipment pair; an engineer checks the connection",
 }
 _COLORS = {
     "complies": "C6EFCE", "PASS": "C6EFCE",
