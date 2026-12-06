@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { buildManifest, emptyDraft, newPackage, replacePackage, runName, slug } from './project.ts'
+import demo from '../../../examples/demo/project.json' with { type: 'json' }
+import { buildManifest, emptyDraft, newBid, newPackage, replacePackage, runName, slug } from './project.ts'
 import type { ProjectDraft } from './project.ts'
 
 const spec = { file: 'a1_Spec 26.pdf', name: 'Spec 26.pdf', pages: 40, empty_pages: [] }
@@ -63,3 +64,34 @@ for (const name of ['msb 1', 'x/../y', '..', 'a'.repeat(41)]) {
   assert.ok(buildManifest(draft).problems.some(p => p.includes('letters, digits')), name)
 }
 console.log('Package name rule matches the server.')
+
+// Bids and revised spec in the manifest (same shape as the demo project.json).
+const bidSheet = (file: string, pages = 1) => ({ file, name: file, pages, empty_pages: [] as number[] })
+const withBids = ready()
+withBids.spec = { file: 'ours_spec.pdf', name: 'ours_spec.pdf', pages: 6, empty_pages: [] }
+withBids.first = '1'; withBids.last = '6'
+withBids.revisedSpec = bidSheet('ours_spec_rev1.pdf')
+withBids.bidPackage = 't1'
+withBids.bids = [
+  { ...newBid(), bidder: 'A', upload: bidSheet('ours_bid_a.pdf'), price: '412000', currency: 'USD', pricePage: '1', priceQuote: 'Total Bid Price: USD 412,000', leadMin: '30', leadMax: '38', leadPage: '1', leadQuote: 'Lead time: 30 to 38 weeks after approved submittals', leadBasis: 'approval' },
+  { ...newBid(), bidder: 'B', upload: bidSheet('ours_bid_b.pdf'), price: '398500', currency: 'USD', pricePage: '1', priceQuote: 'Total Bid Price: USD 398,500', leadMin: '44', leadMax: '52', leadPage: '1', leadQuote: 'Lead time: 44 to 52 weeks after approved submittals', leadBasis: 'approval' },
+]
+const bidManifest = buildManifest(withBids).manifest!
+assert.deepEqual(bidManifest.changes, demo.changes.slice(0, 1))
+assert.deepEqual(bidManifest.bids, { package: demo.bids.package, bids: demo.bids.bids.slice(0, 2) })
+assert.ok(!('bids' in buildManifest(ready()).manifest!))
+
+const bidProblems = ready()
+bidProblems.bidPackage = 't1'
+bidProblems.bids = [
+  { ...newBid(), bidder: 'A', upload: sheet('a.pdf'), price: '1', currency: 'USD', pricePage: '9', priceQuote: 'x' },
+  { ...newBid(), bidder: 'A', upload: sheet('b.pdf'), price: '2', currency: 'USD', pricePage: '1', priceQuote: 'y' },
+  { ...newBid(), bidder: 'C', upload: sheet('c.pdf'), price: '1', currency: 'USD', pricePage: '1', priceQuote: 'z'.repeat(301), leadMin: '10' },
+]
+assert.deepEqual(buildManifest(bidProblems).problems, [
+  'A: price page must be within 1 to 2.', 'A: another bid has the same supplier name.',
+  'C: price quote must be at most 300 characters.',
+  'C: lead time needs a minimum and a maximum in weeks, minimum first.',
+  'C: lead-time page must be within 1 to 2.', 'C: copy the lead-time line from the bid.',
+])
+console.log('Bid manifest shape and validation match the server.')

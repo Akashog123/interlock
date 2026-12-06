@@ -6,8 +6,8 @@ import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { removeUpload, startProject, uploadPdf } from '../api/client.ts'
 import { elapsed } from '../domain/derive.ts'
-import { buildManifest, emptyDraft, newPackage, packageTypes, replacePackage, runName, stamp, typeNames } from '../domain/project.ts'
-import type { PackageDraft, PackageType, ProjectDraft, Upload } from '../domain/project.ts'
+import { buildManifest, currencies, emptyDraft, newBid, newPackage, packageTypes, replacePackage, runName, stamp, typeNames } from '../domain/project.ts'
+import type { BidDraft, PackageDraft, PackageType, ProjectDraft, Upload } from '../domain/project.ts'
 import { PageHeader } from '../components/page-header.tsx'
 import { ErrorState } from '../components/states.tsx'
 import { Button } from '../components/ui/button.tsx'
@@ -96,6 +96,49 @@ function PackageCard({ value, index, folder, onChanged, onRemove }: {
   </div>
 }
 
+function BidCard({ value, index, folder, onChanged, onRemove }: {
+  value: BidDraft; index: number; folder: string; onChanged: (next: BidDraft) => void; onRemove: () => void
+}) {
+  const set = (patch: Partial<BidDraft>) => onChanged({ ...value, ...patch })
+  return <div className="grid gap-4 rounded-md border p-4">
+    <div className="flex items-center justify-between gap-3">
+      <h3>{value.bidder.trim() || `Bid ${index + 1}`}</h3>
+      <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove bid ${index + 1}`}><Trash2 />Remove</Button>
+    </div>
+    <div className="grid gap-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
+      <Field label="Supplier name">{id =>
+        <Input id={id} value={value.bidder} maxLength={80} onChange={event => set({ bidder: event.target.value })} />}</Field>
+      <PdfPicker label="Bid PDF" folder={folder} value={value.upload} onChanged={upload => set({ upload })}
+        hint="Priced bid for the chosen package." />
+      <Field label="Price">{id =>
+        <Input id={id} inputMode="decimal" value={value.price} onChange={event => set({ price: event.target.value })} />}</Field>
+      <Field label="Currency">{id =>
+        <NativeSelect id={id} value={value.currency} onChange={event => set({ currency: event.target.value })}>
+          {currencies.map(code => <option key={code} value={code}>{code}</option>)}
+        </NativeSelect>}</Field>
+      <Field label="Price page" hint="Page where the total appears.">{id =>
+        <Input id={id} inputMode="numeric" value={value.pricePage} disabled={!value.upload} onChange={event => set({ pricePage: event.target.value })} />}</Field>
+      <Field label="Price quote" hint="Exact line from the bid, up to 300 characters.">{id =>
+        <Input id={id} value={value.priceQuote} maxLength={300} onChange={event => set({ priceQuote: event.target.value })} />}</Field>
+    </div>
+    <details className="group">
+      <summary className="cursor-pointer text-sm text-muted-foreground">Lead time (optional)</summary>
+      <div className="grid gap-4 pt-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
+        <Field label="Lead time, min weeks">{id => <Input id={id} inputMode="decimal" value={value.leadMin} onChange={event => set({ leadMin: event.target.value })} />}</Field>
+        <Field label="Lead time, max weeks">{id => <Input id={id} inputMode="decimal" value={value.leadMax} onChange={event => set({ leadMax: event.target.value })} />}</Field>
+        <Field label="Lead time page">{id => <Input id={id} inputMode="numeric" value={value.leadPage} disabled={!value.upload} onChange={event => set({ leadPage: event.target.value })} />}</Field>
+        <Field label="Lead time quote">{id => <Input id={id} value={value.leadQuote} maxLength={300} onChange={event => set({ leadQuote: event.target.value })} />}</Field>
+        <Field label="Counts from">{id =>
+          <NativeSelect id={id} value={value.leadBasis} onChange={event => set({ leadBasis: event.target.value })}>
+            <option value="unknown">Not stated</option>
+            <option value="approval">Approval</option>
+            <option value="order">Order</option>
+          </NativeSelect>}</Field>
+      </div>
+    </details>
+  </div>
+}
+
 export default function NewProject({ onOpened }: { onOpened: (id: string) => void }) {
   const { refresh } = useAppData()
   const [folder] = useState(uploadFolder)
@@ -138,6 +181,9 @@ export default function NewProject({ onOpened }: { onOpened: (id: string) => voi
           <Field label="Last page">{id =>
             <Input id={id} inputMode="numeric" value={draft.last} disabled={!draft.spec} onChange={event => update({ last: event.target.value })} />}</Field>
         </div>
+        <PdfPicker label="Revised spec (optional)" folder={folder} value={draft.revisedSpec}
+          onChanged={revisedSpec => update({ revisedSpec })}
+          hint="A later issue of the spec; bid leveling can list gaps against what the bids used." />
       </Card>
 
       <Card className="grid gap-4">
@@ -176,6 +222,22 @@ export default function NewProject({ onOpened }: { onOpened: (id: string) => voi
           onClick={() => update({ links: [...draft.links, { from: names[0] ?? '', to: names[1] ?? '' }] })}><Plus />Add connection</Button>
       </Card>
 
+      <Card className="grid gap-4">
+        <CardHeader title="Bids (optional)" className="mb-0" meta={<span>Priced bids for one package; Interlock levels them after submittal checks</span>} />
+        <Field label="Package">{id =>
+          <NativeSelect id={id} value={draft.bidPackage} onChange={event => update({ bidPackage: event.target.value })}>
+            <option value="">Choose…</option>
+            {names.map(name => <option key={name} value={name}>{name}</option>)}
+          </NativeSelect>}</Field>
+        {draft.bids.map((b, index) => <BidCard key={b.id} value={b} index={index} folder={folder}
+          onChanged={next => update({ bids: draft.bids.map((row, i) => i === index ? next : row) })}
+          onRemove={() => {
+            if (b.upload) void removeUpload(folder, b.upload.file)
+            update({ bids: draft.bids.filter((_, i) => i !== index) })
+          }} />)}
+        <Button className="justify-self-start" onClick={() => update({ bids: [...draft.bids, newBid()] })}><Plus />Add bid</Button>
+      </Card>
+
       <Card className="grid gap-3">
         {problems.length > 0 && <div role="alert" className="grid gap-1">
           <p className="font-medium">Fix these before running:</p>
@@ -187,7 +249,7 @@ export default function NewProject({ onOpened }: { onOpened: (id: string) => voi
           <p className="text-xs text-muted-foreground">A live model reads each document; expect about a minute per 10 pages. The results open when the run ends.</p>
           {pollError && <ErrorState error={pollError} onRetry={retryPoll} />}
         </div> : <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">Bid leveling takes priced bids with their quotes: use a project manifest or Amber over MCP (README, "Project manifest").</p>
+          <p className="text-xs text-muted-foreground">Fill in bids above to run bid leveling on this upload; quotes are verified on the server before any award.</p>
           <Button variant="primary" onClick={() => { void run() }}>Run project</Button>
         </div>}
       </Card>
