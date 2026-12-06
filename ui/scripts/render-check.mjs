@@ -34,7 +34,7 @@ globalThis.document = { createElement: () => ({ style: {} }) }
 globalThis.matchMedia = () => ({ matches: false })
 const folder = resolve(process.env.UI_REFERENCE ?? 'fixtures/demo_run')
 const steps = Object.fromEntries(readdirSync(folder)
-  .filter(name => name.endsWith('.json') && name !== 'summary.json' && name !== 'open_items.json')
+  .filter(name => name.endsWith('.json') && name !== 'summary.json' && name !== 'open_items.json' && name !== 'owners.json')
   .map(name => [name.slice(0, -5), JSON.parse(readFileSync(resolve(folder, name), 'utf8'))]))
 // Expected values come from the recording itself: model answers vary between recordings.
 const revisedFault = steps.changes_1.rerun.find(r => r.rule === 'fault_duty')

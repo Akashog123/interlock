@@ -284,11 +284,13 @@ def to_xlsx(
     if people:
         _sheet(book, "Needs a person", ["source sheet", "item", "state", "what to check"], people)
     if open_items is not None:
-        rows = [[i["tool"], i["item"], i["reason"], i["doc"], i["page"], i["quote"], i["last_decision"]]
+        rows = [[i["tool"], i["item"], i["reason"], i["doc"], i["page"], i["quote"],
+                 i.get("owner", ""), i.get("evidence_needed", ""), i.get("release_consequence", ""),
+                 i["last_decision"]]
                 for i in open_items] or [["", "No open decisions", "Every item that needed a person is resolved.",
-                                          "", None, "", ""]]
+                                          "", None, "", "", "", "", ""]]
         _sheet(book, "Open decisions", ["where", "item", "why it needs a person", "document", "page", "quote",
-                                        "latest decision"], rows)
+                                        "owner", "evidence needed", "release consequence", "latest decision"], rows)
         book.move_sheet("Open decisions", offset=-book.sheetnames.index("Open decisions"))
     book.save(path)
     book.close()

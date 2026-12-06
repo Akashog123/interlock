@@ -584,7 +584,7 @@ def reference_run(tmp_path):
     folder = tmp_path / "runs" / "ref"
     folder.mkdir(parents=True)
     for path in REFERENCE.glob("*.json"):
-        if path.name != "open_items.json":
+        if path.name not in {"open_items.json", "owners.json"}:
             (folder / path.name).write_bytes(path.read_bytes())
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     summary["paths"] = []  # the copy keeps every file; an empty list means "show all"

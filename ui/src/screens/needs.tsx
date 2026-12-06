@@ -14,6 +14,7 @@ import { listRow } from '../lib/list-row.ts'
 import { PageHeader } from '../components/page-header.tsx'
 import { ExportReport } from '../components/export-report.tsx'
 import { EmptyState, ErrorState } from '../components/states.tsx'
+import { Badge } from '../components/ui/badge.tsx'
 import { Button } from '../components/ui/button.tsx'
 import { Card, CardHeader } from '../components/ui/card.tsx'
 import { Dialog } from '../components/ui/dialog.tsx'
@@ -31,11 +32,14 @@ function Item({ run, item, onReviewed }: { run: RunData; item: OpenItem; onRevie
   }
   return <Card className="grid gap-3" aria-label="Selected decision">
     <CardHeader title={<span className="[overflow-wrap:anywhere]">{item.title}</span>} className="mb-0" />
-    <p className="text-xs text-muted-foreground">{item.where} · {item.tool}</p>
+    <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">{item.where} · {item.tool}
+      <Badge tone="neutral" className="capitalize">{item.owner}</Badge></p>
     {item.cite ? <Quote cite={item.cite} />
       : <div className="grid gap-2">{item.doc && <FileRef doc={item.doc} />}
         <p className="text-xs text-muted-foreground">No page evidence was attached to this hand-off.</p></div>}
     <div className="grid gap-2"><h3>Why it needs a person</h3><p>{item.reason}</p></div>
+    {item.evidence_needed && <div className="grid gap-2"><h3>Evidence needed</h3><p>{item.evidence_needed}</p></div>}
+    {item.release_consequence && <div className="grid gap-2"><h3>Release consequence</h3><p>{item.release_consequence}</p></div>}
     {needs.length > 0 && <div className="grid gap-2">
       <h3>What to check</h3>
       <ul className="list-disc space-y-1 pl-4">{needs.map((text, index) => <li key={index}>{text}</li>)}</ul>
@@ -110,7 +114,10 @@ export default function Needs({ run, query, onReviewed }: {
             onClick={() => { rememberScroll() }}>
             <span className="flex min-w-0 items-baseline justify-between gap-2">
               <span className="min-w-0 truncate font-medium" title={item.title}>{item.title}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{item.tool}</span>
+              <span className="flex shrink-0 items-center gap-2">
+                <Badge tone="neutral" className="capitalize">{item.owner}</Badge>
+                <span className="text-xs text-muted-foreground">{item.tool}</span>
+              </span>
             </span>
             <span className="truncate text-xs text-muted-foreground">{item.reason}</span>
           </a>)}</div>}

@@ -42,6 +42,39 @@ def _change_steps(steps: dict[str, Step]) -> list[str]:
     return numbered or (["changes"] if "changes" in steps else [])
 
 
+def _route(item: dict[str, Any], row: Step | None) -> dict[str, str]:
+    """Hard-coded owner queue; strings use only fields already on the saved step output."""
+    tool, where = item["tool"], item.get("where", "")
+    owner, evidence, release = "engineer", "", ""
+    row = row or {}
+    if tool == "Dates":
+        owner = "buyer"
+        evidence = "supplier-confirmed lead time"
+        if row.get("submit_by"):
+            release = f"order-by {row['submit_by']}"
+    elif tool == "Bids" and where == "Award":
+        owner = "buyer"
+        release = "award held"
+    elif tool == "Interfaces":
+        evidence = "fault study / coordination study confirming inputs"
+        if row.get("from_package") and row.get("to_package"):
+            release = f"blocks release of {row['from_package']}→{row['to_package']}"
+    elif tool in ("Compliance", "Bids"):
+        verdict = str(row.get("verdict") or "")
+        if verdict == "missing":
+            owner = "supplier"
+            quote = str(row.get("requirement_quote") or "").strip()
+            if quote:
+                evidence = f"document page showing {quote}"
+        elif verdict == "deviates":
+            evidence = "accept or reject deviation; supplier deviation statement"
+        if tool == "Compliance" and (pkg := str(row.get("package") or "").strip()):
+            release = f"blocks submittal approval for {pkg}"
+        elif tool == "Bids" and verdict in ("missing", "deviates") and (bidder := str(row.get("bidder") or "").strip()):
+            release = f"blocks award to {bidder}"
+    return {"owner": owner, "evidence_needed": evidence, "release_consequence": release}
+
+
 def latest_interfaces(steps: dict[str, Step]) -> list[Step]:
     """The screens as they stand after every revision; a screen with an unverified input cannot pass."""
     def key(row: Step) -> str:
@@ -69,35 +102,42 @@ def review_items(steps: dict[str, Step]) -> list[dict[str, Any]]:
     finding_groups: dict[str, tuple[str, ...]] = {}
     bidders = _bidder_by_doc(steps)
 
-    def need(key: str, tool: str, where: str, item: str, reason: str, cite: Step | None = None) -> None:
+    specs = {r["id"]: r for r in (steps.get("extract") or {}).get("requirements", []) if isinstance(r, dict) and r.get("id")}
+
+    def need(key: str, tool: str, where: str, item: str, reason: str, cite: Step | None = None,
+             route_row: Step | None = None) -> None:
         cite = cite or {}
         items[key] = {"key": key, "tool": tool, "where": where, "item": item, "reason": reason,
                       "doc": _name(cite.get("doc")), "page": cite.get("page"), "quote": cite.get("quote", "")}
+        items[key] |= _route(items[key], route_row)
 
-    def finding_item(row: Step, key: str, tool: str, bidder: str | None = None) -> None:
+    def finding_item(row: Step, key: str, tool: str, bidder: str | None = None, package: str | None = None) -> None:
         actions = [action for action in (row.get("needs") or []) if action.strip()]
         if row.get("verdict") in ("deviates", "needs_human") or (row.get("verdict") == "missing" and actions):
-            need(key, tool, f"{_name(row.get('doc'))} · {row.get('requirement_id')}",
-                 f"{row.get('requirement_id')}: {row.get('verdict')}", row.get("reason", ""), row.get("evidence"))
             doc = str(row.get("doc") or "")
             supplier = bidder or bidders.get(doc)
             identity = ("bidder", supplier) if supplier else ("document", doc)
             finding_groups[key] = (*identity, str(row.get("requirement_id") or ""))
+            req = specs.get(str(row.get("requirement_id") or ""), {})
+            need(key, tool, f"{_name(row.get('doc'))} · {row.get('requirement_id')}",
+                 f"{row.get('requirement_id')}: {row.get('verdict')}", row.get("reason", ""), row.get("evidence"),
+                 {**row, "bidder": supplier, "package": package, "requirement_quote": req.get("quote")})
             if actions:
                 items[key]["needs"] = actions
 
     submitted: list[Step] = []
     for step, data in steps.items():
         if step.startswith("submittal_") and isinstance(data, dict):
+            pkg = (data.get("package") or {}).get("package")
             for row in data.get("findings", []):
                 submitted.append(row)
-                finding_item(row, f"finding:{step}:{row.get('requirement_id')}", "Compliance")
+                finding_item(row, f"finding:{step}:{row.get('requirement_id')}", "Compliance", package=pkg)
     for row in latest_interfaces(steps):
         if row.get("state") != "PASS":
             cite = next((i["cite"] for i in row.get("inputs", []) if i.get("cite", {}).get("verified")), None)
             need(f"interface:{row['rule']}:{row['from_package']}->{row['to_package']}", "Interfaces",
                  f"{row['from_package']} -> {row['to_package']}", f"{row['rule'].replace('_', ' ')}: {row['state']}",
-                 row.get("action") or "; ".join(row.get("needs", [])) or "Confirm the screening inputs.", cite)
+                 row.get("action") or "; ".join(row.get("needs", [])) or "Confirm the screening inputs.", cite, row)
     for step in _change_steps(steps):
         change = steps.get(step) or {}
         if change.get("error"):
@@ -135,7 +175,7 @@ def review_items(steps: dict[str, Step]) -> list[dict[str, Any]]:
     for row in sorted(date_rows, key=lambda r: r.get("rank") if isinstance(r.get("rank"), int) else float("inf")):
         if row.get("state") != "on_track":
             need(f"dates:{row['item']}", "Dates", row["item"], f"{row['item']}: {row.get('state')}",
-                 row.get("action") or "not computed")
+                 row.get("action") or "not computed", route_row=row)
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for key, item in items.items():
         groups.setdefault(finding_groups.get(key, (key,)), []).append(item)
