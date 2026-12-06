@@ -319,6 +319,9 @@ def _requirements(proposal: ProposedRequirement, item: TextUnit, pages: list[str
         return reject("quote exceeds 300 characters")
     cite = Cite(doc=result.doc, page=item.page, quote=proposal.quote)
     checked = evidence.check_cite(cite, pages)
+    if checked.reason == evidence.OCR_PAGE:
+        # Found by OCR: the person gets the quote to look for on the page image.
+        return reject(f'{checked.reason}: "{proposal.quote[:120]}"')
     if not checked.ok or checked.page != item.page:
         return reject(checked.reason)
     if proposal.standard and not docs.on_page(proposal.standard, proposal.quote):
@@ -473,6 +476,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
         result.first_page, result.last_page = first, last
         result.coverage.empty_pages = [n for n in docs.empty_pages(pages) if first <= n <= last]
         result.needs_human.extend(f"Page {n} has no usable text layer" for n in result.coverage.empty_pages)
+        result.coverage.ocr_pages = [n for n in sorted(docs.ocr_pages(doc)) if first <= n <= last]
         cleaned, open_note = _without_notes(pages)
         if open_note:
             result.needs_human.append("An editor note block has no closing asterisk line")

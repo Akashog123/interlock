@@ -18,6 +18,7 @@ class CiteCheck:
     reason: str
     needs_human: bool = False
     page_corrected: bool = False
+    ocr: bool = False  # the page text came from OCR; a person confirms it on the page image
 
 
 def numbers(q: units.Quantity) -> list[float]:
@@ -133,9 +134,17 @@ def _contains(quote: str, value: str, unit: str | None, page_text: str | None = 
     return False
 
 
+OCR_PAGE = "page was read by OCR: confirm the quote and number on the page image"
+
+
 def check_cite(cite: Cite, pages: list[str], value: str | None = None,
-               unit: str | None = None, section: tuple[int, int] | None = None) -> CiteCheck:
-    """Verify quote, page, value and section in that order, without guessing."""
+               unit: str | None = None, section: tuple[int, int] | None = None,
+               ocr: bool = False) -> CiteCheck:
+    """Verify quote, page, value and section in that order, without guessing.
+
+    A quote on a page read by OCR is checked the same way and then goes to a person: OCR can drop
+    a "not" or read a 6 as an 8. Only a caller that hands every such result to a person passes
+    ocr=True, and then gets ok with `ocr` set."""
     def reject(reason: str, page: int | None = cite.page) -> CiteCheck:
         return CiteCheck(False, page, reason, needs_human=True)
 
@@ -183,8 +192,11 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
                     return reject("value is negated in its sentence on the page", page)
     if section is not None and not section[0] <= page <= section[1]:
         return reject("outside the section for this package", page)
+    read_by_ocr = page in docs.ocr_pages(cite.doc)
+    if read_by_ocr and not ocr:
+        return reject(OCR_PAGE, page)
     return CiteCheck(True, page, "page_corrected: quote found on another page" if corrected
-                     else "quote verified", page_corrected=corrected)
+                     else "quote verified", page_corrected=corrected, ocr=read_by_ocr)
 
 
 # CSI MasterFormat section numbers consist of three two-digit groups.

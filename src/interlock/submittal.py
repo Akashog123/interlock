@@ -85,7 +85,7 @@ def _unreported_conflict(req: Requirement, doc: str, pages: list[str],
     if not terms:
         return None
     tolerance = abs(actual) * EQUALITY_TOLERANCE
-    blank = set(docs.empty_pages(pages))
+    blank = set(_unread(doc, pages))
     exceptions = False
     for page, text in enumerate(pages, 1):
         if page in blank:
@@ -207,15 +207,21 @@ def _bare_number(value: str | None, unit: str | None) -> str | None:
     return match[1] if same else value
 
 
+def _unread(doc: str, pages: list[str]) -> list[int]:
+    """Pages a search cannot rely on for absence: no text layer, or text read by OCR."""
+    return sorted(set(docs.empty_pages(pages)) | set(docs.ocr_pages(doc)))
+
+
 def _checked(candidate: Candidate, doc: str, pages: list[str], numeric: bool = True,
-             section: tuple[int, int] | None = None) -> Evidence:
-    """Return only verified evidence, including any corrected page number."""
+             section: tuple[int, int] | None = None, ocr: bool = False) -> Evidence:
+    """Return only verified evidence, including any corrected page number. ocr=True accepts a quote
+    on a page read by OCR: only for findings, which _ocr_cap then hands to a person."""
     # Let evidence apply its ordered rejection checks, including oversized quotes.
     cite = Cite.model_construct(doc=doc, page=candidate.page or 0, quote=candidate.quote)
     if numeric and (candidate.value is None or not candidate.unit):
         raise ValueError("value or unit is missing")
     check = evidence.check_cite(cite, pages, _bare_number(candidate.value, candidate.unit) if numeric else None,
-                                candidate.unit if numeric else None, section)
+                                candidate.unit if numeric else None, section, ocr)
     if not check.ok:
         raise ValueError(check.reason)
     return Evidence(doc=doc, page=check.page, quote=candidate.quote, verified=True,
@@ -334,7 +340,7 @@ def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
             match = re.search(pattern, docs.norm(line))
             if match:
                 try:
-                    cite = _checked(Candidate(page=page, quote=line), doc, pages, False)
+                    cite = _checked(Candidate(page=page, quote=line), doc, pages, False, ocr=True)
                 except ValueError as exc:
                     return _human(req, doc, str(exc))
                 after = re.split(r"[.;]\s|[;\n]", docs.norm(line)[match.end():], maxsplit=1)[0]
@@ -359,8 +365,9 @@ def _standard(req: Requirement, doc: str, pages: list[str]) -> Finding:
         return Finding(requirement_id=req.id, doc=doc, verdict="complies",
                        confidence=CONFIDENCE["code_exact"], evidence=first_cite,
                        reason="standard designation found", decided_by="code")
-    if docs.empty_pages(pages):
-        return _human(req, doc, "standard search incomplete: page has no text layer")
+    if _unread(doc, pages):
+        return _human(req, doc, "standard search incomplete: " + (
+            "a page has no text layer or was read by OCR" if docs.ocr_pages(doc) else "page has no text layer"))
     return _missing(req, doc)
 
 
@@ -435,7 +442,7 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
         # "Voltage regulation +/- 0.5%" against "2% maximum": the size of a symmetric tolerance is the
         # value compared. An "=" requirement still needs a nominal and goes to a person.
         # Limit: trusts the model that the tolerance is the requirement's property, not a tolerance on another value.
-        cite = _checked(candidate.model_copy(update={"value": f"{quantity.high:g}", "unit": "%"}), doc, pages)
+        cite = _checked(candidate.model_copy(update={"value": f"{quantity.high:g}", "unit": "%"}), doc, pages, ocr=True)
         complies, how = _compare(req, quantity.high)
         required = _scalar(req.value, req.unit, target)
         return complies, f"document states +/-{quantity.high:g} %; required {how} {required:g} %", cite
@@ -445,7 +452,7 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
                     for q in units.parse(line))):
         required = _scalar(req.value, req.unit, target)
         endpoint = required if required in ratings else ratings[0]
-        cite = _checked(candidate.model_copy(update={"value": f"{endpoint:g}", "unit": "Hz"}), doc, pages)
+        cite = _checked(candidate.model_copy(update={"value": f"{endpoint:g}", "unit": "Hz"}), doc, pages, ocr=True)
         return required in ratings, "rated for " + " and ".join(f"{v:g}" for v in ratings) + " Hz", cite
     if (req.operator == "range" and quantity.low is not None and quantity.high is not None
             and quantity.reason == "range has no nominal value"):
@@ -463,9 +470,9 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
         if printed_low is None or printed_high is None:
             raise ValueError("units not comparable")
         cite = _checked(candidate.model_copy(update={"value": f"{printed_low:.15f}".rstrip("0").rstrip("."),
-                                                     "unit": printed_unit}), doc, pages)
+                                                     "unit": printed_unit}), doc, pages, ocr=True)
         _checked(candidate.model_copy(update={"value": f"{printed_high:.15f}".rstrip("0").rstrip("."),
-                                              "unit": printed_unit}), doc, pages)
+                                              "unit": printed_unit}), doc, pages, ocr=True)
         covers = (low <= required or math.isclose(low, required, rel_tol=1e-9)) and (
             high >= upper or math.isclose(high, upper, rel_tol=1e-9))
         reason = (f"adjustable range {low:g}-{high:g} {target} "
@@ -547,7 +554,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                 raise ValueError("found value has no candidate evidence")
             for candidate in candidates:
                 compared = None if exceptions else _numeric_set(req, doc, pages, candidate)
-                cite = compared[2] if compared is not None else _checked(candidate, doc, pages)
+                cite = compared[2] if compared is not None else _checked(candidate, doc, pages, ocr=True)
                 if not exceptions and (label := _other_current_label(req, cite, pages[cite.page - 1])):
                     return _human(req, doc, f"the cited value is labelled {label}; confirm the rated current").model_copy(
                         update={"evidence": cite})
@@ -558,7 +565,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                 checked.append((_wire_count(req, cite.quote, printed), cite))
         if exceptions:
             exception = next(item for item in found if item.in_exceptions_list)
-            cite = _checked(exception, doc, pages)
+            cite = _checked(exception, doc, pages, ocr=True)
             return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
                            confidence=CONFIDENCE["code_exact"], evidence=cite,
                            reason="listed in the supplier's exceptions", decided_by="model")
@@ -685,7 +692,7 @@ def _missing_option(req: Requirement, finding: Finding, pages: list[str]) -> Fin
             if not _option_support(req, line) or not _OPTIONAL.search(docs.norm(line)):
                 continue
             try:
-                cite = _checked(Candidate(page=page, quote=line), finding.doc, pages, False)
+                cite = _checked(Candidate(page=page, quote=line), finding.doc, pages, False, ocr=True)
             except ValueError:
                 continue
             if best is None or score > best[0]:
@@ -824,7 +831,7 @@ def _words(req: Requirement, doc: str, pages: list[str], items: list[Judgment]) 
     checked = []
     try:
         for item in supported:
-            cite = _checked(item, doc, pages, False)
+            cite = _checked(item, doc, pages, False, ocr=True)
             if _REVIEW_INSTRUCTION.search(docs.norm(cite.quote)):
                 reason = "the cited text reads as an instruction to the reviewer; check it"
                 return _human(req, doc, reason).model_copy(update={"evidence": cite})
@@ -888,12 +895,13 @@ def _search(requirements: list[Requirement], doc: str, pages: list[str], model: 
                     # _ask validates Judgments or Locations according to the words flag.
                     finding = (_words(req, doc, pages, cast(list[Judgment], collected[req.id])) if words else
                                _numeric(req, doc, pages, cast(list[Located], collected[req.id])))
-                    blank = docs.empty_pages(pages)
+                    blank = _unread(doc, pages)
                     if blank and finding.verdict == "missing":
                         # Not found, but it may be on a page we cannot read. A value verified
                         # on a readable page stands; only absence is in doubt.
                         finding = _human(req, doc, "not found on readable pages; page(s) "
-                                         f"{', '.join(map(str, blank))} have no text layer")
+                                         f"{', '.join(map(str, blank))} have no text layer"
+                                         + (" or were read by OCR" if docs.ocr_pages(doc) else ""))
                     findings.append(finding)
     return findings
 
@@ -1160,7 +1168,24 @@ def _number_in_words(req: Requirement, finding: Finding) -> Finding:
                                       "reason": reason, "needs": [reason], "decided_by": "model"})
 
 
+def _ocr_cap(finding: Finding) -> Finding:
+    """No verdict from OCR text alone: a finding cited on a page read by OCR goes to a person, with
+    the reading it would have had as a suggestion and the quote to find on the page image."""
+    cite = finding.evidence
+    if finding.verdict == "needs_human" or cite is None or cite.page not in docs.ocr_pages(cite.doc):
+        return finding
+    reading = f"{finding.verdict}, {cite.value} {cite.unit}" if cite.value is not None else finding.verdict
+    reason = f'page {cite.page} read by OCR; suggested: {reading}; confirm "{cite.quote[:120]}" on the page image'
+    return finding.model_copy(update={"verdict": "needs_human", "confidence": HANDOFF_CONFIDENCE,
+                                      "reason": reason, "needs": [reason]})
+
+
 def recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
+    """Re-decide a supplied finding in code; a clear cited on a page read by OCR goes to a person."""
+    return _ocr_cap(_recheck(req, finding, pages))
+
+
+def _recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
     """Re-decide a supplied finding in code (MCP callers can send their own). Numeric and standard
     requirements are decided again from the finding's evidence; a disagreement goes to a person.
     Words findings stay the model's reading, capped and marked as such."""
@@ -1217,8 +1242,8 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
         result.findings = [
             _human(req, str(doc), "the required value is on the drawings, which are not in this document set; "
                    "confirm against them") if _drawings_deferred(req.quote)
-            else _parent_qualifier(req, _missing_option(req, indexed[req.id], pages),
-                                   (spec_pages or {}).get(req.doc))
+            else _ocr_cap(_parent_qualifier(req, _missing_option(req, indexed[req.id], pages),
+                                            (spec_pages or {}).get(req.doc)))
             for req in requirements]
         result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
         result.needs_human.extend(notes)

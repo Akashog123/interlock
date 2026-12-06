@@ -6,6 +6,7 @@ No AI model is called here. Every tool reads documents through `load`.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -76,42 +77,155 @@ def sha256(path: str | Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def load(doc: str | Path) -> list[str]:
-    """Page texts for a doc id or a PDF/JSON path. Caches PDF text in data/text."""
+def _pdf_for(doc: str | Path) -> Path | None:
+    """The PDF behind a doc id or path, or None when its text comes from a JSON page list."""
     p = doc_path(doc)
     if p.suffix.lower() == ".json":
-        return json.loads(p.read_text(encoding="utf-8"))
+        return None
     if p.suffix.lower() != ".pdf":
-        cached = DATA / "text" / f"{p.name}.pages.json"
-        if cached.exists():
-            return json.loads(cached.read_text(encoding="utf-8"))
+        if (DATA / "text" / f"{p.name}.pages.json").exists():
+            return None
         p = DATA / "raw" / f"{p.name}.pdf"
-    if not p.exists():
-        raise FileNotFoundError(f"no document {doc!r} (looked for {p})")
-    cached = DATA / "text" / f"{p.stem}.{sha256(p)[:16]}.pages.json"
-    if cached.exists():
-        return json.loads(cached.read_text(encoding="utf-8"))
-    import pymupdf
+    return p
 
-    with pymupdf.open(p) as pdf:
-        pages = [pg.get_text() for pg in pdf]
-    cached.parent.mkdir(parents=True, exist_ok=True)
+
+def _write_json(path: Path, value: object) -> None:
+    """Publish a cache file whole (temporary file, then rename), so concurrent loads stay safe."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cached.parent,
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                          suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump(pages, stream, ensure_ascii=False)
+            json.dump(value, stream, ensure_ascii=False)
         try:
-            os.replace(temporary, cached)
+            os.replace(temporary, path)
         except PermissionError:
             # Windows can deny simultaneous replacements after another writer publishes.
-            if not cached.is_file():
+            if not path.is_file():
                 raise
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return pages
+
+
+@functools.cache
+def _tessdata(prefix: str | None) -> bool:
+    """Whether the OCR engine has its English language file. Looked up once per TESSDATA_PREFIX value,
+    because without the variable PyMuPDF asks an installed tesseract for its languages."""
+    import pymupdf
+
+    try:
+        return bool(pymupdf.get_tessdata())
+    except Exception:  # noqa: BLE001 - no engine means no OCR, the same as today
+        return False
+
+
+def ocr_enabled() -> bool:
+    """OCR runs unless INTERLOCK_OCR=0, and only when the engine is installed."""
+    return (settings_config.settings().get("INTERLOCK_OCR", "1") != "0"
+            and _tessdata(os.environ.get("TESSDATA_PREFIX")))
+
+
+def ocr_dpi(width: float, height: float) -> int:
+    """Read at 300 dpi, lower for a large sheet so one page stays near 25 megapixels."""
+    return max(72, min(300, int(72 * math.sqrt(25e6 / max(width * height * 1.0, 1.0)))))
+
+
+def _ocr_limit() -> int:
+    try:
+        return max(0, int(settings_config.settings().get("INTERLOCK_OCR_MAX_PAGES", "60")))
+    except ValueError:
+        return 60
+
+
+@functools.lru_cache(maxsize=256)
+def _digest(path: str, mtime: float, size: int) -> str:
+    return sha256(path)
+
+
+def _ocr_path(pdf: Path) -> Path:
+    # "ocr1" names the method in the cache key; the text-only cache stays valid for OCR-off runs.
+    stat = pdf.stat()
+    return DATA / "text" / f"{pdf.stem}.{_digest(str(pdf.resolve()), stat.st_mtime, stat.st_size)[:16]}.ocr1.json"
+
+
+def _read_ocr(pdf: Path, pages: list[str]) -> dict:
+    """OCR the pages that have an image and almost no text; every other page is left as printed.
+    Limit: INTERLOCK_OCR_MAX_PAGES pages per document (default 60); later ones stay without text."""
+    import pymupdf
+
+    out = list(pages)
+    words: dict[str, list] = {}
+    dpis: dict[str, int] = {}
+    with pymupdf.open(pdf) as document:
+        for number in empty_pages(pages):
+            if len(dpis) >= _ocr_limit():
+                break
+            page = document[number - 1]
+            if not page.get_images():
+                continue
+            dpi = ocr_dpi(page.rect.width, page.rect.height)
+            dpis[str(number)] = dpi
+            textpage = page.get_textpage_ocr(full=True, dpi=dpi, language="eng")
+            found = [[*w[:4], w[4]] for w in page.get_text("words", textpage=textpage)]
+            if found:
+                out[number - 1] = pages[number - 1] + "\n" + page.get_text(textpage=textpage)
+                words[str(number)] = found
+    return {"engine": "mupdf-tesseract", "dpi": dpis, "pages": out, "words": words}
+
+
+def _ocr_record(pdf: Path, pages: list[str]) -> dict:
+    cached = _ocr_path(pdf)
+    if cached.exists():
+        return json.loads(cached.read_text(encoding="utf-8"))
+    record = _read_ocr(pdf, pages)
+    if record["dpi"]:  # nothing to read (blank pages without an image): no file, the text stays as printed
+        _write_json(cached, record)
+    return record
+
+
+def load(doc: str | Path, *, ocr: bool | None = None) -> list[str]:
+    """Page texts for a doc id or a PDF/JSON path. Caches PDF text in data/text.
+    With OCR on (default: ocr_enabled()), pages that are only an image are read by OCR."""
+    p = _pdf_for(doc)
+    if p is None:
+        named = doc_path(doc)
+        text = named if named.suffix.lower() == ".json" else DATA / "text" / f"{named.name}.pages.json"
+        return json.loads(text.read_text(encoding="utf-8"))
+    if not p.exists():
+        raise FileNotFoundError(f"no document {doc!r} (looked for {p})")
+    cached = DATA / "text" / f"{p.stem}.{sha256(p)[:16]}.pages.json"
+    if cached.exists():
+        pages = json.loads(cached.read_text(encoding="utf-8"))
+    else:
+        import pymupdf
+
+        with pymupdf.open(p) as pdf:
+            pages = [pg.get_text() for pg in pdf]
+        _write_json(cached, pages)
+    if not empty_pages(pages) or not (ocr_enabled() if ocr is None else ocr):
+        return pages  # a PDF with a text layer on every page is never OCR'd
+    return _ocr_record(p, pages)["pages"]
+
+
+@functools.lru_cache(maxsize=64)
+def _ocr_words(path: str, mtime: float) -> dict[int, list[list]]:
+    words = json.loads(Path(path).read_text(encoding="utf-8"))["words"]
+    return {int(n): w for n, w in words.items()}
+
+
+def ocr_pages(doc: str | Path) -> dict[int, list[list]]:
+    """{page: [[x0, y0, x1, y1, word], ...]} for the pages of a PDF whose text came from OCR.
+    Empty for JSON page lists, documents never OCR'd, and whenever OCR is off."""
+    try:
+        pdf = _pdf_for(doc)
+        if pdf is None or not pdf.is_file() or not ocr_enabled():
+            return {}
+        record = _ocr_path(pdf)
+        return _ocr_words(str(record), record.stat().st_mtime) if record.is_file() else {}
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def empty_pages(pages: list[str]) -> list[int]:

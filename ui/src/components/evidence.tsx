@@ -18,7 +18,7 @@ export function FileRef({ doc, page }: { doc: string; page?: number }) {
 /** The rendered page with the quote highlighted by the server. */
 export function PageImage({ cite }: { cite: Cite }) {
   const [version, setVersion] = useState(0)
-  const [state, setState] = useState<{ key: string; result: Result<{ url: string; highlight: boolean }> } | null>(null)
+  const [state, setState] = useState<{ key: string; result: Result<{ url: string; highlight: boolean; ocr: boolean }> } | null>(null)
   const { doc, page, quote, verified } = cite
   const key = `${doc}:${page}:${quote}`
   useEffect(() => {
@@ -47,6 +47,9 @@ export function PageImage({ cite }: { cite: Cite }) {
     <div className="overflow-hidden rounded-md border border-rule bg-muted">{content}</div>
     {result?.data && !result.data.highlight && <p className="text-xs text-muted-foreground">
       Quote not found on this rendering; text verified by Interlock.
+    </p>}
+    {result?.data?.ocr && <p className="text-xs text-muted-foreground">
+      Read by OCR. Check the words and numbers against the image.
     </p>}
   </div>
 }

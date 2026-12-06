@@ -13,7 +13,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 ENV PATH="/app/.venv/bin:$PATH" \
     INTERLOCK_IN_CONTAINER=1 \
     UV_PYTHON_DOWNLOADS=never \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
+
+# English OCR data for scanned pages; PyMuPDF has the OCR engine built in.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 10001 interlock \
     && mkdir -p /app/logs /app/.cache \
