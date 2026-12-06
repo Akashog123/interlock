@@ -1068,6 +1068,50 @@ def build_package(doc: str | Path, package_name: str, package_type: str, llm: LL
             f"package not checked: document or input error ({type(exc).__name__})"]
 
 
+_LIST_ITEM = re.compile(r"\s*(?:\d+|[a-z])[.)]\s")
+_MOUNTED = re.compile(r"\b(\w+)[- ]mounted\b", re.IGNORECASE)
+
+
+def _list_intro(req: Requirement, spec_pages: list[str]) -> str | None:
+    """The line that introduces the list a requirement item sits in, such as "1. Engine-mounted
+    instruments:". It may be on the previous page, so the walk crosses one page break."""
+    if not _LIST_ITEM.match(req.quote) or not 1 <= req.page <= len(spec_pages):
+        return None
+    page = spec_pages[req.page - 1]
+    rows = _quoted_rows(req.quote, page, docs.line_starts(page))
+    if not rows:
+        return None
+    above = page.split("\n")[:rows[0][2]][::-1]
+    if req.page > 1:
+        above += spec_pages[req.page - 2].split("\n")[::-1]
+    # Limit: 25 lines covers one list plus a running page header; a longer list ends the walk.
+    for line in above[:25]:
+        if line.rstrip().endswith(":"):
+            return line.strip()
+    return None
+
+
+def _parent_qualifier(req: Requirement, finding: Finding, spec_pages: list[str] | None) -> Finding:
+    """A clear stands only if the cited text keeps the mounting the parent list line requires.
+
+    "Run time meter" listed under "Engine-mounted instruments:" is not met by a meter on a
+    control panel display. Only mounting words are read; any other parent qualifier is not checked.
+    """
+    if finding.verdict != "complies" or not spec_pages:
+        return finding
+    intro = _list_intro(req, spec_pages)
+    mounted = _MOUNTED.search(intro or "")
+    if mounted is None:
+        return finding
+    place = re.escape(mounted[1].lower())
+    quote = docs.norm(finding.evidence.quote if finding.evidence else "")
+    if re.search(rf"\b{place}[- ]mounted\b|\bmounted (?:on|to|in) (?:the )?{place}\b", quote):
+        return finding
+    reason = (f"the spec lists this under '{intro}'; the cited text does not say it is "
+              f"{mounted[0].lower()}; check it")
+    return _human(req, finding.doc, reason).model_copy(update={"evidence": finding.evidence})
+
+
 _NUMBER_VALUE = re.compile(r"[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?:\s*(?:-|to)\s*\d+(?:\.\d+)?)?|"
                            r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve")
 
@@ -1112,8 +1156,13 @@ def recheck(req: Requirement, finding: Finding, pages: list[str]) -> Finding:
 
 
 def check_submittal(requirements: list[Requirement], doc: str | Path, package_name: str,
-                    package_type: str, llm: LLM | None = None) -> SubmittalResult:
-    """Screen every requirement; fatal input errors are returned in the shared contract."""
+                    package_type: str, llm: LLM | None = None,
+                    spec_pages: dict[str, list[str]] | None = None) -> SubmittalResult:
+    """Screen every requirement; fatal input errors are returned in the shared contract.
+
+    spec_pages maps a requirement's spec document to its pages. With it, a clear whose parent list
+    line names a mounting the cited text does not state goes to a person; without it, no such check.
+    """
     result = SubmittalResult(doc=str(doc), run=RunInfo(tool="check_submittal"))
     try:
         model = llm if llm is not None else LLM()
@@ -1139,7 +1188,9 @@ def check_submittal(requirements: list[Requirement], doc: str | Path, package_na
         result.findings = [
             _human(req, str(doc), "the required value is on the drawings, which are not in this document set; "
                    "confirm against them") if _drawings_deferred(req.quote)
-            else _missing_option(req, indexed[req.id], pages) for req in requirements]
+            else _parent_qualifier(req, _missing_option(req, indexed[req.id], pages),
+                                   (spec_pages or {}).get(req.doc))
+            for req in requirements]
         result.package, notes = _build_package(str(doc), pages, package_name, package_type, model, True)
         result.needs_human.extend(notes)
         for finding in result.findings:

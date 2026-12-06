@@ -1324,3 +1324,19 @@ def test_an_unfinished_check_or_a_screen_missing_inputs_is_open_on_the_schedule(
     assert project.date_item(entry).open_findings == ["submittal check did not finish",
                                                       "fault duty screen t1->msb1 (inputs missing)"]
     assert project.date_item(entry | {"item": "t2"}).open_findings == []  # no submittal declared yet: nothing to clear
+
+
+def test_spec_context_is_path_guarded(monkeypatch):
+    loaded, called = [], []
+    monkeypatch.setattr(service, "_load", lambda doc: loaded.append(doc) or (doc, [f"{doc} page"]))
+    monkeypatch.setattr(service.submittal, "check_submittal",
+                        lambda *args, **kwargs: called.append(kwargs) or service.SubmittalResult(doc=args[1]))
+    req = {"id": "R1", "doc": "C:/ours_elsewhere/spec.pdf", "page": 1, "package": "generator",
+           "quote": "c. Run time meter.", "parameter": "run_time_meter", "kind": "words", "operator": "text"}
+    result = service.check_submittal([req], "ours_supplier", "g1", "generator")
+    # The requirement check refuses the spec path before any spec page is read for list context.
+    assert result.error == "document outside allowed folders" and loaded == ["ours_supplier"] and called == []
+
+    monkeypatch.setattr(service, "_requirements", lambda items: [service.Requirement.model_validate(i) for i in items])
+    service.check_submittal([req | {"doc": "ours_spec"}], "ours_supplier", "g1", "generator")
+    assert called == [{"spec_pages": {"ours_spec": ["ours_spec page"]}}]

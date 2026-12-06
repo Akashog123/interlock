@@ -451,7 +451,8 @@ def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], ex
         if len(rows) == 1:
             observations.append((rows[0]["confidence"], correct))
         for row in rows:
-            if label["verdict"] in {"deviates", "missing"} and row["verdict"] == "complies":
+            # Dangerous: cleared as complies when the label says it is not met or needs a person.
+            if label["verdict"] in {"deviates", "missing", "unclear"} and row["verdict"] == "complies":
                 report["dangerous_errors"].append({"requirement": label["requirement"],
                     "doc": label["doc"], "gold": label["verdict"], "predicted": "complies"})
     findings_ready = (extract is not None and bool(gold_find)
