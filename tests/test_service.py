@@ -723,8 +723,17 @@ def test_parallel_project_matches_sequential_files(tmp_path, monkeypatch, fake_m
 
     def stable(value):
         if isinstance(value, dict):
-            return {key: ([Path(p).name for p in item] if key == "paths" else stable(item))
-                    for key, item in value.items() if key not in ("seconds", "log_id")}
+            out = {}
+            for key, item in value.items():
+                if key in ("seconds", "log_id"):
+                    continue
+                if key == "paths":
+                    out[key] = [Path(p).name for p in item]
+                elif key == "results" and isinstance(item, dict):
+                    out[key] = stable({k: v for k, v in item.items() if k != "run"})
+                else:
+                    out[key] = stable(item)
+            return out
         if isinstance(value, list):
             return [stable(item) for item in value]
         return value

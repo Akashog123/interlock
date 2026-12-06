@@ -28,7 +28,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -77,6 +77,7 @@ from interlock.paths import resolve_out_dir as resolve_out_dir  # noqa: PLC0414
 from interlock.paths import slug as slug  # noqa: PLC0414
 from interlock.plain import plain as _plain
 from interlock.reverify import reverify
+from interlock.runs import load_run as _load_run
 from interlock.schema import (
     PARAMS,
     Bid,
@@ -488,6 +489,7 @@ class ProjectResults(TypedDict):
     award: dict[str, Any] | None
     dates: list[dict[str, Any]]
     report: str | None
+    run: NotRequired[str | None]
 
 
 class ProjectSummary(TypedDict):
@@ -997,7 +999,8 @@ class _Project:
             results = review.agent_results(steps, self.summary.get("project", ""),
                                            [dict(r) for r in self.summary.get("revisions", [])])
             report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths
-            self.summary["results"] = {**results, "report": report}  # type: ignore[typeddict-item]
+            run_ref = _run_reference(self.dest) if self.dest else None
+            self.summary["results"] = {**results, "report": report, "run": run_ref}  # type: ignore[typeddict-item]
         except Exception:
             logging.getLogger(__name__).exception("Contained service error")
             self.summary["steps"].append({"step": "results", "tool": "run_project",
@@ -1062,6 +1065,63 @@ class _Project:
             logging.getLogger(__name__).exception("Contained service error")
             self.summary["error"] = "project summary could not be written"
         return
+
+
+class _RunLookup(BaseModel):
+    """Saved-run paging goes through the audited-call wrapper."""
+    summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    run: RunInfo = Field(exclude=True)
+
+
+def _runs_root() -> Path:
+    return settings_config.runs_dir().resolve()
+
+
+def _run_reference(folder: Path) -> str | None:
+    resolved = folder.resolve()
+    root = _runs_root()
+    return resolved.relative_to(root).as_posix() if inside(resolved, [root]) else None
+
+
+def _resolve_saved_run(run: str) -> Path | None:
+    if not isinstance(run, str) or not run.strip() or docs.foreign_absolute(run) or Path(run).is_absolute():
+        return None
+    root = _runs_root()
+    folder = (root / run).resolve()
+    if not inside(folder, [root]) or folder == root or not (folder / "summary.json").is_file():
+        return None
+    return folder
+
+
+def open_items_page(run: str, offset: int = 0, *, tool: str) -> ProjectSummary:
+    """Return one page of review items from a saved run folder, without re-running the project."""
+    def action() -> _RunLookup:
+        folder = _resolve_saved_run(run)
+        info = RunInfo(tool=tool)
+        if folder is None:
+            missing = _empty_summary() | {"error": "run not found"}
+            return _RunLookup(summary=missing, error="run not found", run=info)
+        summary, steps, reviews = _load_run(folder)
+        prior = summary.get("results") or {}
+        results = review.agent_results(
+            steps, summary.get("project", ""), [dict(r) for r in summary.get("revisions", [])], offset=offset,
+        )
+        page = results["open_items"]["items"]
+        results["open_items"]["items"] = review.annotate_last_decisions(page, reviews)
+        results["report"] = prior.get("report") or next(
+            (Path(p).name for p in summary.get("paths", []) if str(p).endswith(".xlsx")), None,
+        )
+        run_ref = _run_reference(folder)
+        results["run"] = run_ref
+        body = {**summary, "results": results, "error": summary.get("error")}
+        return _RunLookup(summary=body, error=body.get("error"), run=info)
+
+    looked_up = _call(tool, {"run": run, "offset": offset},
+                      _RunLookup(run=RunInfo(tool=tool)), action)  # type: ignore[type-var]
+    if looked_up.summary:
+        return cast(ProjectSummary, looked_up.summary)
+    return cast(ProjectSummary, _empty_summary() | {"error": looked_up.error or "run not found"})
 
 
 def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allowed_manifest: bool = False) -> ProjectSummary:
