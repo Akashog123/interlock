@@ -13,9 +13,6 @@ Interlock checks every supplier package against the spec, then checks the packag
 ![Tests: 2,585](https://img.shields.io/badge/tests-2%2C585-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
-Kaya AI Grand Challenge, Edition 2 · Track 03 (Vertical Agents) · Students division
-Akash O G, Riddhi Kumari, Kashmira Matale (IIT Madras)
-
 </div>
 
 > **Every package passed its own check. Here is the one that breaks the design, the page it's on, and the study that now needs updating.**
