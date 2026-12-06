@@ -57,7 +57,8 @@ export interface ChangeResult extends Output {
   same_document: boolean; addendum_like: boolean; changes: Change[]; repointed: Repoint[]
   rerun: InterfaceResult[]; study_update_request?: string | null; untouched: string[]; counts: Record<string, number>; needs_human: string[]
 }
-export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number }
+export interface LedgerRow { bidder: string; currency: string; base: number | null; firm: number; estimate: number; unknown_items: string[]; allowances: string[]; known_total: number | null; notes: string[] }
+export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number; ledger?: LedgerRow[]; questions?: string[] }
 export interface DateResult {
   item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number
   state: typeof dateStates[number]; calc: string; confidence?: number | null

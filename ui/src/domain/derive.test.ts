@@ -167,6 +167,17 @@ assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resol
 const owners = Object.fromEntries(reviewItems(run).map(item => [item.key, item.owner]))
 assert.deepEqual(owners, JSON.parse(readFileSync(resolve(folder, 'owners.json'), 'utf8')),
   'reviewItems owners match ui/fixtures/demo_run/owners.json')
+{
+  // A ledger break-even hold needs the supplier's firm price, as in interlock.review.
+  const hold = 'B stays lowest while witness testing total at most USD 13500; above that the award moves to A'
+  const level = structuredClone(steps.level) as LevelResult
+  level.award = { ...level.award!, state: 'needs_human', open_items: [hold, 'price against delivery: choose between B and A'],
+    ledger: [{ bidder: 'B', currency: 'USD', base: 398500, firm: 0, estimate: 0, unknown_items: ['witness testing'], allowances: [], known_total: 398500, notes: [] }] }
+  const items = reviewItems({ ...run, steps: { ...steps, level } })
+  const held = items.find(item => item.key === `award:${encodeURIComponent(hold)}`)!
+  assert.deepEqual([held.owner, held.evidence_needed, held.release_consequence], ['supplier', 'firm price for witness testing', 'award held'])
+  assert.equal(items.find(item => item.key === `award:${encodeURIComponent('price against delivery: choose between B and A')}`)?.owner, 'buyer')
+}
 assert.equal(all[0].priority, 0)
 assert.ok(all.some(item => item.priority === 1))
 assert.ok(all.every(item => item.reason && item.needs.length))

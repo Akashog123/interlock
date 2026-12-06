@@ -13,12 +13,14 @@ from interlock.inputs import CURRENCIES
 from interlock.schema import (
     CONFIDENCE,
     NEEDS_HUMAN_BELOW,
+    Adjustment,
     Award,
     Bid,
     Cite,
     DateItem,
     DateResult,
     Finding,
+    LedgerRow,
     LevelCell,
     LevelRow,
     Requirement,
@@ -70,6 +72,77 @@ def _price(bid: Bid) -> str:
     return f"{value} {bid.price.unit}" + _cite(bid.price.cite)
 
 
+def _amount(value: Decimal) -> str:
+    """Print a Decimal amount without exponent or trailing zeros."""
+    return format(value.normalize(), "f")
+
+
+def _usable_price(bid: Bid) -> bool:
+    return bool(bid.price and _verified(bid.price.cite) and bid.price.cite.doc == bid.doc
+                and isfinite(bid.price.value) and bid.price.value >= 0)
+
+
+def _scoped(adjustment: Adjustment, bid: Bid) -> bool:
+    """The exclusion or allowance is quoted, verified, on the bid's own document."""
+    return _verified(adjustment.scope) and adjustment.scope.doc == bid.doc
+
+
+def _counted(adjustment: Adjustment, bid: Bid) -> str:
+    """How code counts an adjustment: a firm amount needs a verified quote on the bid, an estimate a named
+    approver and date; anything else, or any line whose scope quote did not verify, is unknown."""
+    amount = adjustment.amount
+    if not _scoped(adjustment, bid) or amount is None or not isfinite(amount) or amount < 0:
+        return "unknown"
+    if adjustment.basis == "firm" and _verified(adjustment.amount_cite) and adjustment.amount_cite.doc == bid.doc:
+        return "firm"
+    if adjustment.basis == "estimate" and (adjustment.approved_by or "").strip() and adjustment.approved_on:
+        return "estimate"
+    return "unknown"
+
+
+def _question(adjustment: Adjustment) -> str:
+    """A supplier question for an unpriced item; it repeats the quote only when it was verified."""
+    scope = adjustment.scope
+    where = f"{Path(scope.doc).name} p{scope.page}"
+    if _verified(scope):
+        return f'Please confirm a firm price for {adjustment.item}, excluded at {where}: "{scope.quote}"'
+    return f"Please confirm a firm price for {adjustment.item}; the cited exclusion was not found on {where}."
+
+
+def _ledger(bids: list[Bid]) -> tuple[list[LedgerRow], dict[int, Decimal], dict[int, list[Adjustment]]]:
+    """Each bid's known total (base + firm + approved estimates, in Decimal) and its unpriced add-backs.
+    Allowances are listed only: they are already in the base price."""
+    rows: list[LedgerRow] = []
+    known: dict[int, Decimal] = {}
+    unknown: dict[int, list[Adjustment]] = {}
+    for index, bid in enumerate(bids):
+        currency = norm(bid.price.unit).upper() if bid.price else ""
+        firm = estimate = Decimal(0)
+        row = LedgerRow(bidder=bid.bidder, currency=currency)
+        unknown[index] = []
+        for adjustment in bid.adjustments:
+            counted = _counted(adjustment, bid)
+            amount = Decimal(str(adjustment.amount)) if adjustment.amount is not None and counted != "unknown" else None
+            if adjustment.kind == "allowance":
+                row.allowances.append(adjustment.item + (f" ({currency} {_amount(amount)})" if amount is not None else ""))
+            elif amount is None:
+                unknown[index].append(adjustment)
+                row.unknown_items.append(adjustment.item)
+            elif counted == "firm":
+                firm += amount
+            else:
+                estimate += amount
+                row.notes.append(f"includes buyer estimate {currency} {_amount(amount)} for {adjustment.item}, "
+                                 f"approved by {(adjustment.approved_by or '').strip()} on {adjustment.approved_on}")
+        row.firm, row.estimate = float(firm), float(estimate)
+        if _usable_price(bid):
+            assert bid.price is not None
+            known[index] = Decimal(str(bid.price.value)) + firm + estimate
+            row.base, row.known_total = bid.price.value, float(known[index])
+        rows.append(row)
+    return rows, known, unknown
+
+
 def level_bids(
     requirements: list[Requirement], bids: list[Bid], findings: dict[str, list[Finding]],
     required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
@@ -104,6 +177,7 @@ def level_bids(
     if required_on_site is not None and today is None:
         today = date.today()
     blockers: list[list[str]] = []
+    cleared: dict[int, list[str]] = {}
     for index, bid in enumerate(bids):
         blocked = []
         if required_on_site is not None:
@@ -133,12 +207,28 @@ def level_bids(
             blocked.append("price must be finite and nonnegative")
         if bid.price and norm(bid.price.unit).upper() not in CURRENCIES:
             blocked.append("unknown currency or price basis")
+        # A quoted add-back answers only the requirement it names, and only a checked deviates/missing
+        # verdict; hand-offs, unverified evidence and low confidence stay blockers.
+        added_back = {a.requirement_id: a for a in bid.adjustments
+                      if a.kind == "add_back" and a.requirement_id and _scoped(a, bid)}
+        scoped = {(a.scope.doc, a.scope.page, norm(a.scope.quote)) for a in bid.adjustments if _scoped(a, bid)}
         for row in rows:
             finding = row.cells[index].finding
-            if finding.verdict != "complies":
+            adjustment = added_back.get(row.requirement_id)
+            if (adjustment and finding.verdict in {"deviates", "missing"}
+                    and finding.confidence >= NEEDS_HUMAN_BELOW):
+                cleared.setdefault(index, []).append(
+                    f"{row.requirement_id} {finding.verdict}: excluded scope added back ({_counted(adjustment, bid)})")
+            elif finding.verdict != "complies":
                 blocked.append(f"{row.requirement_id}: {finding.verdict}: {finding.reason}" + _cite(finding.evidence))
         for qualification in bid.qualifications:
+            if _verified(qualification) and (qualification.doc, qualification.page, norm(qualification.quote)) in scoped:
+                cleared.setdefault(index, []).append("qualification priced in the ledger" + _cite(qualification))
+                continue
             blocked.append("open qualification" + (_cite(qualification) or " (cite not verified)"))
+        if bid.price and any(norm(a.currency).upper() != norm(bid.price.unit).upper()
+                             for a in bid.adjustments if a.currency):
+            blocked.append("adjustment currency differs from the bid price")
         if any(f.requirement_id not in requirement_ids for f in findings.get(bid.bidder, [])):
             blocked.append("finding references an unknown requirement")
         blockers.append(blocked)
@@ -146,50 +236,93 @@ def level_bids(
     eligible = [i for i, blocked in enumerate(blockers) if not blocked]
     if not eligible:
         open_items.append("no eligible bid")
-    if open_items:
-        return rows, Award(state="needs_human", reasons=open_items, open_items=open_items + [
-            f"{bid.bidder}: {item}" for bid, blocked in zip(bids, blockers) for item in blocked
-        ], confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
+    ledger, known, unknown = _ledger(bids) if any(b.adjustments for b in bids) else ([], {}, {})
+    holds: list[str] = []
+    questions: list[str] = []
 
-    prices = {}
+    def done(award: Award) -> tuple[list[LevelRow], Award, list[DateResult]]:
+        """Attach the ledger; an unpriced add-back on the lowest bid holds any award."""
+        if not ledger:
+            return rows, award, list(delivery.values())
+        reasons = list(award.reasons)
+        for index, bid in enumerate(bids):
+            row = ledger[index]
+            if bid.adjustments and index in known and not blockers[index]:
+                assert row.base is not None
+                parts = [f"base {_amount(Decimal(str(row.base)))}"]
+                parts += [f"firm {_amount(Decimal(str(row.firm)))}"] if row.firm else []
+                parts += [f"estimate {_amount(Decimal(str(row.estimate)))}"] if row.estimate else []
+                unpriced = f"; not priced: {', '.join(row.unknown_items)}" if row.unknown_items else ""
+                reasons.append(f"{bid.bidder}: known total {row.currency} {_amount(known[index])} "
+                               f"({' + '.join(parts)}){unpriced}")
+                reasons += [f"{bid.bidder}: {note}" for note in cleared.get(index, [])]
+            row.notes = cleared.get(index, []) + row.notes
+        if holds and award.state == "recommend":
+            award = Award(state="needs_human", reasons=reasons, open_items=list(holds),
+                          confidence=CONFIDENCE["award_needs_human"])
+        else:
+            award = award.model_copy(update={"reasons": reasons, "open_items": award.open_items + holds})
+        return rows, award.model_copy(update={"ledger": ledger, "questions": questions}), list(delivery.values())
+
+    if open_items:
+        return done(Award(state="needs_human", reasons=open_items, open_items=open_items + [
+            f"{bid.bidder}: {item}" for bid, blocked in zip(bids, blockers) for item in blocked
+        ], confidence=CONFIDENCE["award_needs_human"]))
+
+    prices: dict[int, Decimal] = {}
     for i in eligible:
         eligible_price = bids[i].price
         assert eligible_price is not None  # Eligibility above excludes missing prices.
-        prices[i] = eligible_price.value
+        prices[i] = known.get(i, Decimal(str(eligible_price.value)))
     lowest = min(prices.values())
     winners = [i for i in eligible if prices[i] == lowest]
+    for w in winners:
+        if not unknown.get(w):
+            continue
+        # Unpriced items are >= 0, so the gap to the next known total is a guaranteed bound.
+        items = ", ".join(a.item for a in unknown[w])
+        currency = ledger[w].currency
+        others = [i for i in eligible if i != w]
+        if others:
+            nearest = min(others, key=lambda i: prices[i])
+            verb = "may move" if unknown.get(nearest) else "moves"
+            holds.append(f"{bids[w].bidder} stays lowest while {items} total at most {currency} "
+                         f"{_amount(prices[nearest] - prices[w])}; above that the award {verb} to {bids[nearest].bidder}")
+        else:
+            holds.append(f"{bids[w].bidder}: {items} not priced and no other eligible bid to compare")
+        questions.extend(_question(a) for a in unknown[w])
     if required_on_site is not None:
         on_time = [i for i in eligible if delivery[i].state == "on_track"]
         if not on_time:
-            return rows, Award(
+            return done(Award(
                 state="needs_human", reasons=[_delivery_option(bids[i], delivery[i]) for i in eligible],
                 open_items=["no eligible bid meets the required-on-site date at its long lead time"],
                 confidence=CONFIDENCE["award_needs_human"],
-            ), list(delivery.values())
+            ))
         late_cheapest = [i for i in winners if delivery[i].state != "on_track"]
         if late_cheapest:
             cheapest = late_cheapest[0]
             timely = min(on_time, key=lambda i: prices[i])
-            difference = Decimal(str(prices[timely])) - Decimal(str(prices[cheapest]))
-            return rows, Award(
+            difference = prices[timely] - prices[cheapest]
+            return done(Award(
                 state="needs_human", reasons=[
                     _delivery_option(bids[cheapest], delivery[cheapest]),
-                    f"{_delivery_option(bids[timely], delivery[timely])}, {format(difference.normalize(), 'f')} more",
+                    f"{_delivery_option(bids[timely], delivery[timely])}, {_amount(difference)} more",
                 ],
                 open_items=[f"price against delivery: choose between {bids[cheapest].bidder} and {bids[timely].bidder}"],
                 confidence=CONFIDENCE["award_needs_human"],
-            ), list(delivery.values())
+            ))
     if len(winners) > 1:
-        return rows, Award(state="needs_human", reasons=["lowest eligible price tie"],
-                           open_items=[f"{bids[i].bidder}: {_price(bids[i])}" for i in winners],
-                           confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
+        return done(Award(state="needs_human", reasons=["lowest eligible price tie"],
+                          open_items=[f"{bids[i].bidder}: {_price(bids[i])}" for i in winners],
+                          confidence=CONFIDENCE["award_needs_human"]))
     winner = winners[0]
     reasons = [f"{bids[winner].bidder}: lowest eligible price {_price(bids[winner])}"]
     if spec_gaps:
         # The bids were only checked against the spec text the tool could read and verify.
-        return rows, Award(state="needs_human", reasons=reasons + [
+        return done(Award(state="needs_human", reasons=reasons + [
             f"not recommended yet: {len(spec_gaps)} spec item(s) the tool could not check; confirm them first"],
-            open_items=list(spec_gaps), confidence=CONFIDENCE["award_needs_human"]), list(delivery.values())
+            open_items=list(spec_gaps), confidence=CONFIDENCE["award_needs_human"]))
     if required_on_site is not None:
         result = delivery[winner]
         lead = bids[winner].lead_time
@@ -198,11 +331,20 @@ def level_bids(
     for index, bid in enumerate(bids):
         if blockers[index]:
             price = ""
-            if bid.price and _verified(bid.price.cite) and bid.price.cite.doc == bid.doc and isfinite(bid.price.value) and bid.price.value >= 0:
+            if _usable_price(bid):
                 price = f": {_price(bid)}"
             reasons.append(f"{bid.bidder}{price} excluded: " + "; ".join(blockers[index]))
     confidence = min(CONFIDENCE["award_recommend"], *(row.cells[winner].finding.confidence for row in rows))
-    return rows, Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence), list(delivery.values())
+    if ledger:
+        reasons += ledger[winner].notes
+        if ledger[winner].estimate:
+            confidence = min(confidence, CONFIDENCE["award_estimate"])
+        others = [i for i in eligible if i != winner]
+        if others:
+            runner = min(others, key=lambda i: prices[i])
+            reasons.append(f"next eligible bid {bids[runner].bidder} is {ledger[winner].currency} "
+                           f"{_amount(prices[runner] - prices[winner])} higher")
+    return done(Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence))
 
 
 def _delivery_option(bid: Bid, delivery: DateResult) -> str:

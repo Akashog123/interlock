@@ -53,7 +53,9 @@ def _route(item: dict[str, Any], row: Step | None) -> dict[str, str]:
         if row.get("submit_by"):
             release = f"order-by {row['submit_by']}"
     elif tool == "Bids" and where == "Award":
-        owner = "buyer"
+        # An unpriced add-back on the lowest bid needs the supplier's firm price; other award holds are the buyer's.
+        owner = "supplier" if row.get("unpriced") else "buyer"
+        evidence = f"firm price for {row['unpriced']}" if row.get("unpriced") else ""
         release = "award held"
     elif tool == "Interfaces":
         evidence = "fault study / coordination study confirming inputs"
@@ -73,6 +75,16 @@ def _route(item: dict[str, Any], row: Step | None) -> dict[str, str]:
         elif tool == "Bids" and verdict in ("missing", "deviates") and (bidder := str(row.get("bidder") or "").strip()):
             release = f"blocks award to {bidder}"
     return {"owner": owner, "evidence_needed": evidence, "release_consequence": release}
+
+
+def _unpriced(text: str, award: Step) -> str:
+    """The unpriced items an award hold names, when the hold is a ledger break-even line."""
+    for row in award.get("ledger") or []:
+        items = ", ".join(row.get("unknown_items") or [])
+        if items and text.startswith((f"{row.get('bidder')} stays lowest while {items} total at most ",
+                                      f"{row.get('bidder')}: {items} not priced")):
+            return items
+    return ""
 
 
 def latest_interfaces(steps: dict[str, Step]) -> list[Step]:
@@ -164,7 +176,8 @@ def review_items(steps: dict[str, Step]) -> list[dict[str, Any]]:
              {"doc": extract.get("doc")})
     for text in award_notes:
         if text not in extraction_notes:
-            need(f"award:{_browser_encoded(text)}", "Bids", "Award", f"Award: {text}", text)
+            need(f"award:{_browser_encoded(text)}", "Bids", "Award", f"Award: {text}", text,
+                 route_row={"unpriced": _unpriced(text, award)})
     for row in level.get("rows", []):
         for cell in row.get("cells", []):
             if cell.get("finding") not in submitted:
@@ -316,7 +329,8 @@ def agent_results(steps: dict[str, Step], project: str = "", revisions: list[Ste
         "compliance": compliance,
         "open_items": {"total": len(items), "by_tool": by_tool, "items": shown,
                        "next_offset": stop if stop < len(items) else None},
-        "award": {key: award.get(key) for key in ("state", "bidder", "reasons", "open_items", "confidence")} if award else None,
+        "award": {**{key: award.get(key) for key in ("state", "bidder", "reasons", "open_items", "confidence")},
+                  **{key: award[key] for key in ("ledger", "questions") if award.get(key)}} if award else None,
         "dates": [{key: row.get(key) for key in ("item", "state", "submit_by", "approve_by", "spare_days_min",
                                                    "spare_days_max", "action", "confidence")}
                   for row in (steps.get("dates") or {}).get("results", [])],

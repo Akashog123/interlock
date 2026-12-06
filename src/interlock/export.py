@@ -268,6 +268,13 @@ def to_xlsx(
             for text in award.open_items:
                 bid_rows.append(["Open item", text])
                 needs("Bids", award.bidder or "Award", "needs_human", text)
+            if award.ledger:
+                bid_rows.extend([[], ["Ledger", "currency", "base", "firm", "estimate", "known total",
+                                      "not priced", "allowances (in base)", "notes"]])
+                bid_rows.extend([row.bidder, row.currency, row.base, row.firm, row.estimate, row.known_total,
+                                 "; ".join(row.unknown_items), "; ".join(row.allowances), "; ".join(row.notes)]
+                                for row in award.ledger)
+            bid_rows.extend(["Supplier question", text] for text in award.questions)
         _sheet(book, "Bids", table[0], bid_rows)
 
     # Diagnostics from the tools themselves; decisions still owed are on "Open decisions".

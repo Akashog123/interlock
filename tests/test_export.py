@@ -439,3 +439,24 @@ def test_rule_descriptions_are_under_200_characters() -> None:
     from interlock.export import _RULES
 
     assert all(len(description) < 200 for description in _RULES.values())
+
+
+def test_bids_sheet_lists_the_ledger_and_supplier_questions(tmp_path, outputs):
+    from interlock.schema import LedgerRow
+    outputs = deepcopy(outputs)
+    outputs["level"].award.ledger = [LedgerRow(bidder="Bid B", currency="USD", base=398500, known_total=398500,
+                                               unknown_items=["factory witness testing"],
+                                               notes=["R036 deviates: excluded scope added back (unknown)"])]
+    outputs["level"].award.questions = ["Please confirm a firm price for factory witness testing"]
+    path = tmp_path / "ledger.xlsx"
+    to_xlsx(str(path), **outputs)
+    book = load_workbook(path)
+    try:
+        bid_rows = rows(book["Bids"])
+        assert ("Ledger", "currency", "base", "firm", "estimate", "known total", "not priced",
+                "allowances (in base)", "notes") in bid_rows
+        assert ("Bid B", "USD", 398500, 0, 0, 398500, "factory witness testing", None,
+                "R036 deviates: excluded scope added back (unknown)") in bid_rows
+        assert ("Supplier question", "Please confirm a firm price for factory witness testing") in [r[:2] for r in bid_rows]
+    finally:
+        book.close()

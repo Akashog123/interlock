@@ -161,3 +161,21 @@ def test_date_items_are_listed_by_urgency_rank():
         {"item": "Fine", "state": "on_track", "action": "", "rank": 3},
     ]}}
     assert [item["key"] for item in review.review_items(steps)] == ["dates:Urgent", "dates:Later", "dates:Old"]
+
+
+def test_unpriced_ledger_hold_routes_to_supplier_and_other_award_holds_to_buyer():
+    hold = "B stays lowest while witness testing total at most USD 13500; above that the award moves to A"
+    other = "price against delivery: choose between B and A"
+    steps = {"level": {"rows": [], "award": {
+        "state": "needs_human", "open_items": [other, hold], "questions": ["Please confirm a firm price"],
+        "ledger": [{"bidder": "B", "unknown_items": ["witness testing"]}, {"bidder": "A", "unknown_items": []}]}}}
+    items = {item["key"]: item for item in review.review_items(steps)}
+    held = items[f"award:{review._browser_encoded(hold)}"]
+    assert (held["owner"], held["evidence_needed"], held["release_consequence"]) == (
+        "supplier", "firm price for witness testing", "award held")
+    assert items[f"award:{review._browser_encoded(other)}"]["owner"] == "buyer"
+    award = review.agent_results(steps)["award"]
+    assert award["questions"] == ["Please confirm a firm price"] and award["ledger"][0]["bidder"] == "B"
+    # Old runs have no ledger: the award digest keeps its earlier keys only.
+    assert set(review.agent_results(fixture_steps())["award"]) == {"state", "bidder", "reasons", "open_items",
+                                                                   "confidence"}

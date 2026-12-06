@@ -443,3 +443,24 @@ def test_readme_mcp_config_matches_the_ui_and_starts_a_working_server(tmp_path):
             reply = await session.call_tool("extract_requirements", {"doc": "../outside.pdf"})
             assert not reply.is_error and reply.structured_content["error"] == "document outside allowed folders"
     run_async(check())
+
+
+def test_level_bids_round_trip_with_adjustments(tmp_path):
+    quote = "Installation excluded."
+    bids = []
+    for name, price in (("a", 100), ("b", 150)):
+        doc = page_file(tmp_path, f"bid_{name}", f"Total price: {price} USD. {quote} Installation adder: USD 20.")
+        bids.append({"bidder": name, "doc": doc, "price": {"value": price, "unit": "USD", "cite": {
+            "doc": doc, "page": 1, "quote": f"Total price: {price} USD."}}})
+    bids[0]["adjustments"] = [{"kind": "add_back", "item": "installation", "basis": "firm", "amount": 20,
+                               "scope": {"doc": bids[0]["doc"], "page": 1, "quote": quote},
+                               "amount_cite": {"doc": bids[0]["doc"], "page": 1, "quote": "Installation adder: USD 20."}}]
+
+    async def check():
+        async with session_for("memory", tmp_path) as session:
+            reply = await session.call_tool("level_bids", {"requirements": [], "bids": bids, "findings_by_bidder": {}})
+            assert not reply.is_error
+            award = LevelResult.model_validate(reply.structured_content).award
+            assert award is not None
+            assert (award.ledger[0].firm, award.ledger[0].known_total, award.ledger[0].unknown_items) == (20, 120, [])
+    run_async(check())
