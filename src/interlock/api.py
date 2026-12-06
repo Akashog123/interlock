@@ -24,7 +24,7 @@ Endpoints (JSON unless stated):
     GET  /api/trace/recent?limit=50        {"records", "available"} the latest tool calls on this machine (MCP, UI,
                                            CLI) and their model calls, same shape as a run trace (max 200)
     GET  /api/mcp                          how to connect an MCP client to this checkout, and the live tool list
-    GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (header X-Highlight: found|none)
+    GET  /api/page?doc=&page=&quote=       PNG of one page with the quote highlighted (headers X-Highlight: found|none, X-Text-Source: ocr|pdf)
 
 Documents are resolved by service.resolve_doc, so only allowed folders are readable. The server binds
 127.0.0.1 by default and has no login: it is a local tool, not a hosted service.
@@ -276,7 +276,8 @@ async def upload(request: Request) -> JSONResponse:
     partial = folder / f".{uuid4().hex}.part"
     partial.write_bytes(body)
     partial.rename(folder / stored)  # rename, not replace: refuses to overwrite an existing file
-    pages = await run_in_threadpool(docs.load, folder / stored)
+    # No OCR here: a long scan would hold the upload request; the first tool run reads it.
+    pages = await run_in_threadpool(docs.load, folder / stored, ocr=False)
     return JSONResponse({"file": stored, "name": name, "pages": len(pages), "empty_pages": docs.empty_pages(pages)},
                         status_code=201)
 
@@ -514,13 +515,32 @@ def _find(page, quote: str) -> list:
     return []
 
 
+def _find_ocr(words: list, quote: str) -> list:
+    """Boxes of OCR words that spell the quote in order: whole quote, else its first words."""
+    def token(text: str) -> str:
+        return docs.norm(text).strip(".,;:()")
+
+    tokens = [token(t) for t in quote.split() if token(t)]
+    read = [token(str(w[4])) for w in words]
+    for size in (len(tokens), min(len(tokens), 8), min(len(tokens), 4)):
+        wanted = tokens[:size]
+        if not wanted or len(" ".join(wanted)) < 4:
+            continue
+        for start in range(len(read) - size + 1):
+            if read[start:start + size] == wanted:
+                return [tuple(w[:4]) for w in words[start:start + size]]
+    return []
+
+
 @lru_cache(maxsize=64)
-def _render(path: str, mtime: float, page_no: int, quote: str) -> tuple[bytes, bool]:
+def _render(path: str, mtime: float, page_no: int, quote: str, ocr: bool = False) -> tuple[bytes, bool]:
     import pymupdf
 
     with pymupdf.open(stream=_pdf_bytes(path, mtime), filetype="pdf") as pdf:
         page = pdf[page_no - 1]
         hits = _find(page, quote) if quote else []
+        if not hits and quote and ocr:
+            hits = [pymupdf.Rect(*box) for box in _find_ocr(docs.ocr_pages(path).get(page_no, []), quote)]
         for rect in hits:
             page.draw_rect(rect + (-2, -2, 2, 2), color=HIGHLIGHT, fill=HIGHLIGHT, fill_opacity=0.18, width=1.2)
         return page.get_pixmap(matrix=pymupdf.Matrix(2, 2)).tobytes("png"), bool(hits)
@@ -546,14 +566,16 @@ async def page_image(request: Request) -> Response:
         return _error(str(exc) or "document not found", 404)
     try:
         page_no = int(q.get("page", "1"))
-        count = len(docs.load(path))
+        count = len(docs.load(path, ocr=False))
         if not 1 <= page_no <= count:
             raise service.InputError("page out of range")
-        png, found = _render(str(path), path.stat().st_mtime, page_no, q.get("quote", "")[:300])
+        ocr = page_no in docs.ocr_pages(path)
+        png, found = _render(str(path), path.stat().st_mtime, page_no, q.get("quote", "")[:300], ocr)
     except (ValueError, service.InputError) as exc:
         return _error(str(exc) or "bad request", 400)
     return Response(png, media_type="image/png",
-                    headers={"X-Highlight": "found" if found else "none", "Cache-Control": "private, max-age=600"})
+                    headers={"X-Highlight": "found" if found else "none", "X-Text-Source": "ocr" if ocr else "pdf",
+                             "Cache-Control": "private, max-age=600"})
 
 
 async def api_not_found(_: Request) -> JSONResponse:

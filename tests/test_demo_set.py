@@ -38,6 +38,7 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, d
     subprocess.run([sys.executable, str(ROOT / "examples/make_demo.py"), "--root", str(tmp_path)],
                    cwd=tmp_path, check=True, capture_output=True, text=True)
     monkeypatch.setattr(docs, "DATA", tmp_path / "text-cache")
+    monkeypatch.setenv("INTERLOCK_OCR", "0")  # the recording was made from text layers only
     folder, gold = tmp_path / "examples/demo", tmp_path / "eval/gold/ours_demo"
     return folder, gold, {path.stem: docs.load(path) for path in folder.glob("*.pdf")}
 

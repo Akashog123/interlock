@@ -30,7 +30,7 @@ def main() -> int:
         return 2
     shutil.rmtree(CACHE, ignore_errors=True)
     CACHE.mkdir(parents=True)
-    env = {**os.environ, "INTERLOCK_CACHE": str(CACHE.relative_to(ROOT)), "INTERLOCK_OFFLINE": "0"}
+    env = {**os.environ, "INTERLOCK_CACHE": str(CACHE.relative_to(ROOT)), "INTERLOCK_OFFLINE": "0", "INTERLOCK_OCR": "0"}
     out = ROOT / "runs" / "demo_record"
     shutil.rmtree(out, ignore_errors=True)
     run = subprocess.run(["interlock", "run", "examples/demo/project.json", "--out", "runs/demo_record"],

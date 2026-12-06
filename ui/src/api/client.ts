@@ -33,13 +33,13 @@ export async function saveReview(run: string, record: Omit<Review, 'time'>): Pro
   const result = await request<unknown>(`/api/runs/${encodeURIComponent(run)}/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(record) })
   return result.error ? { data: null, error: result.error } : review(result.data) ? { data: result.data as Review, error: null } : { data: null, error: 'The saved review could not be confirmed. Reload before retrying.' }
 }
-export async function getPage(doc: string, page: number, quote: string): Promise<Result<{ url: string; highlight: boolean }>> {
+export async function getPage(doc: string, page: number, quote: string): Promise<Result<{ url: string; highlight: boolean; ocr: boolean }>> {
   return request(`/api/page?${new URLSearchParams({ doc, page: String(page), quote })}`, undefined, {
     message: 'Could not load this page. Please retry.',
     httpError: status => `Could not load this page (HTTP ${status}). Please retry.`,
     decode: async response => {
       if (!response.headers.get('Content-Type')?.startsWith('image/')) return { data: null, error: 'This response is not a page image. Please retry.' }
-      return { data: { url: URL.createObjectURL(await response.blob()), highlight: response.headers.get('X-Highlight') === 'found' }, error: null }
+      return { data: { url: URL.createObjectURL(await response.blob()), highlight: response.headers.get('X-Highlight') === 'found', ocr: response.headers.get('X-Text-Source') === 'ocr' }, error: null }
     },
   })
 }

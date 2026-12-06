@@ -20,7 +20,7 @@ def replay(monkeypatch, tmp_path):
     """The real LLM class, answering only from the recorded demo cache, with parallel workers."""
     monkeypatch.setenv("INTERLOCK_RUNS", str(tmp_path))
     meta = json.loads((DEMO / "recorded_cache" / "RECORDING.json").read_text(encoding="utf-8"))
-    for key, value in {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(DEMO / "recorded_cache"),
+    for key, value in {"INTERLOCK_OFFLINE": "1", "INTERLOCK_OCR": "0", "INTERLOCK_CACHE": str(DEMO / "recorded_cache"),
                        "INTERLOCK_PROVIDER": meta["provider"], "INTERLOCK_MODEL": meta["model"],
                        "INTERLOCK_EFFORT": meta["effort"], "INTERLOCK_CONCURRENCY": "4",
                        "INTERLOCK_REASONING_EFFORT": ""}.items():

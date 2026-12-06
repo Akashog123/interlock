@@ -121,6 +121,8 @@ def verify_citation(raw: dict, parent: dict, gold: Path | None = None) -> str | 
             return "page is out of range"
         if cite.page in docs.empty_pages(pages):
             return "page has no text layer"
+        if cite.page in docs.ocr_pages(cite.doc):
+            return "page was read by OCR"  # OCR text never verifies a citation; a person reads the image
         if not _whole_tokens(quote, docs.norm(pages[cite.page - 1])):
             found = [n for n, text in enumerate(pages, 1) if _whole_tokens(quote, docs.norm(text))]
             if len(found) > 1:

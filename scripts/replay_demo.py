@@ -20,8 +20,9 @@ CACHE = "examples/demo/recorded_cache"
 
 
 def recording_settings(cache: str | Path, metadata: dict) -> dict[str, str]:
-    """Set the offline cache and the model identity used in its keys."""
-    return {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(cache),
+    """Set the offline cache, the model identity used in its keys, and OCR off: the recording
+    was made from text layers only, so reading scanned pages would change what the model is sent."""
+    return {"INTERLOCK_OFFLINE": "1", "INTERLOCK_CACHE": str(cache), "INTERLOCK_OCR": "0",
             "INTERLOCK_PROVIDER": metadata["provider"], "INTERLOCK_MODEL": metadata["model"],
             "INTERLOCK_EFFORT": metadata["effort"],
             "INTERLOCK_REASONING_EFFORT": metadata.get("reasoning_effort") or ""}
