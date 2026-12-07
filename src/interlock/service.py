@@ -92,6 +92,7 @@ from interlock.schema import (
     Evidence,
     ExtractResult,
     Finding,
+    FxRate,
     InterfaceResult,
     InterfaceRun,
     LevelResult,
@@ -332,16 +333,21 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
 
 def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bidder: dict[str, list[Finding]],
                required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
-               spec_gaps: list[str] | None = None, trusted: bool = False) -> LevelResult:
+               spec_gaps: list[str] | None = None, trusted: bool = False, fx_rates: list[FxRate] | None = None,
+               decision_date: date | None = None, base_currency: str | None = None) -> LevelResult:
     """Level verified bid prices, findings and, with a required-on-site date, delivery. Findings from
     a caller (MCP) are decided again in code from their evidence, and anything code cannot confirm from
     that evidence goes to a person. `trusted` is only for findings this process just produced with
     check_submittal (run_project): re-deciding them from one cited value would drop the other
     candidates the check already weighed. `spec_gaps` (extract_requirements' needs_human lines)
-    blocks an automatic award until a person has checked them."""
+    blocks an automatic award until a person has checked them. `fx_rates`, `decision_date` and
+    `base_currency` convert prices in other currencies; each rate quote is re-checked here."""
     inputs = {"requirements": requirements, "bids": bids, "findings_by_bidder": findings_by_bidder,
               "required_on_site": required_on_site, "review_days": review_days, "today": today,
               "spec_gaps": spec_gaps}
+    if fx_rates is not None or decision_date is not None or base_currency is not None:
+        # Recorded only when used, so the trace of a call without them is unchanged.
+        inputs |= {"fx_rates": fx_rates, "decision_date": decision_date, "base_currency": base_currency}
     def action() -> LevelResult:
         checked = [Bid.model_validate(bid).model_copy(deep=True) for bid in bids]
         for bid in checked:
@@ -379,10 +385,24 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
                 if not trusted and item.requirement_id in by_id:
                     item = submittal.recheck(by_id[item.requirement_id], item, pages)
                 found[bidder].append(item)
+        rates = None if fx_rates is None else [_check_rate(FxRate.model_validate(fx)) for fx in fx_rates]
         rows, award, delivery = leveling.level_bids(_requirements(requirements), checked, found,
-                                                    required_on_site, review_days, today, spec_gaps)
+                                                    required_on_site, review_days, today, spec_gaps,
+                                                    rates, decision_date, base_currency)
         return LevelResult(rows=rows, award=award, delivery=delivery, run=RunInfo(tool="level_bids"))
     return _call("level_bids", inputs, LevelResult(run=RunInfo(tool="level_bids")), action)
+
+
+def _check_rate(fx: FxRate) -> FxRate:
+    """Re-verify a rate quote and that it prints the rate; never trust a supplied flag. A failed quote
+    leaves the rate uncited, so it counts only if it was approved."""
+    fx = fx.model_copy(deep=True)
+    if fx.source is not None:
+        try:
+            fx.source = _cite(fx.source, str(fx.rate))
+        except InputError:
+            fx.source = fx.source.model_copy(update={"verified": False})
+    return fx
 
 
 def _check_adjustment(adjustment: Adjustment, bid: Bid) -> None:

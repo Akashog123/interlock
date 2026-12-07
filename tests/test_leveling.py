@@ -17,6 +17,7 @@ from interlock.schema import (
     Cite,
     Evidence,
     Finding,
+    FxRate,
     LeadTime,
     PackageValue,
     Requirement,
@@ -848,3 +849,111 @@ def test_sensitivity_matches_brute_force_corners():
         assert (award.state == "recommend") == (expected == "firm")
         compared += 1
     assert compared > 300
+
+
+# Currency conversion with dated, cited or approved rates.
+DECIDED = date(2026, 12, 8)
+
+
+def fx(from_ccy: str = "EUR", to_ccy: str = "USD", rate: float = 1.0832, on: date = date(2026, 12, 7),
+       how: str = "cited", **extra) -> FxRate:
+    source = Cite(doc="fx", page=1, quote=f"{from_ccy}/{to_ccy} {rate}", verified=True) if how == "cited" else None
+    approval = {"approved_by": "J. Rivera", "approved_on": date(2026, 12, 7)} if how == "approved" else {}
+    return FxRate(from_ccy=from_ccy, to_ccy=to_ccy, rate=rate, rate_date=on, source=source, **approval, **extra)
+
+
+def convert(bids: list[Bid], rates: list[FxRate], base: str | None = "USD", findings=None):
+    return level_bids([requirement()], bids, findings or checked(bids), fx_rates=rates, decision_date=DECIDED,
+                      base_currency=base)[1]
+
+
+def test_cited_rate_converts_and_shows_its_calc():
+    award = convert([bid("a", 100000, "EUR"), bid("b", 112000)], [fx()])
+    assert award.state == "recommend" and award.bidder == "a" and award.confidence == 0.9
+    assert "a: converted EUR 100,000 × 1.0832 (rate 2026-12-07, fx p1) = USD 108,320.00" in award.reasons
+    assert "prices in different currencies" not in award.reasons
+
+
+def test_approved_rate_converts_at_estimate_confidence():
+    award = convert([bid("a", 100000, "EUR"), bid("b", 120000)], [fx(how="approved")])
+    assert award.state == "recommend" and award.bidder == "a"
+    assert award.confidence == CONFIDENCE["award_estimate"]
+    assert ("a: converted EUR 100,000 × 1.0832 (rate 2026-12-07, approved by J. Rivera on 2026-12-07) "
+            "= USD 108,320.00") in award.reasons
+
+
+def test_approved_rate_is_a_range_in_sensitivity():
+    # 100,000 x 1.1 = 110,000; at the top of the +/-5% range 115,500, above b's 114,000.
+    award = convert([bid("a", 100000, "EUR"), bid("b", 114000)], [fx(rate=1.1, how="approved")])
+    human(award)
+    assert [s.state for s in award.sensitivity] == ["conditional"]
+    assert any("approved exchange rate" in item for item in award.open_items)
+    assert any("cited EUR/USD exchange rate" in q for q in award.questions)
+    award = convert([bid("a", 100000, "EUR"), bid("b", 116000)], [fx(rate=1.1, how="approved")])
+    assert award.state == "recommend" and award.confidence == CONFIDENCE["award_estimate"]
+
+
+@pytest.mark.parametrize(("on", "usable"), [(date(2026, 12, 1), True), (date(2026, 11, 30), False),
+                                            (date(2026, 12, 16), False), (date(2026, 12, 15), True)])
+def test_rate_older_or_newer_than_seven_days_is_refused(on, usable):
+    award = convert([bid("a", 100000, "EUR"), bid("b", 112000)], [fx(on=on)])
+    if usable:
+        assert award.state == "recommend"
+        return
+    human(award)
+    assert "prices in different currencies" in award.reasons
+    assert any(str(on) in item and "more than 7 days" in item for item in award.open_items)
+
+
+@pytest.mark.parametrize("problem", ["missing", "url_only", "unverified", "no_base", "two_rates"])
+def test_unusable_rate_keeps_today_hand_off_with_a_reason(problem):
+    rates, base = [fx()], "USD"
+    if problem == "missing":
+        rates = [fx("GBP", "USD")]
+    elif problem == "url_only":
+        rates = [fx(how="none", source_url="https://rates.example/eurusd")]
+    elif problem == "unverified":
+        rates = [fx()]
+        assert rates[0].source is not None
+        rates[0].source.verified = False
+    elif problem == "no_base":
+        base = None
+    else:
+        rates = [fx(), fx(rate=1.09)]
+    award = convert([bid("a", 100000, "EUR"), bid("b", 112000)], rates, base)
+    human(award)
+    assert "prices in different currencies" in award.reasons
+    reason = {"missing": "a: no EUR to USD rate", "url_only": "has no verified quote or approval",
+              "unverified": "has no verified quote or approval", "no_base": "name a base currency",
+              "two_rates": "more than one usable EUR/USD rate"}[problem]
+    assert any(reason in item for item in award.open_items), award.open_items
+
+
+def test_inverse_rate_only_when_that_pair_is_cited():
+    award = convert([bid("a", 100000, "EUR"), bid("b", 112000)], [fx("USD", "EUR", 0.9232)])
+    assert award.state == "recommend" and award.bidder == "a"
+    assert "a: converted EUR 100,000 ÷ 0.9232 (rate 2026-12-07, fx p1) = USD 108,318.89" in award.reasons
+
+
+def test_omitting_fx_arguments_leaves_output_identical():
+    bids = [bid("a", 100000, "EUR"), bid("b", 112000)]
+    plain = level_bids([requirement()], bids, checked(bids))
+    named = level_bids([requirement()], bids, checked(bids), fx_rates=None, decision_date=None, base_currency=None)
+    assert plain[1].model_dump_json() == named[1].model_dump_json()
+    assert "converted_total" not in plain[1].model_dump_json()
+
+
+def test_landed_cost_lines_flow_into_converted_total_and_sensitivity():
+    a = priced("a", 100000, firm=[("freight", 2000)], estimate=[("duty", 3000)])
+    assert a.price is not None
+    a.price.unit = "EUR"
+    # Known 105,000 EUR x 1.25 = 131,250 USD. Worst case (102,000 + 6,000) x 1.25 = 135,000 > b's 134,000.
+    award = convert([a, bid("b", 134000)], [fx(rate=1.25)])
+    human(award)
+    assert "a: converted EUR 105,000 × 1.25 (rate 2026-12-07, fx p1) = USD 131,250.00" in award.reasons
+    assert ("a stays lowest while its estimate for duty is at most EUR 5200; above that the award may move to b"
+            in award.open_items)
+    assert {row.bidder: row.converted_total for row in award.ledger} == {"a": 131250.0, "b": None}
+    award = convert([a, bid("b", 136000)], [fx(rate=1.25)])
+    assert award.state == "recommend" and award.bidder == "a"
+    assert any("next eligible bid b is USD 4750 higher" in reason for reason in award.reasons)

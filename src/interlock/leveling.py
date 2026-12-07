@@ -1,8 +1,10 @@
 """Build bid comparisons and apply the Round 1 award rule without a model."""
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from math import isfinite
 from pathlib import Path
 from typing import TypeGuard
@@ -20,6 +22,7 @@ from interlock.schema import (
     DateItem,
     DateResult,
     Finding,
+    FxRate,
     LedgerRow,
     LevelCell,
     LevelRow,
@@ -30,6 +33,56 @@ from interlock.submittal import HANDOFF_CONFIDENCE
 
 # A buyer estimate may be off by its own size, so sensitivity counts it anywhere in [0, ESTIMATE_SPREAD x amount].
 ESTIMATE_SPREAD = Decimal(2)
+# A rate dated more than this many days from the decision date (either side) is not used.
+FX_MAX_AGE_DAYS = 7
+# An approved (uncited) exchange rate counts anywhere in rate x [1 - spread, 1 + spread] for sensitivity.
+FX_ESTIMATE_SPREAD = Decimal("0.05")
+CENT = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class _Fx:
+    """A usable rate for one bid: multiply by factor to reach the base currency."""
+    factor: Decimal
+    spread: Decimal
+    calc: str  # "× 1.0832 (rate 2026-12-07, fx.pdf p1)"
+    pair: str  # "EUR/USD"
+
+
+def _fx(currency: str, base: str, rates: list[FxRate], on: date) -> tuple[_Fx | None, str]:
+    """The one usable rate for currency -> base, or the reason there is none. A rate counts with a verified
+    quote (firm) or a named approver and date (estimate), dated within FX_MAX_AGE_DAYS of the decision.
+    The inverse (1 / rate) is used only when the given rate is quoted for base -> currency."""
+    usable: list[_Fx] = []
+    reasons: list[str] = []
+    for fx in rates:
+        pair = (norm(fx.from_ccy).upper(), norm(fx.to_ccy).upper())
+        if pair not in {(currency, base), (base, currency)}:
+            continue
+        name = f"{pair[0]}/{pair[1]}"
+        if _verified(fx.source):
+            spread, where = Decimal(0), f"{Path(fx.source.doc).name} p{fx.source.page}"
+        elif (fx.approved_by or "").strip() and fx.approved_on:
+            spread, where = FX_ESTIMATE_SPREAD, f"approved by {(fx.approved_by or '').strip()} on {fx.approved_on}"
+        else:
+            reasons.append(f"{name} rate dated {fx.rate_date} has no verified quote or approval")
+            continue
+        if not isfinite(fx.rate) or fx.rate <= 0:
+            reasons.append(f"{name} rate must be finite and positive")
+            continue
+        if abs((on - fx.rate_date).days) > FX_MAX_AGE_DAYS:
+            reasons.append(f"{name} rate dated {fx.rate_date} is more than {FX_MAX_AGE_DAYS} days from the "
+                           f"decision date {on}")
+            continue
+        rate = Decimal(str(fx.rate))
+        inverse = pair == (base, currency)
+        usable.append(_Fx(Decimal(1) / rate if inverse else rate, spread,
+                          f"{'÷' if inverse else '×'} {_amount(rate)} (rate {fx.rate_date}, {where})", name))
+    if len(usable) > 1:
+        return None, f"more than one usable {currency}/{base} rate; keep one"
+    if usable:
+        return usable[0], ""
+    return None, "; ".join(reasons) or f"no {currency} to {base} rate"
 
 
 def _verified[T: Cite](cite: T | None) -> TypeGuard[T]:
@@ -113,6 +166,11 @@ def _question(adjustment: Adjustment) -> str:
     return f"Please confirm a firm price for {adjustment.item}; the cited exclusion was not found on {where}."
 
 
+def _grouped(value: Decimal, cents: bool = False) -> str:
+    """An amount with thousands separators, as a buyer reads it: 100,000 or 108,320.00."""
+    return format(value.quantize(CENT), ",.2f") if cents else format(value.normalize(), ",f")
+
+
 def _estimated(bid: Bid) -> list[Adjustment]:
     """Add-backs counted at an approved buyer estimate."""
     return [a for a in bid.adjustments if a.kind == "add_back" and _counted(a, bid) == "estimate"]
@@ -159,9 +217,12 @@ def _ledger(bids: list[Bid]) -> tuple[list[LedgerRow], dict[int, Decimal], dict[
 def level_bids(
     requirements: list[Requirement], bids: list[Bid], findings: dict[str, list[Finding]],
     required_on_site: date | None = None, review_days: int = 0, today: date | None = None,
-    spec_gaps: list[str] | None = None,
+    spec_gaps: list[str] | None = None, fx_rates: list[FxRate] | None = None, decision_date: date | None = None,
+    base_currency: str | None = None,
 ) -> tuple[list[LevelRow], Award, list[DateResult]]:
-    """Compare each requirement and recommend only an unambiguous, evidenced award."""
+    """Compare each requirement and recommend only an unambiguous, evidenced award. With fx_rates, prices in
+    other currencies are converted to base_currency at a dated, cited or approved rate; without, they go
+    to a person."""
     rows = []
     for requirement in requirements:
         cells = [_cell(requirement, bid, [f for f in findings.get(bid.bidder, [])
@@ -180,7 +241,25 @@ def level_bids(
     if len(requirement_ids) != len(requirements):
         open_items.append("duplicate requirement ids")
     currencies = {norm(b.price.unit).upper() for b in bids if b.price}
-    if len(currencies) > 1:
+    base = norm(base_currency).upper() if base_currency else ""
+    converted: dict[int, _Fx] = {}
+    if fx_rates is not None and (len(currencies) > 1 or (base and currencies - {base})):
+        refused = [] if base else ["name a base currency to convert prices"]
+        on = decision_date or today or date.today()  # the existing fallback when no date is passed
+        for index, bid in enumerate(bids):
+            currency = norm(bid.price.unit).upper() if bid.price else ""
+            if base and bid.price and currency != base:
+                rate, why = _fx(currency, base, fx_rates, on)
+                if rate is None:
+                    refused.append(f"{bid.bidder}: {why}")
+                else:
+                    converted[index] = rate
+        if refused:
+            converted = {}
+            open_items.append("prices in different currencies" if len(currencies) > 1
+                              else f"prices not in the base currency {base}")
+            open_items.extend(refused)
+    elif len(currencies) > 1:
         open_items.append("prices in different currencies")
     if currencies - CURRENCIES:
         open_items.append("unknown currency or price basis; confirm comparable total prices")
@@ -253,13 +332,26 @@ def level_bids(
     holds: list[str] = []
     questions: list[str] = []
     sensitivity: list[Sensitivity] = []
+    conversions: list[str] = []
+    for index, rate in converted.items():
+        bid = bids[index]
+        if _usable_price(bid):
+            assert bid.price is not None
+            total = known.get(index, Decimal(str(bid.price.value)))
+            currency = norm(bid.price.unit).upper()
+            conversions.append(f"{bid.bidder}: converted {currency} {_grouped(total)} {rate.calc} = "
+                               f"{base} {_grouped(total * rate.factor, cents=True)}")
+            if ledger and index in known:
+                ledger[index].converted_total = float((total * rate.factor).quantize(CENT))
 
     def done(award: Award) -> tuple[list[LevelRow], Award, list[DateResult]]:
         """Attach the ledger; an unpriced add-back on the lowest bid holds any award."""
-        if not ledger:
+        if conversions:
+            award = award.model_copy(update={"reasons": award.reasons + conversions})
+        if not ledger and not sensitivity:
             return rows, award, list(delivery.values())
         reasons = list(award.reasons)
-        for index, bid in enumerate(bids):
+        for index, bid in enumerate(bids if ledger else []):
             row = ledger[index]
             if bid.adjustments and index in known and not blockers[index]:
                 assert row.base is not None
@@ -288,14 +380,24 @@ def level_bids(
     for i in eligible:
         eligible_price = bids[i].price
         assert eligible_price is not None  # Eligibility above excludes missing prices.
-        prices[i] = known.get(i, Decimal(str(eligible_price.value)))
+        prices[i] = known.get(i, Decimal(str(eligible_price.value))) * (converted[i].factor if i in converted else 1)
     lowest = min(prices.values())
     winners = [i for i in eligible if prices[i] == lowest]
     # Sensitivity: each counted line is an interval. Firm [a, a]; estimate [0, ESTIMATE_SPREAD x a]; unpriced
     # [0, inf). A leader's worst case is compared with every other bid's best case (estimates, unpriced at zero).
+    # An approved exchange rate is a range too: rate x [1 - FX_ESTIMATE_SPREAD, 1 + FX_ESTIMATE_SPREAD].
     estimated = {i: _estimated(bids[i]) for i in eligible}
-    best = {i: prices[i] - _total(estimated[i]) for i in eligible}
-    worst = {i: best[i] + ESTIMATE_SPREAD * _total(estimated[i]) for i in eligible}
+    factor = {i: converted[i].factor if i in converted else Decimal(1) for i in eligible}
+    low = {i: factor[i] * (1 - converted[i].spread) if i in converted else factor[i] for i in eligible}
+    high = {i: factor[i] * (1 + converted[i].spread) if i in converted else factor[i] for i in eligible}
+    firm = {i: prices[i] / factor[i] - _total(estimated[i]) for i in eligible}  # own currency, estimates at zero
+    best = {i: firm[i] * low[i] for i in eligible}
+    worst = {i: (firm[i] + ESTIMATE_SPREAD * _total(estimated[i])) * high[i] for i in eligible}
+    rated = {i: converted[i].pair for i in eligible if i in converted and converted[i].spread}
+
+    def shown(value: Decimal, rounding: str = ROUND_FLOOR) -> str:
+        """Converted amounts print to the cent, rounded to the safe side; others exactly as before."""
+        return _amount(value.quantize(CENT, rounding) if converted else value)
     for w in winners:
         if not unknown.get(w):
             continue
@@ -303,15 +405,16 @@ def level_bids(
         items = ", ".join(a.item for a in unknown[w])
         currency = ledger[w].currency
         others = [i for i in eligible if i != w]
-        sensitivity.extend(Sensitivity(bidder=bids[w].bidder, against=bids[j].bidder, item=items, currency=currency,
-                                       max_amount=float(best[j] - worst[w]) if best[j] >= worst[w] else None,
-                                       state="hold") for j in others)
+        sensitivity.extend(Sensitivity(
+            bidder=bids[w].bidder, against=bids[j].bidder, item=items, currency=currency, state="hold",
+            max_amount=float(shown((best[j] - worst[w]) / high[w])) if best[j] >= worst[w] else None) for j in others)
         if others:
             nearest = min(others, key=lambda i: best[i])
-            verb = "may move" if unknown.get(nearest) or estimated[nearest] else "moves"
+            verb = "may move" if unknown.get(nearest) or estimated[nearest] or nearest in rated else "moves"
             if best[nearest] >= worst[w]:
                 holds.append(f"{bids[w].bidder} stays lowest while {items} total at most {currency} "
-                             f"{_amount(best[nearest] - worst[w])}; above that the award {verb} to {bids[nearest].bidder}")
+                             f"{shown((best[nearest] - worst[w]) / high[w])}; above that the award {verb} to "
+                             f"{bids[nearest].bidder}")
             else:
                 them = "it" if len(unknown[w]) == 1 else "them"
                 holds.append(f"{bids[w].bidder}: {items} not priced, and {bids[nearest].bidder} may be lower "
@@ -320,10 +423,11 @@ def level_bids(
             holds.append(f"{bids[w].bidder}: {items} not priced and no other eligible bid to compare")
         questions.extend(_question(a) for a in unknown[w])
     steady = ""
-    if ledger and len(winners) == 1 and not unknown.get(winners[0]):
+    if (ledger or rated) and len(winners) == 1 and not unknown.get(winners[0]):
         leader = winners[0]
-        steady = _dominance(bids, leader, [i for i in eligible if i != leader], estimated, unknown,
-                            best, worst, ledger[leader].currency, sensitivity, holds, questions)
+        steady = _dominance(_Sides(bids, estimated, unknown, firm, best, worst, low, high, rated, shown),
+                            leader, [i for i in eligible if i != leader], sensitivity, holds, questions,
+                            decision_date or today or date.today())
     if required_on_site is not None:
         on_time = [i for i in eligible if delivery[i].state == "on_track"]
         if not on_time:
@@ -340,7 +444,7 @@ def level_bids(
             return done(Award(
                 state="needs_human", reasons=[
                     _delivery_option(bids[cheapest], delivery[cheapest]),
-                    f"{_delivery_option(bids[timely], delivery[timely])}, {_amount(difference)} more",
+                    f"{_delivery_option(bids[timely], delivery[timely])}, {shown(difference, ROUND_CEILING)} more",
                 ],
                 open_items=[f"price against delivery: choose between {bids[cheapest].bidder} and {bids[timely].bidder}"],
                 confidence=CONFIDENCE["award_needs_human"],
@@ -376,45 +480,79 @@ def level_bids(
         others = [i for i in eligible if i != winner]
         if others:
             runner = min(others, key=lambda i: prices[i])
-            reasons.append(f"next eligible bid {bids[runner].bidder} is {ledger[winner].currency} "
-                           f"{_amount(prices[runner] - prices[winner])} higher")
+            reasons.append(f"next eligible bid {bids[runner].bidder} is {base if converted else ledger[winner].currency} "
+                           f"{shown(prices[runner] - prices[winner])} higher")
+    if rated:
+        confidence = min(confidence, CONFIDENCE["award_estimate"])  # a ranking that rests on an approved rate
     return done(Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence))
 
 
-def _dominance(bids: list[Bid], w: int, others: list[int], estimated: dict[int, list[Adjustment]],
-               unknown: dict[int, list[Adjustment]], best: dict[int, Decimal], worst: dict[int, Decimal],
-               currency: str, sensitivity: list[Sensitivity], holds: list[str], questions: list[str]) -> str:
+@dataclass(frozen=True)
+class _Sides:
+    """Each eligible bid's range in the base currency, and what it rests on."""
+    bids: list[Bid]
+    estimated: dict[int, list[Adjustment]]
+    unknown: dict[int, list[Adjustment]]
+    firm: dict[int, Decimal]  # own currency, estimates and unpriced lines at zero
+    best: dict[int, Decimal]
+    worst: dict[int, Decimal]
+    low: dict[int, Decimal]  # lowest factor to the base currency
+    high: dict[int, Decimal]
+    rated: dict[int, str]  # bids converted at an approved (uncited) rate: their pair
+    shown: Callable[..., str]
+
+
+def _dominance(sides: _Sides, w: int, others: list[int], sensitivity: list[Sensitivity], holds: list[str],
+               questions: list[str], on: date) -> str:
     """Test the priced leader w against every other bid's best case. Fills sensitivity; a leader that can lose
-    gets one threshold line (the tightest other bid) and its supplier questions; a sure leader gets a reason."""
+    gets one threshold line (the tightest other bid) and its questions; a sure leader gets a reason.
+    Thresholds are in the currency of the bid whose lines they bound."""
+    bids, estimated = sides.bids, sides.estimated
     leader = bids[w].bidder
+    currency = _currency(bids[w])
     items = ", ".join(a.item for a in estimated[w])
-    floor = best[w]  # base + firm: the leader without its estimates
+    floor = sides.firm[w] * sides.high[w]  # the leader without its estimates, at the top of its rate range
     losing = []
     for j in others:
-        room = best[j] - floor  # most the leader's estimates may total with it still lowest
-        state = "firm" if worst[w] < best[j] else "conditional"  # a tie is not a firm win
+        room = (sides.best[j] - floor) / sides.high[w]  # most the leader's estimates may total, own currency
+        state = "firm" if sides.worst[w] < sides.best[j] else "conditional"  # a tie is not a firm win
         if state == "conditional":
             losing.append(j)
         sensitivity.append(Sensitivity(
-            bidder=leader, against=bids[j].bidder, currency=currency, state=state,
-            item=items if room > 0 else ", ".join(a.item for a in estimated[j]),
-            max_amount=float(room) if room > 0 else None))
+            bidder=leader, against=bids[j].bidder, currency=currency if room > 0 else _currency(bids[j]),
+            state=state, item=items if room > 0 else ", ".join(a.item for a in estimated[j]),
+            max_amount=float(sides.shown(room)) if room > 0 else None))
     if losing:
-        j = min(losing, key=lambda i: best[i])
-        if best[j] > floor:
+        j = min(losing, key=lambda i: sides.best[i])
+        if sides.best[j] > floor and estimated[w]:
             holds.append(f"{leader} stays lowest while its estimate for {items} is at most {currency} "
-                         f"{_amount(best[j] - floor)}; above that the award may move to {bids[j].bidder}")
+                         f"{sides.shown((sides.best[j] - floor) / sides.high[w])}; above that the award may move "
+                         f"to {bids[j].bidder}")
             questions.extend(_question(a) for a in estimated[w])
-        else:  # Even at zero the leader's estimates cannot keep it lowest: the other bid's estimate decides.
+        elif estimated[j] and sides.best[j] <= floor:
+            # Even at zero the leader's estimates cannot keep it lowest: the other bid's estimate decides.
             other = ", ".join(a.item for a in estimated[j])
-            holds.append(f"{leader} stays lowest while {bids[j].bidder}'s estimate for {other} is above {currency} "
-                         f"{_amount(worst[w] - best[j])}; at or below that the award may move to {bids[j].bidder}")
+            amount = sides.shown((sides.worst[w] - sides.best[j]) / sides.low[j], ROUND_CEILING)
+            holds.append(f"{leader} stays lowest while {bids[j].bidder}'s estimate for {other} is above "
+                         f"{_currency(bids[j])} {amount}; at or below that the award may move to {bids[j].bidder}")
             questions.extend(_question(a) for a in estimated[j])
+        else:  # the ranking turns on an approved exchange rate
+            pairs = sorted({sides.rated[i] for i in (w, j) if i in sides.rated})
+            holds.append(f"{leader} may not stay lowest within the range of the approved exchange rate "
+                         f"({', '.join(pairs)} ±{_amount(FX_ESTIMATE_SPREAD * 100)}%); {bids[j].bidder} could be lower")
+            questions.extend(f"Please provide a cited {pair} exchange rate dated within {FX_MAX_AGE_DAYS} days of {on}"
+                             for pair in pairs)
         return ""
-    if estimated[w] or any(estimated[j] or unknown.get(j) for j in others):
+    if estimated[w] or w in sides.rated or any(estimated[j] or sides.unknown.get(j) or j in sides.rated
+                                               for j in others):
+        rates = ", approved exchange rates at either end of their range" if sides.rated else ""
         return (f"{leader}: stays lowest with its estimates doubled and every other bid's estimates "
-                "and unpriced items at zero")
+                f"and unpriced items at zero{rates}")
     return ""
+
+
+def _currency(bid: Bid) -> str:
+    return norm(bid.price.unit).upper() if bid.price else ""
 
 
 def _delivery_option(bid: Bid, delivery: DateResult) -> str:

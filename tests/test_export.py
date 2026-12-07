@@ -460,3 +460,22 @@ def test_bids_sheet_lists_the_ledger_and_supplier_questions(tmp_path, outputs):
         assert ("Supplier question", "Please confirm a firm price for factory witness testing") in [r[:2] for r in bid_rows]
     finally:
         book.close()
+
+
+def test_ledger_shows_converted_total_only_when_a_bid_was_converted(tmp_path, outputs):
+    from interlock.schema import LedgerRow
+    outputs = deepcopy(outputs)
+    outputs["level"].award.ledger = [
+        LedgerRow(bidder="Bid A", currency="EUR", base=100000, known_total=105000, converted_total=131250.0),
+        LedgerRow(bidder="Bid B", currency="USD", base=134000, known_total=134000)]
+    path = tmp_path / "converted.xlsx"
+    to_xlsx(str(path), **outputs)
+    book = load_workbook(path)
+    try:
+        bid_rows = rows(book["Bids"])
+        assert ("Ledger", "currency", "base", "firm", "estimate", "known total", "not priced",
+                "allowances (in base)", "notes", "converted total") in bid_rows
+        assert ("Bid A", "EUR", 100000, 0, 0, 105000, None, None, None, 131250) in bid_rows
+        assert ("Bid B", "USD", 134000, 0, 0, 134000, None, None, None, None) in [r[:10] for r in bid_rows]
+    finally:
+        book.close()

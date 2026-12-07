@@ -1470,3 +1470,28 @@ def test_project_unpriced_add_back_on_cheapest_holds_award(tmp_path, competing_b
     assert award["questions"] == [f'Please confirm a firm price for installation, excluded at ours_bid_A.json p1: "{quote}"']
     saved = json.loads((tmp_path / "out" / "bids.json").read_text(encoding="utf-8"))
     assert saved[0]["adjustments"][0]["scope"]["doc"] == saved[0]["doc"]
+
+
+# Exchange rates: a rate quote is re-checked at the boundary and must print the rate; a supplied flag is not trusted.
+def test_level_bids_reverifies_exchange_rate_cites(tmp_path):
+    from interlock.schema import FxRate
+    bid_a = page_file(tmp_path, "bid_a", "Total price: 100000 EUR.")
+    bid_b = page_file(tmp_path, "bid_b", "Total price: 112000 USD.")
+    rates = page_file(tmp_path, "rates", "Reference rate 7 December 2026: EUR/USD 1.0832.")
+    bids = [Bid(bidder=name, doc=doc, price=PackageValue(value=value, unit=unit, cite=Cite(
+        doc=doc, page=1, quote=f"Total price: {value} {unit}."))) for name, doc, value, unit in
+        (("a", bid_a, 100000, "EUR"), ("b", bid_b, 112000, "USD"))]
+
+    def level(quote: str, rate: float = 1.0832):
+        fx = FxRate(from_ccy="EUR", to_ccy="USD", rate=rate, rate_date=date(2026, 12, 7),
+                    source=Cite(doc=rates, page=1, quote=quote, verified=True))
+        return service.level_bids([], bids, {}, fx_rates=[fx], decision_date=date(2026, 12, 8),
+                                  base_currency="USD")
+
+    good = level("EUR/USD 1.0832")
+    assert good.error is None
+    assert any("converted EUR 100,000 × 1.0832 (rate 2026-12-07, ours_rates.json p1)" in r for r in good.award.reasons)
+    for forged in (level("EUR/USD 1.0900"), level("EUR/USD 1.0832", rate=1.09)):
+        assert forged.error is None
+        assert "prices in different currencies" in forged.award.reasons
+        assert any("has no verified quote or approval" in item for item in forged.award.open_items)
