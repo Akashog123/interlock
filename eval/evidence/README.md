@@ -6,7 +6,8 @@ Interlock wrote for that run (extraction, supplier findings, interface screens, 
 the run summary). Machine paths were rewritten to repository-relative paths; nothing else was edited.
 
 Fetch the public PDFs once (`python scripts/fetch_data.py`; every file is checked against its recorded SHA-256),
-then grade a folder against its labels:
+then grade a folder against its labels. Until the PDFs are fetched, the quote row (T1) reads "0 of N" and fails,
+because the grader re-finds every quote on its page and has no page to read:
 
 ```
 uv run python eval/scorecard.py --gold eval/gold/<set> --pred eval/evidence/<folder> [--blind] [--strict]
