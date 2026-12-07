@@ -53,7 +53,7 @@ assert.equal(steps.level.award.state, 'needs_human')
 assert.equal(steps.level.award.bidder, null)
 assert.match(steps.level.award.reasons.join('; '), /not recommended yet: 2 spec item/)
 assert.equal(steps.level.award.open_items.length, 2)
-assert.match(steps.level.award.open_items[0], /changed R011/)
+assert.match(steps.level.award.open_items[0], /changed R012/)
 assert.match(steps.level.award.open_items[1], /added requirement.*permanent oil sampling port/)
 assert.equal(interfaces.find(row => row.rule === 'fault_duty')?.action,
   'Confirm whether the fault study used these values; if not, request a study update.')
@@ -156,10 +156,10 @@ assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'pri
 const all = reviewItems(run)
 assert.deepEqual(all.map(item => item.key), [
   'interface:fault_duty:t1->msb1', 'interface:ground_fault:t1->msb1',
-  'finding:submittal_ours_bid_b:R036', 'finding:submittal_ours_bid_c:R011',
-  'finding:submittal_ours_t1_submittal_rev1_substitution:R013', 'dates:t1',
+  'finding:submittal_ours_bid_b:R037', 'finding:submittal_ours_bid_c:R012',
+  'finding:submittal_ours_t1_submittal_rev1_substitution:R014', 'dates:t1',
   ...steps.level.award.open_items.map((note: string) => `award:${encodeURIComponent(note)}`),
-  'changes_0:stale:R011', 'changes_1:stale:R013',
+  'changes_0:stale:R012', 'changes_1:stale:R014',
 ], 'Review order matches interlock.review, including indeterminate screens before deviations')
 // One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
 assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
@@ -202,7 +202,7 @@ assert.equal(priceGroups(mixed).unpriced.length, 1)
 assert.equal(reasonParts(run, steps.level.award.reasons[0]).filter(part => part.cite?.verified).length, 1)
 const excludedBid = steps.bids.find((bid: import('./types.ts').Bid) => bid.bidder === 'B')
 const priceCite = excludedBid.price.cite
-const exclusionCite = steps.submittal_ours_bid_b.findings.find((row: import('./types.ts').Finding) => row.requirement_id === 'R036').evidence
+const exclusionCite = steps.submittal_ours_bid_b.findings.find((row: import('./types.ts').Finding) => row.requirement_id === 'R037').evidence
 assert.equal(reasonParts(run, `B excluded (${fileName(priceCite.doc)} p${priceCite.page}: "${priceCite.quote}") (${fileName(exclusionCite.doc)} p${exclusionCite.page}: "${exclusionCite.quote}")`)
   .filter(part => part.cite?.verified).length, 2, 'Price and exclusion evidence still resolve when a recorded award reason contains both')
 const lead = steps.bids[0].lead_time.cite

@@ -10,7 +10,7 @@ Project manifests use this format (document paths are relative to the manifest):
  "series_forbidden": true, "changes": [{"old": "path", "new": "path", "package": "t1"}],
  "bids": {"package": "t1", "bids": [{"bidder": "A", "doc": "path", "price": 182000,
           "currency": "USD", "price_page": 1, "price_quote": "...",
-          "adjustments": [{"kind": "add_back", "item": "witness testing", "requirement_id": "R036",
+          "adjustments": [{"kind": "add_back", "item": "witness testing", "requirement_id": "R037",
                            "page": 3, "quote": "...", "basis": "unknown"}]}]},
  "dates": [{"item": "t1", "required_on_site": "2027-03-15", "lead_time_weeks_min": 30,
             "lead_time_weeks_max": 40, "review_days": 14}]}

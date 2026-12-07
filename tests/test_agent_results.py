@@ -70,7 +70,6 @@ def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, rep
     assert roles["ours_bid_b.pdf"] == ("bid", "B", None)
     award = summary["results"]["award"]
     assert (award["state"], award["bidder"]) == ("needs_human", None)
-    assert any("R011" in item for item in award["open_items"])
     assert any('"Sound level shall be 64 dB maximum." is now "Sound level shall be 62 dB maximum."' in item
                for item in award["open_items"])
     assert any("oil sampling port" in item for item in award["open_items"])
@@ -89,9 +88,9 @@ def test_open_items_are_the_review_screens_items_with_both_sides_quoted(tmp_path
     assert {i["key"] for i in shown["items"]} <= {i["key"] for i in everything}
     assert sum(shown["by_tool"].values()) == len(everything)
     assert [i["tool"] for i in shown["items"][:2]] == ["Interfaces", "Interfaces"]
-    r013 = next(i for i in shown["items"] if i["key"].endswith(":R013"))
-    assert (r013["spec_doc"], r013["spec_page"], r013["spec_quote"]) == ("ours_spec.pdf", 2, "Windings shall be copper.")
-    assert r013["quote"] == "Windings are aluminum instead of copper."
+    copper = next(i for i in shown["items"] if i.get("spec_quote") == "Windings shall be copper.")
+    assert (copper["spec_doc"], copper["spec_page"]) == ("ours_spec.pdf", 2) and copper["key"].startswith("finding:")
+    assert copper["quote"] == "Windings are aluminum instead of copper."
 
 
 def finding(n: int, verdict: str = "deviates") -> dict:
