@@ -25,6 +25,8 @@ uv run python eval/scorecard.py --gold eval/gold/<set> --pred eval/evidence/<fol
 | `ebmud_live` | EBMUD RFQ 2406 pp. 85-103 and a public 1,500 kVA data sheet, run through New project, 27 Nov | none | | USD 0.258, 237 s | 401 of 401 text units, 312 requirements, 359 of 363 quotes; fault duty INDETERMINATE |
 | `ebmud_after_fixes` | The same recorded answers after the two fixes that run found | none | | replay | 369 of 369 quotes; fault duty 34.9 kA against 65 kA, PASS |
 | `ebmud_final` | Final code, 7 Dec, fresh model answers | none | | USD 0.33, 272 s | 401 of 401 text units, 440 requirements, 508 of 508 quotes; fault duty 34.9 kA against 65 kA, PASS |
+| `ups_wpg_blind_round1` | Blind set, first exposure, 7 Dec: the code as submitted in Round 1 (`round1-submitted`, bccb9d1), fresh model answers | `ups_wpg` | `--blind` | USD 0.19, 136 s | recall 62.6% (strict 58.6%), precision 57.4%, verdicts 75.0%, 2 dangerous errors, 149 of 164 quotes |
+| `ups_wpg_blind_final` | The same blind set, run straight after on the same answer cache with the final code | `ups_wpg` | `--blind` | USD 0.22, 146 s | recall 69.7% (strict 68.7%), precision 52.3%, verdicts 73.9%, 3 dangerous errors (1 real, see below), 186 of 200 quotes |
 
 Add `--strict` to see the stricter matcher (same page, no prediction credited twice) beside the default one; the
 default numbers above are the ones published, as scored. The EBMUD runs have no labels; their figures are in each
@@ -50,3 +52,34 @@ a label for the whole clause. The property the label calls missing is a separate
 deviates (not only missing) that Interlock marked complies, which turns `vre_gen_live` from 0 into 2. A bare `in` in
 a label now means inches, which moves `bed_s0110` recall from 78.3% to 81.1%. Both are grader changes, not model
 changes; the folders themselves are unchanged.
+
+**Blind set `ups_wpg`.** The labels were committed before Interlock first ran on these documents (see
+`eval/gold/ups_wpg/set.json` for who drafted and checked them). Both runs happened once each, round 1 first, and
+no code was changed after seeing them.
+
+| | Round 1 | Final code |
+|---|---|---|
+| Recall (strict) | 62.6% (58.6%) | 69.7% (68.7%) |
+| Precision | 57.4% | 52.3% |
+| Verdict accuracy | 75.0% | 73.9% |
+| Dangerous errors as scored (real) | 2 (2) | 3 (1) |
+| Quotes re-found by the independent check | 149 of 164 | 186 of 200 |
+| Reviewer items | 193 | 248 |
+
+Dangerous errors:
+- **G065, noise at most 54 dBA, Liebert NX: a real error in both runs.** The extracted quote begins at "exceed 54 dBA"
+  and leaves out "shall not", so the code compared with "=" instead of "at most", and cleared "Less than 54 dBA
+  typical", which the label calls unclear because it is a typical figure. Not fixed: this run is blind.
+- **G027, "three-phase, 3-wire plus ground", both data sheets.** Round 1 cleared the APM2 sheet ("3-phase 3-wire +
+  N + PE"), a real error. The final code splits the clause: its phases row complies on both sheets (correctly), and
+  its wires row goes to a person on both. The two final-code errors are the matching artefact described above:
+  the phases row was credited to the label for the whole clause.
+
+The three findings behind these errors are also the three wrong answers in the final run's 0.9 to 1 confidence band
+(12 of 15 right), which is why calibration reads over-confident there.
+
+Quotes the independent check did not confirm (15 in round 1, 14 final) fail the same way in both runs. Each quote is
+found on its page; the value inside it is what the check refuses. The spec's text layer stores the plus-or-minus sign
+as an unreadable character ("�5%"): the main path reads that as plus-or-minus 5%, the independent check, which shares
+no code with it, does not. Four supplier values ("120/208VAC" with no space, "Less than 4%") fail its stricter value
+parse for the same reason.
