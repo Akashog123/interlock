@@ -264,6 +264,16 @@ class LedgerRow(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class Sensitivity(BaseModel):
+    """Whether the price leader stays lowest when estimates and unpriced lines move within their range (additive)."""
+    bidder: str = Field(description="The price leader.")
+    against: str = Field(description="The other eligible bid compared.")
+    item: str = Field("", description="Lines the threshold applies to.")
+    max_amount: float | None = Field(None, description="Most those lines may total with the leader still lowest; None when no bound exists.")
+    currency: str
+    state: Literal["firm", "conditional", "hold"]
+
+
 class Award(BaseModel):
     state: Literal["recommend", "needs_human"]
     bidder: str | None = None
@@ -272,6 +282,9 @@ class Award(BaseModel):
     confidence: float = Field(ge=0, le=1)
     ledger: list[LedgerRow] = Field(default_factory=list, description="Present when any bid has adjustments.")
     questions: list[str] = Field(default_factory=list, description="Drafted supplier questions for unpriced items.")
+    # Additive: left out of the output when empty, so awards without adjustments serialise as before.
+    sensitivity: list[Sensitivity] = Field(default_factory=list, exclude_if=lambda v: not v,
+                                           description="Leader against each other eligible bid; present when any bid has adjustments.")
 
 
 class DateItem(BaseModel):

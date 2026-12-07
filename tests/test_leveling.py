@@ -1,6 +1,10 @@
 """Award policy and bid-leveling edge cases."""
+import json
+import random
 from copy import deepcopy
 from datetime import date
+from itertools import product
+from pathlib import Path
 
 import pytest
 
@@ -715,3 +719,132 @@ def test_allowance_never_clears_a_requirement_but_priced_scope_clears_its_qualif
     _, award, _ = level_bids([requirement()], bids, findings)
     assert award.state == "recommend" and award.bidder == "b"
     assert any("qualification priced in the ledger" in reason for reason in award.reasons)
+
+
+# Award sensitivity: firm lines are points, approved estimates the range [0, 2 x amount], unpriced lines [0, inf).
+SENSITIVITY_CASES = json.loads((Path(__file__).parent / "fixtures" / "sensitivity" / "cases.json")
+                               .read_text(encoding="utf-8"))
+
+
+def priced(name: str, base: float, firm=(), estimate=(), unknown=()) -> Bid:
+    """A complying bid with requirement-free add-backs: cited firm amounts, approved estimates, unpriced lines."""
+    result = bid(name, base)
+    for page, (item, amount) in enumerate(firm, start=10):
+        result.adjustments.append(Adjustment(
+            kind="add_back", item=item, scope=Cite(doc=name, page=page, quote=f"{item} excluded", verified=True),
+            basis="firm", amount=amount,
+            amount_cite=Cite(doc=name, page=page, quote=f"{item} USD {amount}", verified=True)))
+    for page, (item, amount) in enumerate(estimate, start=20):
+        result.adjustments.append(Adjustment(
+            kind="add_back", item=item, scope=Cite(doc=name, page=page, quote=f"{item} excluded", verified=True),
+            basis="estimate", amount=amount, approved_by="J. Rivera", approved_on=date(2026, 12, 1)))
+    for page, item in enumerate(unknown, start=30):
+        result.adjustments.append(Adjustment(
+            kind="add_back", item=item, scope=Cite(doc=name, page=page, quote=f"{item} excluded", verified=True)))
+    return result
+
+
+def sensitivity_state(award) -> str:
+    states = {s.state for s in award.sensitivity}
+    return "hold" if "hold" in states else "conditional" if "conditional" in states else "firm"
+
+
+@pytest.mark.parametrize("case", SENSITIVITY_CASES, ids=[c["name"] for c in SENSITIVITY_CASES])
+def test_sensitivity_labelled_cases(case):
+    bids = [priced(name, spec["base"], spec.get("firm", ()), spec.get("estimate", ()), spec.get("unknown", ()))
+            for name, spec in case["bids"].items()]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert sensitivity_state(award) == case["state"]
+    if case["state"] == "firm":
+        assert award.state == "recommend" and award.bidder == "a"
+        return
+    human(award)
+    assert case["line"] in award.open_items
+    assert award.questions, "every threshold carries a drafted supplier question"
+
+
+def test_sensitivity_conditional_names_threshold_question_and_field():
+    bids = [priced("a", 100, estimate=[("start-up", 20)]), priced("b", 130)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    human(award)
+    assert award.questions == ['Please confirm a firm price for start-up, excluded at a p20: "start-up excluded"']
+    assert [s.model_dump() for s in award.sensitivity] == [{
+        "bidder": "a", "against": "b", "item": "start-up", "max_amount": 30.0, "currency": "USD",
+        "state": "conditional"}]
+
+
+def test_sensitivity_firm_with_estimate_says_why():
+    bids = [priced("a", 100, estimate=[("start-up", 10)]), priced("b", 130)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.state == "recommend" and award.confidence == CONFIDENCE["award_estimate"]
+    assert ("a: stays lowest with its estimates doubled and every other bid's estimates and unpriced items at zero"
+            in award.reasons)
+    assert award.sensitivity[0].state == "firm" and award.sensitivity[0].max_amount == 30
+
+
+def test_sensitivity_firm_lines_only_adds_no_reason():
+    bids = [priced("a", 100), priced("b", 200, firm=[("freight", 10)])]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.state == "recommend"
+    assert not any("doubled" in reason for reason in award.reasons)
+
+
+def test_no_adjustments_leave_sensitivity_out_of_the_output():
+    bids = [bid("a", 100), bid("b", 200)]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.sensitivity == []
+    assert "sensitivity" not in award.model_dump() and "sensitivity" not in award.model_dump_json()
+
+
+def _oracle(bids: list[Bid]) -> str | None:
+    """Brute-force every corner of every bid's interval: firm lines fixed, each estimate at 0 or 2x,
+    each unpriced line at 0 or a very large amount. Written apart from leveling's arithmetic."""
+    lines: dict[str, list[tuple[str, float]]] = {}
+    for b in bids:
+        assert b.price is not None
+        lines[b.bidder] = [(a.basis, a.amount or 0.0) for a in b.adjustments]
+    known = {name: next(x.price.value for x in bids if x.bidder == name)
+             + sum(amount for basis, amount in rows if basis != "unknown") for name, rows in lines.items()}
+    low = min(known.values())
+    leaders = [name for name, total in known.items() if total == low]
+    if len(leaders) > 1:
+        return None
+    leader = leaders[0]
+    if any(basis == "unknown" for basis, _ in lines[leader]):
+        return "hold"
+    variable = [(name, i) for name, rows in lines.items() for i, (basis, _) in enumerate(rows) if basis != "firm"]
+    for corner in product((0, 1), repeat=len(variable)):
+        high = {key for key, up in zip(variable, corner) if up}
+        totals = {}
+        for name, rows in lines.items():
+            total = next(x.price.value for x in bids if x.bidder == name)
+            for i, (basis, amount) in enumerate(rows):
+                if basis == "firm":
+                    total += amount
+                elif (name, i) in high:
+                    total += 2 * amount if basis == "estimate" else 1e9
+            totals[name] = total
+        if any(totals[name] <= totals[leader] for name in totals if name != leader):
+            return "conditional"
+    return "firm"
+
+
+def test_sensitivity_matches_brute_force_corners():
+    rng = random.Random(20261208)
+    compared = 0
+    for _ in range(600):
+        bids = []
+        for name in "abcd"[:rng.randint(2, 4)]:
+            rows = {"firm": [], "estimate": [], "unknown": []}
+            for n in range(rng.randint(0, 2)):
+                basis = rng.choice(["firm", "estimate", "unknown"])
+                rows[basis].append(f"item{n}" if basis == "unknown" else (f"item{n}", rng.randint(0, 30)))
+            bids.append(priced(name, rng.randint(80, 120), rows["firm"], rows["estimate"], rows["unknown"]))
+        expected = _oracle(bids)
+        if expected is None or not any(b.adjustments for b in bids):
+            continue
+        _, award, _ = level_bids([requirement()], bids, checked(bids))
+        assert sensitivity_state(award) == expected, [b.model_dump() for b in bids]
+        assert (award.state == "recommend") == (expected == "firm")
+        compared += 1
+    assert compared > 300

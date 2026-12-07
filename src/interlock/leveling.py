@@ -24,8 +24,12 @@ from interlock.schema import (
     LevelCell,
     LevelRow,
     Requirement,
+    Sensitivity,
 )
 from interlock.submittal import HANDOFF_CONFIDENCE
+
+# A buyer estimate may be off by its own size, so sensitivity counts it anywhere in [0, ESTIMATE_SPREAD x amount].
+ESTIMATE_SPREAD = Decimal(2)
 
 
 def _verified[T: Cite](cite: T | None) -> TypeGuard[T]:
@@ -107,6 +111,15 @@ def _question(adjustment: Adjustment) -> str:
     if _verified(scope):
         return f'Please confirm a firm price for {adjustment.item}, excluded at {where}: "{scope.quote}"'
     return f"Please confirm a firm price for {adjustment.item}; the cited exclusion was not found on {where}."
+
+
+def _estimated(bid: Bid) -> list[Adjustment]:
+    """Add-backs counted at an approved buyer estimate."""
+    return [a for a in bid.adjustments if a.kind == "add_back" and _counted(a, bid) == "estimate"]
+
+
+def _total(adjustments: list[Adjustment]) -> Decimal:
+    return sum((Decimal(str(a.amount)) for a in adjustments), Decimal(0))
 
 
 def _ledger(bids: list[Bid]) -> tuple[list[LedgerRow], dict[int, Decimal], dict[int, list[Adjustment]]]:
@@ -239,6 +252,7 @@ def level_bids(
     ledger, known, unknown = _ledger(bids) if any(b.adjustments for b in bids) else ([], {}, {})
     holds: list[str] = []
     questions: list[str] = []
+    sensitivity: list[Sensitivity] = []
 
     def done(award: Award) -> tuple[list[LevelRow], Award, list[DateResult]]:
         """Attach the ledger; an unpriced add-back on the lowest bid holds any award."""
@@ -262,7 +276,8 @@ def level_bids(
                           confidence=CONFIDENCE["award_needs_human"])
         else:
             award = award.model_copy(update={"reasons": reasons, "open_items": award.open_items + holds})
-        return rows, award.model_copy(update={"ledger": ledger, "questions": questions}), list(delivery.values())
+        update = {"ledger": ledger, "questions": questions, "sensitivity": sensitivity}
+        return rows, award.model_copy(update=update), list(delivery.values())
 
     if open_items:
         return done(Award(state="needs_human", reasons=open_items, open_items=open_items + [
@@ -276,21 +291,39 @@ def level_bids(
         prices[i] = known.get(i, Decimal(str(eligible_price.value)))
     lowest = min(prices.values())
     winners = [i for i in eligible if prices[i] == lowest]
+    # Sensitivity: each counted line is an interval. Firm [a, a]; estimate [0, ESTIMATE_SPREAD x a]; unpriced
+    # [0, inf). A leader's worst case is compared with every other bid's best case (estimates, unpriced at zero).
+    estimated = {i: _estimated(bids[i]) for i in eligible}
+    best = {i: prices[i] - _total(estimated[i]) for i in eligible}
+    worst = {i: best[i] + ESTIMATE_SPREAD * _total(estimated[i]) for i in eligible}
     for w in winners:
         if not unknown.get(w):
             continue
-        # Unpriced items are >= 0, so the gap to the next known total is a guaranteed bound.
+        # Unpriced items are >= 0, so the gap to the next bid's best case is a guaranteed bound.
         items = ", ".join(a.item for a in unknown[w])
         currency = ledger[w].currency
         others = [i for i in eligible if i != w]
+        sensitivity.extend(Sensitivity(bidder=bids[w].bidder, against=bids[j].bidder, item=items, currency=currency,
+                                       max_amount=float(best[j] - worst[w]) if best[j] >= worst[w] else None,
+                                       state="hold") for j in others)
         if others:
-            nearest = min(others, key=lambda i: prices[i])
-            verb = "may move" if unknown.get(nearest) else "moves"
-            holds.append(f"{bids[w].bidder} stays lowest while {items} total at most {currency} "
-                         f"{_amount(prices[nearest] - prices[w])}; above that the award {verb} to {bids[nearest].bidder}")
+            nearest = min(others, key=lambda i: best[i])
+            verb = "may move" if unknown.get(nearest) or estimated[nearest] else "moves"
+            if best[nearest] >= worst[w]:
+                holds.append(f"{bids[w].bidder} stays lowest while {items} total at most {currency} "
+                             f"{_amount(best[nearest] - worst[w])}; above that the award {verb} to {bids[nearest].bidder}")
+            else:
+                them = "it" if len(unknown[w]) == 1 else "them"
+                holds.append(f"{bids[w].bidder}: {items} not priced, and {bids[nearest].bidder} may be lower "
+                             f"even with {them} at zero")
         else:
             holds.append(f"{bids[w].bidder}: {items} not priced and no other eligible bid to compare")
         questions.extend(_question(a) for a in unknown[w])
+    steady = ""
+    if ledger and len(winners) == 1 and not unknown.get(winners[0]):
+        leader = winners[0]
+        steady = _dominance(bids, leader, [i for i in eligible if i != leader], estimated, unknown,
+                            best, worst, ledger[leader].currency, sensitivity, holds, questions)
     if required_on_site is not None:
         on_time = [i for i in eligible if delivery[i].state == "on_track"]
         if not on_time:
@@ -337,6 +370,7 @@ def level_bids(
     confidence = min(CONFIDENCE["award_recommend"], *(row.cells[winner].finding.confidence for row in rows))
     if ledger:
         reasons += ledger[winner].notes
+        reasons += [steady] if steady else []
         if ledger[winner].estimate:
             confidence = min(confidence, CONFIDENCE["award_estimate"])
         others = [i for i in eligible if i != winner]
@@ -345,6 +379,42 @@ def level_bids(
             reasons.append(f"next eligible bid {bids[runner].bidder} is {ledger[winner].currency} "
                            f"{_amount(prices[runner] - prices[winner])} higher")
     return done(Award(state="recommend", bidder=bids[winner].bidder, reasons=reasons, confidence=confidence))
+
+
+def _dominance(bids: list[Bid], w: int, others: list[int], estimated: dict[int, list[Adjustment]],
+               unknown: dict[int, list[Adjustment]], best: dict[int, Decimal], worst: dict[int, Decimal],
+               currency: str, sensitivity: list[Sensitivity], holds: list[str], questions: list[str]) -> str:
+    """Test the priced leader w against every other bid's best case. Fills sensitivity; a leader that can lose
+    gets one threshold line (the tightest other bid) and its supplier questions; a sure leader gets a reason."""
+    leader = bids[w].bidder
+    items = ", ".join(a.item for a in estimated[w])
+    floor = best[w]  # base + firm: the leader without its estimates
+    losing = []
+    for j in others:
+        room = best[j] - floor  # most the leader's estimates may total with it still lowest
+        state = "firm" if worst[w] < best[j] else "conditional"  # a tie is not a firm win
+        if state == "conditional":
+            losing.append(j)
+        sensitivity.append(Sensitivity(
+            bidder=leader, against=bids[j].bidder, currency=currency, state=state,
+            item=items if room > 0 else ", ".join(a.item for a in estimated[j]),
+            max_amount=float(room) if room > 0 else None))
+    if losing:
+        j = min(losing, key=lambda i: best[i])
+        if best[j] > floor:
+            holds.append(f"{leader} stays lowest while its estimate for {items} is at most {currency} "
+                         f"{_amount(best[j] - floor)}; above that the award may move to {bids[j].bidder}")
+            questions.extend(_question(a) for a in estimated[w])
+        else:  # Even at zero the leader's estimates cannot keep it lowest: the other bid's estimate decides.
+            other = ", ".join(a.item for a in estimated[j])
+            holds.append(f"{leader} stays lowest while {bids[j].bidder}'s estimate for {other} is above {currency} "
+                         f"{_amount(worst[w] - best[j])}; at or below that the award may move to {bids[j].bidder}")
+            questions.extend(_question(a) for a in estimated[j])
+        return ""
+    if estimated[w] or any(estimated[j] or unknown.get(j) for j in others):
+        return (f"{leader}: stays lowest with its estimates doubled and every other bid's estimates "
+                "and unpriced items at zero")
+    return ""
 
 
 def _delivery_option(bid: Bid, delivery: DateResult) -> str:
