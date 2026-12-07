@@ -957,3 +957,13 @@ def test_landed_cost_lines_flow_into_converted_total_and_sensitivity():
     award = convert([a, bid("b", 136000)], [fx(rate=1.25)])
     assert award.state == "recommend" and award.bidder == "a"
     assert any("next eligible bid b is USD 4750 higher" in reason for reason in award.reasons)
+
+
+def test_ledger_without_fx_arguments_dumps_without_the_new_key():
+    bids = [priced("a", 100, firm=[("freight", 10)], estimate=[("duty", 5)]), priced("b", 200, unknown=["start-up"])]
+    _, award, _ = level_bids([requirement()], bids, checked(bids))
+    assert award.ledger and all(row.converted_total is None for row in award.ledger)
+    dumped = award.model_dump(mode="json")
+    assert all(set(row) == {"bidder", "currency", "base", "firm", "estimate", "unknown_items", "allowances",
+                            "known_total", "notes"} for row in dumped["ledger"])
+    assert "converted_total" not in award.model_dump_json()
