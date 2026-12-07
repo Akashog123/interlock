@@ -61,7 +61,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   const Screen = (await import(`../src/${screenFiles[name]}`)).default
   const html = renderToStaticMarkup(React.createElement(Screen, {
     run: decoded.data, onRetry() {}, onReviewed() {}, onOpened() {},
-    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'),
+    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R014'),
   }))
   assert.ok(html.length > (['Runs', 'Schedule'].includes(name) ? 1000 : 2000), `${name} renders its real content`)
   assert.ok(!html.includes('F:\\Projects'), `${name} must not display full document paths`)
@@ -87,12 +87,12 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.match(html, /Needs a person/)
     assert.doesNotMatch(html, /Recommend bidder A|Recommended: Bidder/)
     assert.match(html, /not recommended yet: 2 spec item/)
-    assert.match(html, /changed R011/)
+    assert.match(html, /changed R012/)
     assert.match(html, /permanent oil sampling port/)
     assert.match(html, /Export to Excel/)
     assert.match(html, /\/api\/runs\/reference\/report.xlsx/)
-    assert.match(html, /35 rows hidden/)
-    assert.match(html, /req=R011/)
+    assert.match(html, /36 rows hidden/)
+    assert.match(html, /req=R012/)
     assert.match(html, /Show page/)
     assert.match(html, /Total Bid Price: USD 412,000/)
     assert.match(html, /Bidder B: USD 398,500/)
@@ -202,12 +202,12 @@ assert.doesNotMatch(saved, /USD 0.000/)
 const originalCost = render(SavedRow, { row: { id: 'reference' },
   run: { ...decoded.data, summary: { ...decoded.data.summary, original_cost_usd: 1.25 } }, onChoose() {} })
 assert.match(originalCost, /Recording: USD 1.250/)
-const findingKey = 'finding:submittal_ours_t1_submittal_rev1_substitution:R013'
+const findingKey = 'finding:submittal_ours_t1_submittal_rev1_substitution:R014'
 for (const decision of ['accept', 'override']) {
   const props = {
     run: { ...decoded.data, reviews: [{ key: findingKey, decision, note: 'Checked',
       reviewer: 'Engineer', time: '2026-11-18T12:00:00Z' }] },
-    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R013'), onRetry() {}, onReviewed() {},
+    query: new URLSearchParams('step=submittal_ours_t1_submittal_rev1_substitution&req=R014'), onRetry() {}, onReviewed() {},
   }
   assert.match(render(Compliance, props), new RegExp(decision === 'accept' ? 'Reviewed' : 'Overridden'))
   const reloaded = render(Compliance, { ...props, run: decoded.data })
@@ -262,7 +262,7 @@ failedRun.steps.scorecard.metrics.A3.status = 'FAIL'
 assert.match(scoreTable(renderRun(failedRun)), /bg-pill-negative[^>]*data-score-status="FAIL">FAIL/, 'a failed row is shown as negative')
 assert.match(reliabilityTable(proofHtml), /Confidence band[\s\S]*Count[\s\S]*Accuracy[\s\S]*Mean confidence/)
 assert.match(reliabilityTable(proofHtml), /0\.7-0\.9[\s\S]*140[\s\S]*100%[\s\S]*70%/)
-assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*95%/)
+assert.match(reliabilityTable(proofHtml), /0\.9-1[\s\S]*56[\s\S]*100%[\s\S]*93\.48%/)
 assert.match(reliabilityTable(proofHtml), /0-0\.5[\s\S]*>0<\/td>[\s\S]*not run/)
 assert.ok(overview.includes(`Quotes re-found</p><div><p class="">${quoteCount}</p>`))
 
@@ -460,7 +460,7 @@ console.log('Shell checks passed: page heading, loading card, menu/page triggers
 
 // The port keeps evidence gates, route selections and clear action placement.
 const complianceProps = { run: decoded.data, onRetry() {}, onReviewed() {}, query: new URLSearchParams({
-  step: 'submittal_ours_t1_submittal_rev1_substitution', req: 'R013',
+  step: 'submittal_ours_t1_submittal_rev1_substitution', req: 'R014',
 }) }
 const compliance = render(Compliance, complianceProps)
 assert.match(compliance, /<label[^>]*for="supplier-document"[^>]*>Supplier document/)
@@ -496,15 +496,15 @@ const absentRequirement = structuredClone(decoded.data)
 delete absentRequirement.steps.extract
 assert.match(render(Compliance, { ...complianceProps, run: absentRequirement }), /source requirement is missing/)
 const noSupplier = structuredClone(decoded.data)
-const noEvidence = noSupplier.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R013')
+const noEvidence = noSupplier.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R014')
 noEvidence.verdict = 'missing'
 noEvidence.evidence = null
 const missingSupplier = render(Compliance, { ...complianceProps, run: noSupplier })
 assert.match(missingSupplier, /Not found in ours_t1_submittal_rev1_substitution.pdf; confirm it is not in another volume/)
 const hiddenEvidence = structuredClone(decoded.data)
-const hiddenFinding = hiddenEvidence.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R013')
+const hiddenFinding = hiddenEvidence.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(f => f.requirement_id === 'R014')
 hiddenFinding.evidence = { doc: 'private/ours_hidden.pdf', page: 1, quote: 'OURS hidden supplier quote', verified: false }
-hiddenEvidence.steps.extract.requirements.find(r => r.id === 'R013').verified = false
+hiddenEvidence.steps.extract.requirements.find(r => r.id === 'R014').verified = false
 const gated = render(Compliance, { ...complianceProps, run: hiddenEvidence })
 assert.match(gated, /quote was not verified/)
 assert.doesNotMatch(gated, /OURS hidden supplier quote|private\//)

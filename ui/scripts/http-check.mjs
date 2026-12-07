@@ -11,7 +11,7 @@ try {
   assert.ok(runs.data?.some(run => run.id === 'reference'))
   const initial = await getRun('reference')
   assert.ok(initial.data)
-  const finding = initial.data.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(row => row.requirement_id === 'R013')
+  const finding = initial.data.steps.submittal_ours_t1_submittal_rev1_substitution.findings.find(row => row.requirement_id === 'R014')
   assert.ok(finding.evidence?.verified)
   const page = await getPage(finding.evidence.doc, finding.evidence.page, finding.evidence.quote)
   assert.equal(page.data?.highlight, true)
@@ -19,7 +19,7 @@ try {
   const absent = await getPage(finding.evidence.doc, finding.evidence.page, 'A passage that does not exist on this page')
   assert.equal(absent.data?.highlight, false)
   URL.revokeObjectURL(absent.data.url)
-  const key = 'finding:submittal_ours_t1_submittal_rev1_substitution:R013'
+  const key = 'finding:submittal_ours_t1_submittal_rev1_substitution:R014'
   assert.ok((await saveReview('reference', { key, decision: 'accept', note: '', reviewer: 'UI verification' })).data)
   assert.ok((await saveReview('reference', { key, decision: 'override', note: 'needs_human: Confirm the winding material with the engineer.', reviewer: 'UI verification' })).data)
   const reloaded = await getRun('reference')

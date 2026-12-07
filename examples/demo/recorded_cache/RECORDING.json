@@ -2,8 +2,8 @@
  "provider": "openai",
  "model": "gpt-6.1-terra",
  "effort": "medium",
- "date": "2026-11-25",
- "cost_usd": 0.148,
- "seconds": 172.78446140000597,
+ "date": "2026-12-07",
+ "cost_usd": 0.151786,
+ "seconds": 174.28133499994874,
  "answers": 26
 }

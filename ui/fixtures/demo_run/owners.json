@@ -1,12 +1,12 @@
 {
  "award:spec%20revision%20ours_spec_rev1.pdf%20added%20requirement%20%22The%20transformer%20shall%20include%20a%20permanent%20oil%20sampling%20port.%22%3B%20bids%20were%20checked%20against%20the%20earlier%20issue": "buyer",
- "award:spec%20revision%20ours_spec_rev1.pdf%20changed%20R011%3A%20%22Sound%20level%20shall%20be%2064%20dB%20maximum.%22%20is%20now%20%22Sound%20level%20shall%20be%2062%20dB%20maximum.%22%3B%20bids%20were%20checked%20against%20the%20earlier%20issue": "buyer",
- "changes_0:stale:R011": "engineer",
- "changes_1:stale:R013": "engineer",
+ "award:spec%20revision%20ours_spec_rev1.pdf%20changed%20R012%3A%20%22Sound%20level%20shall%20be%2064%20dB%20maximum.%22%20is%20now%20%22Sound%20level%20shall%20be%2062%20dB%20maximum.%22%3B%20bids%20were%20checked%20against%20the%20earlier%20issue": "buyer",
+ "changes_0:stale:R012": "engineer",
+ "changes_1:stale:R014": "engineer",
  "dates:t1": "buyer",
- "finding:submittal_ours_bid_b:R036": "engineer",
- "finding:submittal_ours_bid_c:R011": "engineer",
- "finding:submittal_ours_t1_submittal_rev1_substitution:R013": "engineer",
+ "finding:submittal_ours_bid_b:R037": "engineer",
+ "finding:submittal_ours_bid_c:R012": "engineer",
+ "finding:submittal_ours_t1_submittal_rev1_substitution:R014": "engineer",
  "interface:fault_duty:t1->msb1": "engineer",
  "interface:ground_fault:t1->msb1": "engineer"
 }
