@@ -269,11 +269,16 @@ def to_xlsx(
                 bid_rows.append(["Open item", text])
                 needs("Bids", award.bidder or "Award", "needs_human", text)
             if award.ledger:
-                bid_rows.extend([[], ["Ledger", "currency", "base", "firm", "estimate", "known total",
-                                      "not priced", "allowances (in base)", "notes"]])
-                bid_rows.extend([row.bidder, row.currency, row.base, row.firm, row.estimate, row.known_total,
-                                 "; ".join(row.unknown_items), "; ".join(row.allowances), "; ".join(row.notes)]
-                                for row in award.ledger)
+                # The converted column appears only when level_bids converted a bid to a base currency.
+                converted = any(row.converted_total is not None for row in award.ledger)
+                header: list[object] = ["Ledger", "currency", "base", "firm", "estimate", "known total",
+                                        "not priced", "allowances (in base)", "notes"]
+                bid_rows.extend([[], header + (["converted total"] if converted else [])])
+                for row in award.ledger:
+                    line: list[object] = [row.bidder, row.currency, row.base, row.firm, row.estimate,
+                                          row.known_total, "; ".join(row.unknown_items), "; ".join(row.allowances),
+                                          "; ".join(row.notes)]
+                    bid_rows.append(line + ([row.converted_total] if converted else []))
             bid_rows.extend(["Supplier question", text] for text in award.questions)
         _sheet(book, "Bids", table[0], bid_rows)
 
