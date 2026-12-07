@@ -10,12 +10,12 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,585](https://img.shields.io/badge/tests-2%2C585-2ea44f)
+![Tests: 2,719](https://img.shields.io/badge/tests-2%2C719-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 </div>
 
-> **Every package passed its own check. Here is the one that breaks the design, the page it's on, and the study that now needs updating.**
+> **Each package is checked only against its own section of the spec. Here is the one that breaks the design between them, the page it's on, and the study that now needs updating.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/04-interfaces-fault-dark.png">
@@ -31,8 +31,8 @@ Interlock checks every supplier package against the spec, then checks the packag
 | **The gap** | The transformer and the switchboard are bought from different suppliers and reviewed by section. Nobody owns the interface between them. |
 | **What it catches** | A substitute transformer that meets its impedance requirement but pushes 67.8 kA into a 65 kA switchboard. |
 | **How it decides** | The model reads the documents and proposes values. **Code makes every numeric decision**, and an independent check re-finds every quote on its page. |
-| **When it doubts** | It stops and refers the item to a person, with what to check. It never guesses a number. |
-| **Proof** | On a blind set Interlock had never seen (a transfer-switch spec and three supplier data sheets, scored once): **0 dangerous errors** (no deviation or missing item marked "complies") in 249 labelled findings and 138 of 140 quotes re-found, but only 59% of verdicts match the labels: it errs toward asking a person. On the practice set: 0 dangerous errors, 339 of 339 quotes, 79.1% of verdicts. Demo: 496 of 496 quotes, interface arithmetic 100% against hand calculation. |
+| **When it doubts** | It stops and refers the item to a person: who acts (supplier, engineer or buyer), what evidence settles it, and what it holds up. It never guesses a number. |
+| **Proof** | On a blind UPS set whose labels were committed before Interlock first ran on it, the final code found **68.7%** of requirements (strict matching) against 58.6% for our Round 1 code, run back to back. It made **1 real dangerous error** (an item not met or unclear marked "complies") against 2, and verdicts matched the labels 73.9% of the time: it still errs toward asking a person. Every number is re-gradable from [`eval/evidence/`](eval/evidence/JUDGE_CARD.md). Demo: 507 of 507 quotes re-found, interface arithmetic 100% against hand calculation. |
 | **Try it** | `uv sync && uv run python scripts/replay_demo.py`. No API key, about 30 s. |
 
 ## The problem
@@ -82,7 +82,7 @@ uv run interlock run examples/demo/project.json --out runs/demo     # a whole pr
 uv run interlock extract data/raw/your_spec.pdf --pages 85-93       # one spec section
 ```
 
-Or use the review UI with no JSON at all: build it once (`cd ui && npm ci && npm run build`), run `uv run interlock ui`, open http://127.0.0.1:8770 and choose **New project**. Upload the spec, add one package per piece of equipment bought on its own, connect which feeds which, and press **Run project**.
+Or use the review UI with no JSON at all: build it once (`cd ui && npm ci && npm run build`), run `uv run interlock ui`, open http://127.0.0.1:8770 and choose **New project**. Upload the spec, add one package per piece of equipment bought on its own, connect which feeds which, optionally add bids and a revised spec, and press **Run project**.
 
 ### 3. Connect Amber, Claude Desktop or any MCP client
 
@@ -122,17 +122,20 @@ flowchart LR
 
 ### Design principles
 
-1. **The model proposes. Code decides the numbers.** The model reads the documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model, from a quote that code has found on the page. Those findings carry lower confidence and `decided_by: "model"`, so a reviewer can filter for them (148 of 210 findings in the demo).
+1. **The model proposes. Code decides the numbers.** The model reads the documents and proposes values and quotes. Code makes every numeric comparison, every interface calculation, every date and the award rule. The model is never asked whether a number complies or whether two packages fit. A requirement written in words ("furnish lifting lugs") is judged by the model, from a quote that code has found on the page. Those findings carry lower confidence and `decided_by: "model"`, so a reviewer can filter for them (154 of 216 findings in the demo).
 2. **No value without its quote.** A quote must be on its cited page as whole tokens. "5.75 %" cut out of "15.75 %" is not on the page. It must also contain the value after unit conversion. A bare number in a table takes only the unit tied to it, so "Weight (kg) 75" is never 75 mm. A range such as "25 to 65 kA" never becomes one rating. Anything else is rejected and counted. The service re-checks every quote at the tool boundary and never trusts a "verified" flag it receives. After each run, a separate check that shares no matcher code re-finds every quote.
 3. **Coverage is counted, not estimated.** Every sentence, list item and table row in the page range gets an id, and the model must classify each one. The output reports "N of N text units accounted for".
 4. **Doubt goes to a person.** These all come back as `needs_human` or `INDETERMINATE`, each with what to check:
    - a missing value, an unknown unit, or a page with no text layer;
+   - anything read from a scanned page by OCR: the reading is shown as a suggestion, with the quote to find on the page image;
    - candidate values that disagree (nominal 5.75% and tested 5.50%);
    - a value negated in its own sentence ("is not rated 65 kA");
    - a standard denied after its name ("UL 891 certification is not provided");
    - a "shall" sentence the model did not extract;
    - an instruction-style addendum.
-5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). Each number is the chance that the stated verdict is right, not a grade of the equipment: a held award or an INDETERMINATE screen states 0.95 because code is sure a person must look, not because anything passed. Calibration is measured on supplier findings only. On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%, so calibration does not yet carry across equipment types.
+
+   Every item that needs a person names who acts on it (the supplier for a missing value, the engineer for a deviation or an interface screen, the buyer for a date or an award), the evidence that settles it, and what it holds up ("blocks release of t1→msb1", "blocks submittal approval for t1", "award held" in the demo).
+5. **Every output states its confidence, measured against checked labels.** Confidence is 0.95 when code computed the value from verified inputs and 0.70 for words read by the model. A hand-off states 0.15: it gives no answer, and on our labelled sets a careful reader also could not decide 13% of the items Interlock hands off (13 of 98). Each number is the chance that the stated verdict is right, not a grade of the equipment: a held award or an INDETERMINATE screen states 0.95 because code is sure a person must look, not because anything passed. Calibration is measured on supplier findings only. On the live practice run, findings stated around 0.80 were right 86% of the time; on the blind transfer-switch set, 66%; on the blind UPS set, findings stated 0.90 or more were right 12 of 15 times. Calibration does not yet carry across equipment types.
 6. **Every decision has a name.** A person accepts or overrides a finding (an override needs a reason) or resolves an open item. Each decision is saved in `reviews.jsonl` with the time and the reviewer's name. The server refuses a decision without one.
 7. **Cost is never shown as free by mistake.** When no price is configured for the model, the run reports the cost as unknown, not $0.
 8. **A model "complies" must name the property.** When the model reads a requirement in words as met, the quote must restate the requirement or name its property, not just its topic. "LCD ALARM INDICATION" does not show a low-battery alarm, so that finding goes to a person. A feature the quote itself marks as an option ("PMG available as an option") is not read as standard, and the model never decides a number. An option shown only by a section heading is handed off too: the governing heading above the quoted line is read, so Generac's "Paralleling Capability" under Configurable Options goes to a person. A quote that excludes the property ("factory witness testing is excluded", "by others") never supports "complies", and a value labelled as another rating of the same unit (a breaker's frame size for its continuous current) goes to a person.
@@ -155,9 +158,9 @@ All 10 tools return pydantic models with JSON schemas (`src/interlock/schema.py`
 | `build_package` | A document and package type | Only the ratings whose quotes were verified on the page |
 | `check_interfaces` | Package ratings and which package feeds which | Seven cross-package screens (PASS, INVESTIGATE or INDETERMINATE) with both quotes, the arithmetic, the assumptions, and a drafted study-update request |
 | `check_changes` | Two versions of a document, earlier findings and screens | What changed, which findings went stale, and a re-run of only the screens a changed value touches, also across manufacturers |
-| `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder | A requirement × bidder table and a delivery row, then either a recommended award with cited reasons or the open items that block one. If any part of the spec went unchecked, or a spec revision changed or added requirements after the bids were checked, the award waits for a person |
+| `level_bids` | Requirements, bids with cited prices and lead times, findings per bidder | A requirement × bidder table and a delivery row, then either a recommended award with cited reasons or the open items that block one. If any part of the spec went unchecked, or a spec revision changed or added requirements after the bids were checked, the award waits for a person. A commercial ledger adds back scope a bid excludes: an amount counts only when its quote is on the bid (firm) or a named person approved it on a date (estimate). An unpriced add-back on the lowest bid holds the award with a break-even line (for example, "B stays lowest while factory witness testing total at most USD 13500") and a drafted supplier question |
 | `date_consequence` | Required-on-site date, cited lead time, review period, open findings | Submit-by and approve-by dates and spare days, with a status of on_track, at_risk or past_order_by. Open findings add `resubmittal_cycles` revise-and-resubmit rounds (default 1: they are resolved together in one resubmittal) |
-| `run_project` | A JSON project manifest (and an optional `offset` for the next page of open items) | All of the above, saved as JSON plus an Excel report. The reply carries `results`, so a client with no file access can answer from it |
+| `run_project` | A JSON project manifest (and an optional `offset` for the next page of open items, with `run` naming the saved run to page instead of running again) | All of the above, saved as JSON plus an Excel report. The reply carries `results`, so a client with no file access can answer from it; each open item carries its owner, the evidence needed and its latest review decision |
 | `list_documents` | A folder (allowed folders only) | The PDFs in it: pages, pages with no text layer, and the first line of each |
 | `check_documents` | A spec, packages with their submittals, and the links | The same as `run_project`, with no manifest to write. Links are never guessed |
 
@@ -179,7 +182,7 @@ All 10 tools return pydantic models with JSON schemas (`src/interlock/schema.py`
             "review_days": 21}]}
 ```
 
-Only `spec` is required. Document names are relative to the manifest's folder. Package types: transformer, switchboard, switchgear, panelboard, ups, chiller, feeder, generator, utility, ats, other. `spec_section` is a word from the package's heading in the spec. A requirement goes to a package by the nearest heading that contains that word. Requirements before any matching heading are reported as not checked. Quoted prices and lead times are verified on their page before use. `examples/demo/project.json` is a complete example.
+Only `spec` is required. Document names are relative to the manifest's folder. Package types: transformer, switchboard, switchgear, panelboard, ups, chiller, feeder, generator, utility, ats, other. `spec_section` is a word from the package's heading in the spec. A requirement goes to a package by the nearest heading that contains that word. Requirements before any matching heading are reported as not checked. Quoted prices and lead times are verified on their page before use. A bid may also list `adjustments` (add-backs and allowances, each quoted from that bid's own pages; see `src/interlock/service.py`). `examples/demo/project.json` is a complete example.
 
 </details>
 
@@ -201,37 +204,61 @@ Every screen states its assumptions. The utility is treated as unlimited unless 
 
 ### Bundled demo: the pipeline works as designed
 
-The demo uses eight sample PDFs that we wrote, with every page marked as a sample. The labels come from the same data and were checked by hand. Scored by `eval/scorecard.py`; re-run on 28 Nov with `scripts/replay_demo.py`:
+The demo uses eight sample PDFs that we wrote, with every page marked as a sample. The labels come from the same data and were checked by hand. Scored by `eval/scorecard.py`; re-run on 7 Dec with `scripts/replay_demo.py`:
 
 | Outcome | Result | Target |
 |---|---|---|
 | Requirements found (recall) | 100% | ≥ 95% |
-| Requirements not invented (precision) | 90.3% | ≥ 90% |
+| Requirements not invented (precision) | 87.5% | ≥ 90% |
 | Verdict accuracy | 100% | ≥ 90% |
 | **Deviations marked "complies"** | **0** | 0 |
 | Interface screens vs hand calculation (6 synthetic cases across 3 of the 7 rules) | 100% | 100% |
 | Changes found (precision / recall) | 100% / 100% | ≥ 90% |
 | Findings a revision makes stale, flagged | 3 of 3 | all |
 | Award state and bidder | 100% | 100% |
-| **Quotes re-found on their page** | **496 of 496** | all |
+| **Quotes re-found on their page** | **507 of 507** | all |
 | Adversarial inputs (prompt injection in a bid, blank page) | 100% handled | 100% |
 | Confidence reliability | not scored: findings stated at 0.70 were right 100% of the time | within 10 points, on real labels only |
 
-These numbers show that the pipeline works as designed on documents we wrote. They are not accuracy on real documents. For that, see the next section. Calibration is scored only on real labels: documents we wrote are clean by construction, so their reliability table says nothing about real data sheets.
+Precision is below target because extraction now gives one requirement per listed item, and the demo labels keep two of those lists as one row. These numbers show that the pipeline works as designed on documents we wrote. They are not accuracy on real documents. For that, see the next section. Calibration is scored only on real labels: documents we wrote are clean by construction, so their reliability table says nothing about real data sheets.
 
 ### Real public documents
 
-Every number in this section can be re-graded from a clone: the saved runs are in [`eval/evidence/`](eval/evidence/README.md), with the exact command for each.
+Every number in this section can be re-graded from a clone: the saved runs are in [`eval/evidence/`](eval/evidence/README.md), with the exact command for each, and [`JUDGE_CARD.md`](eval/evidence/JUDGE_CARD.md) sets each set's first run beside the final code.
 
 The labels were drafted from the PDFs before any Interlock run and checked by our team on 24 Nov. The check was tool-assisted: a script found every quote on its page and scanned the supplier PDFs for contradictions, and a person decided every disputed row (27 practice, 10 blind). On 28 Nov a written rule settled what a silent data sheet means: if it says nothing about the property, the verdict is `missing` (`eval/LABELS.md`, applied from each label's own reason, never from Interlock's output). `DATA.md` records both steps.
 
-| Set | Recall | Precision | Verdicts | **Dangerous errors** | Quotes re-found | Confidence |
-|---|---|---|---|---|---|---|
-| **Blind**: Oregon State University Section 26 36 00 Transfer Switches vs Cummins B-Series, Generac Power Series and Cummins OTPC data sheets. Scored once, 29 Nov, fresh model answers: USD 0.41, 146 s | 79.8% | 81.5% | **59.0%** | **0** | 138 of 140 | **not calibrated** |
-| Practice: Virginia Railway Express 60 kW generator spec vs Generac MDG75DF4 and Atlas Copco QAS 70. Live run, 28 Nov, fresh model answers, graded with the current labels: USD 0.58, 245 s | 93.5% | 80.5% | 79.1% | **0** | 339 of 339 | over-confident live (hand-offs stated 0.30, right 15%); calibrated on the same answers after hand-offs moved to 0.15 |
-| Second practice set: Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA. Model answers from 27 Nov, checked with the current code and labels | 78.3% | 64.8% | 89.2% | **0** | 142 of 142 | 83 findings: too few to call |
+**Blind: City of Winnipeg Bid 209-2011, Section 26 33 53 static UPS, against the named Liebert NX and a substitute Liebert APM2.** One AI agent drafted the labels from the PDFs, a second checked them independently, and a person decided the 19 rows where they disagreed. Neither agent saw any Interlock output, and the labels were committed before Interlock first ran on these documents (`eval/gold/ups_wpg/set.json`). Our Round 1 code (`round1-submitted`) and the final code then ran once each, back to back on one answer cache, for USD 0.42 in all:
 
-**The blind set** is a different kind of equipment, chosen after the code was frozen. Interlock had never run on these four documents. The labels were drafted from the PDFs before any run, every row was reviewed against the PDFs with AI assistance, and Riddhi Kumari confirmed the review (`DATA.md`). It was scored once, at commit `f7747de` (pinned in `eval/gold/ats_osu/set.json`), and these are those numbers, unchanged.
+| | Round 1 code | Final code |
+|---|---|---|
+| Requirements found, strict (default) | 58.6% (62.6%) | **68.7% (69.7%)** |
+| Precision against the labels | 57.4% | 52.3% |
+| Verdict accuracy | 75.0% | 73.9% |
+| **Dangerous errors**, as scored (real) | 2 (2) | 3 (**1**) |
+| Compliant rows cleared without a person | 19 of 37 | 16 of 38 |
+| Items for a reviewer | 193 | 248 |
+| Quotes confirmed by the independent check | 149 of 164 | 186 of 200 |
+
+- **Recall** rose by 10 points. Extraction now gives one requirement per listed item and keeps a number written as a word ("three phase", "within 90 percent") numeric. Precision against the labels fell for the same reason: the labels keep many lists as one row. The reviewer list grew with the rows.
+- **Dangerous errors.** One is real, in both runs: the spec says noise "shall not exceed 54 dBA", but the extracted quote begins at "exceed 54 dBA", so the code compared with "=" and cleared the NX sheet's "Less than 54 dBA typical", which the labels call unclear. The Round 1 code also cleared the APM2 sheet's "3-phase 3-wire + N + PE" against "3-wire plus ground". The final code sends that wire count to a person; its two other scored errors are a grading artefact, where a correct "three phase" row was credited to the label for the whole clause.
+- **Quotes.** Every quote is on its page. The independent check refuses the value inside 14 of them. In 10, the spec's text layer stores the plus-or-minus sign as an unreadable character, which the main path reads as ± and the independent check, sharing no code with it, does not; 4 supplier values ("120/208VAC" with no space, "Less than 4%") fail its stricter parse. Round 1 shows the same pattern.
+- We changed no code after seeing these results.
+
+**Earlier sets, first run and final code.** Graded with today's scorer, so two older figures differ from what we first published (see the note under the table).
+
+| Set | Run | Requirements found, strict (default) | Precision | Verdicts | Dangerous errors, as scored (real) | Quotes re-found |
+|---|---|---|---|---|---|---|
+| Oregon State University Section 26 36 00 Transfer Switches vs Cummins B-Series, Generac Power Series and Cummins OTPC | Blind, scored once, 29 Nov | 63.5% (79.8%) | 81.5% | 59.0% | 0 (0) | 138 of 140 |
+| | Final code, 7 Dec; no longer blind | 75.0% (87.5%) | 74.3% | 68.1% | 1 (0) | 166 of 166 |
+| Virginia Railway Express 60 kW generator vs Generac MDG75DF4 and Atlas Copco QAS 70 (practice) | Live, 28 Nov | 89.0% (93.5%) | 80.5% | 79.1% | 2 (2) | 339 of 339 |
+| | Final code, 7 Dec | 93.9% (95.5%) | 61.1% | 83.2% | 2 (0) | 491 of 491 |
+| Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA (practice) | Model answers from 27 Nov | 77.4% (81.1%) | 67.2% | 89.5% | 0 (0) | 142 of 142 |
+| | Final code, 7 Dec | 84.0% (84.0%) | 55.6% | 93.3% | 0 (0) | 181 of 181 |
+
+A dangerous error now also counts an item the labels call unclear that Interlock marks "complies". That gives the generator set's live run 2, both real ("Run Time" on a controller display read as a run time meter; paralleling offered only as a configurable option), where we first published 0. A bare `in` in a label now means inches, which moves the transformer set's recall from 78.3% to 81.1%. The final-code errors scored on the transfer-switch and generator sets are the grading artefact above; each is listed in [`eval/evidence/README.md`](eval/evidence/README.md).
+
+**The first blind set** (29 Nov) is a different kind of equipment, chosen after the code was frozen. Interlock had never run on these four documents. The labels were drafted from the PDFs before any run, every row was reviewed against the PDFs with AI assistance, and Riddhi Kumari confirmed the review (`DATA.md`). It was scored once, at commit `f7747de` (pinned in `eval/gold/ats_osu/set.json`); its first row in the table above gives those numbers, unchanged except for the strict figure beside them.
 
 - **What held:** 0 dangerous errors on 249 labelled findings. Nothing the labels say is unmet was marked "complies".
 - **Verdicts, 59.0% (147 of 249):** the errors lean cautious. Of 48 findings the labels say comply, 26 went to a person, 16 were called missing and 5 were cleared, so a buyer still reviews most compliant items by hand. 41 items the labels call `unclear`, mostly a feature offered only as a catalogue option, were called `missing`.
@@ -247,7 +274,7 @@ A dangerous error is a requirement the labels say is not met that Interlock mark
 
 The transformer set was the first blind set; it has been scored more than once, so it is now a second practice set. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
 
-**Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. That run found two gaps in our code, both fixed with tests the same day, and left fault duty indeterminate. Re-run on the same recorded answers, fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the RFQ's 65 kA minimum, a PASS, with 369 of 369 quotes re-found.
+**Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. That run found two gaps in our code, both fixed with tests the same day, and left fault duty indeterminate. Re-run on the same recorded answers, fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the RFQ's 65 kA minimum, a PASS, with 369 of 369 quotes re-found. With the final code and fresh model answers (7 Dec, USD 0.33, 272 s): 440 requirements from the same 401 text units, 508 of 508 quotes re-found, and the same 34.9 kA PASS.
 
 **Beyond electrical.** The document agents do not depend on equipment type. Only the interface rules know about transformers.
 
@@ -263,7 +290,8 @@ The transformer set was the first blind set; it has been scored more than once, 
 - **Tracing.** Every tool call gets an id, and every model call made under it carries that id, worker threads included. The Runs page shows each run as a timeline: tool, output file, seconds, model calls, tokens and cost. Traces hold ids, hashes, tokens, time, cost and errors only. They never hold prompts or document text, and API keys are redacted.
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
 - **File boundaries.** Over MCP the server reads documents and manifests only from the data folder and the folders listed in `INTERLOCK_ALLOWED_DIRS`; a manifest outside them is refused before it is opened, and a manifest's labelled-set folder must sit beside it, in `eval/gold`, or in those roots. The local CLI trusts the manifest path you give it. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,585 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **Scanned pages.** An image-only page is read by OCR (PyMuPDF with Tesseract, English; installed in the Docker image; up to `INTERLOCK_OCR_MAX_PAGES` pages per document, `INTERLOCK_OCR=0` turns it off). Code never clears a finding from an OCR'd page: it goes to a person with the suggested verdict and the quote highlighted on the page image. A value not found on such a page is never called missing either: that goes to a person too.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,719 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -271,9 +299,11 @@ Measured with `gpt-6.1-terra` through an OpenAI-compatible endpoint at $1.00 / $
 
 | Run | Cost | Time |
 |---|---|---|
-| Whole demo project, live (8 documents, 30 pages, 210 findings) | $0.148 | 173 s |
+| Whole demo project, live (8 documents, 30 pages, 216 findings) | $0.152 | 174 s |
 | Whole demo project, replayed | $0 | about 7 s |
 | New project in the UI: EBMUD pp. 85–103 + one data sheet, live | $0.258 | 237 s |
+| The same project with the final code, live | $0.33 | 272 s |
+| Blind UPS set with the final code, live: spec pp. 2–5 + two data sheets | $0.22 | 146 s |
 | Practice set, live: VRE spec pp. 1–10 + two data sheets (544 findings emitted, 460 scored against labels) | $0.58 | 245 s |
 | Blind set, live: OSU spec pp. 1–4 + three data sheets (312 labelled rows; 243 findings emitted, 249 scored) | $0.41 | 146 s |
 | `extract_requirements`, 19 pages / 401 text units | $0.171 | 149 s |
@@ -286,7 +316,7 @@ Model calls run in parallel (`INTERLOCK_CONCURRENCY`, default 4). Answers are ca
 <details>
 <summary><b>Private deployment: an open-weight model, with no data leaving the machine</b></summary>
 
-Interlock runs against any OpenAI-compatible server, so a local [Ollama](https://github.com/ollama/ollama) works with no code change. `scripts/local_llm.py` keeps Ollama's binary, models, keys, temp files and log inside `.local-llm/` (gitignored), and the server binds to 127.0.0.1 only.
+Interlock runs against any OpenAI-compatible server, so a local [Ollama](https://github.com/ollama/ollama) works with no code change. Set `INTERLOCK_PRIVATE=1` and Interlock refuses any model endpoint that is not on this machine or a private network, with no fallback to a cloud provider; `GET /api/config` reports the mode. `docker compose --profile private up --build private` starts the UI and Ollama on an internal network with this set. `scripts/local_llm.py` keeps Ollama's binary, models, keys, temp files and log inside `.local-llm/` (gitignored), and the server binds to 127.0.0.1 only.
 
 ```bash
 # once: unzip the Ollama build into .local-llm/ollama/, then
@@ -317,13 +347,14 @@ The local model finds roughly 20–35 points fewer requirements than the cloud m
 ## What it does not do
 
 - It does not replace a fault study, an arc-flash study or an engineer's review. Interface results are screens with stated assumptions.
-- It does not read scanned pages or drawings without a text layer. Those go to a person.
+- It reads scanned pages by OCR but never clears a finding from them: a person confirms each one on the page image.
 - It does not read one-line diagrams. Links between packages come from the caller or from quoted spec text.
 - It does not apply addenda written as instructions ("change 5.75% to 5.5%"). It flags them.
 - It does not predict lead times or find alternative products.
-- It does not convert Fahrenheit. Those comparisons go to a person.
-- On real specs, recall and precision are below target. A property stated in other words is still often reported missing.
-- Confidence is calibrated on the practice set but not on the blind set: hand-offs and model readings on transfer switches were right at different rates than on generators.
+- It does not convert Fahrenheit or currencies. Those comparisons go to a person.
+- An extracted quote that starts after a negation ("exceed 54 dBA" from "shall not exceed 54 dBA") can get the wrong comparison. Found on the blind UPS set and not yet fixed.
+- On real specs, recall and precision are below target. A property stated in other words is still often reported missing. One row per listed item means more rows for a reviewer.
+- Confidence is not calibrated across equipment types: hand-offs and model readings on transfer switches and UPS units were right at different rates than on generators.
 - The rules have been checked against public sources only. No engineer has reviewed them.
 
 ## Repository
@@ -335,10 +366,10 @@ src/interlock/   transports: server (MCP + CLI), api (HTTP for the UI)
                  shared core: schema (data contract), config, paths, docs, units, evidence,
                  reverify, inputs, plain, llm + providers, trace, review, export
 ui/src/          React + TypeScript review UI
-eval/            scorecard.py, reverify.py, LABELS.md, gold/
+eval/            scorecard.py, judge_card.py, reverify.py, LABELS.md, gold/, evidence/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,585 tests, one file per module
+tests/           2,719 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.

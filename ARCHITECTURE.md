@@ -97,6 +97,8 @@ Model settings are read from the environment, with `.env` as a fallback. Folder 
 | `INTERLOCK_PRICE_IN`, `INTERLOCK_PRICE_OUT` | | USD per 1M tokens, for the cost figures |
 | `INTERLOCK_CACHE`, `INTERLOCK_OFFLINE` | `.cache/llm`, `0` | Answer cache; replay only |
 | `INTERLOCK_CONCURRENCY` | `4` | Parallel model calls per tool |
+| `INTERLOCK_PRIVATE` | `0` | `1` refuses any model endpoint not on this machine or a private network |
+| `INTERLOCK_OCR`, `INTERLOCK_OCR_MAX_PAGES` | `1`, `60` | OCR image-only pages when Tesseract data is found (`TESSDATA_PREFIX`); page limit per document |
 | `INTERLOCK_DATA`, `INTERLOCK_RUNS` | `data`, `runs` | Document and run folders |
 | `INTERLOCK_PROJECT_CONCURRENCY` | `3` | Documents checked in parallel per project |
 | `INTERLOCK_ALLOWED_DIRS` | | Extra folders the tools may read and write (path-separator list) |
