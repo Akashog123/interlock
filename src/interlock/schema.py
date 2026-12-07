@@ -261,7 +261,23 @@ class LedgerRow(BaseModel):
     unknown_items: list[str] = Field(default_factory=list, description="Add-backs with no checked amount.")
     allowances: list[str] = Field(default_factory=list, description="Listed only: already in the base price.")
     known_total: float | None = Field(None, description="base + firm + estimate; a floor while unknown_items remain.")
+    # Additive: present only when level_bids converted this bid to a base currency.
+    converted_total: float | None = Field(None, exclude_if=lambda v: v is None,
+                                          description="known_total in the base currency, rounded to cents.")
     notes: list[str] = Field(default_factory=list)
+
+
+class FxRate(BaseModel):
+    """An exchange rate for level_bids (additive). It counts only with a verified quote (source) or a named
+    approver and date (then it is an estimate). A URL alone does not count: no network calls are made."""
+    from_ccy: str
+    to_ccy: str
+    rate: float = Field(gt=0, description="Units of to_ccy per one from_ccy.")
+    rate_date: date
+    source: Cite | None = Field(None, description="Quote that prints the rate.")
+    source_url: str | None = None
+    approved_by: str | None = None
+    approved_on: date | None = None
 
 
 class Sensitivity(BaseModel):
