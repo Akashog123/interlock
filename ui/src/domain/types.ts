@@ -91,7 +91,7 @@ export interface RevisionSource { old: string; new: string; package?: string | n
 export interface Summary { cost_usd?: number; original_cost_usd?: number; cache_hits?: number; seconds?: number; error?: string | null; project?: string; revisions?: RevisionSource[]; counts?: Record<string, number>; paths?: string[]; steps?: (string | StepIssue)[] }
 export interface RunData { id: string; summary: Summary; steps: Record<string, Step>; reviews: Review[]; revisions?: RevisionSource[] }
 export interface SavedRun extends Summary { id: string; updated?: string; running?: boolean }
-export interface Config { provider: string; model: string | null; key_set: boolean; offline: boolean }
+export interface Config { provider: string; model: string | null; key_set: boolean; offline: boolean; private?: boolean }
 /** One line of a run's trace.jsonl: a tool call, or a model call made during one (call_id = the tool's run_id). */
 export interface TraceRecord {
   kind: 'tool' | 'model'; time: string; seconds: number; cost_usd: number; error: string | null
