@@ -41,6 +41,7 @@ from interlock import (
     docs,
     interfaces,
     leveling,
+    recovery,
     review,
     submittal,
     trace,
@@ -99,6 +100,7 @@ from interlock.schema import (
     Link,
     PackageRecord,
     PackageValue,
+    RecoveryOffer,
     Requirement,
     RunInfo,
     SubmittalResult,
@@ -457,8 +459,16 @@ def _manifest_adjustments(entry: dict[str, Any], where: str) -> list[Adjustment]
     return result
 
 
-def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
-    """Calculate calendar ranges, returning invalid ranges as structured errors."""
+def date_consequence(items: list[DateItem], today: date | None = None, offers: list[RecoveryOffer] | None = None,
+                     findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
+                     ld_per_day: PackageValue | None = None) -> DateRun:
+    """Calculate calendar ranges, returning invalid ranges as structured errors. With offers, also pick
+    recovery options for late items; every offer quote is re-checked here and a forged flag is dropped."""
+    inputs: dict[str, object] = {"items": items, "today": today}
+    if offers is not None or findings is not None or screens is not None or ld_per_day is not None:
+        # Recorded only when used, so the trace of a call without them is unchanged.
+        inputs |= {"offers": offers, "findings": findings, "screens": screens, "ld_per_day": ld_per_day}
+
     def action() -> DateRun:
         checked = [DateItem.model_validate(item).model_copy(deep=True) for item in items]
         for item in checked:
@@ -466,12 +476,80 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
                 item.cite = _number_cite(item.cite, [item.lead_time_weeks_min, item.lead_time_weeks_max])
             if item.review_cite:
                 item.review_cite = _number_cite(item.review_cite, [item.review_days], "days")
+        when = today or date.today()
         try:
-            results = dates.date_consequence(checked, today or date.today())
+            results = dates.date_consequence(checked, when)
         except ValueError:
             raise InputError("invalid lead-time range or order-by date") from None
-        return DateRun(results=results, run=RunInfo(tool="date_consequence"))
-    return _call("date_consequence", {"items": items, "today": today}, DateRun(run=RunInfo(tool="date_consequence")), action)
+        plan = None
+        if offers is not None:
+            plan = recovery.plan(checked, results, when, [_check_offer(RecoveryOffer.model_validate(o)) for o in offers],
+                                 [_check_finding(Finding.model_validate(f)) for f in findings or []],
+                                 [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
+                                 _check_ld(ld_per_day))
+        return DateRun(results=results, run=RunInfo(tool="date_consequence"), recovery=plan)
+    return _call("date_consequence", inputs, DateRun(run=RunInfo(tool="date_consequence")), action)
+
+
+def _unverified(cite: Cite) -> Cite:
+    return cite.model_copy(update={"verified": False})
+
+
+def _check_offer(offer: RecoveryOffer) -> RecoveryOffer:
+    """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount."""
+    offer = offer.model_copy(deep=True)
+    try:
+        offer.lead_time_cite = _number_cite(offer.lead_time_cite,
+                                            [offer.lead_time_weeks_min, offer.lead_time_weeks_max])
+    except InputError:
+        offer.lead_time_cite = _unverified(offer.lead_time_cite)
+    if offer.premium_cite is not None:
+        try:
+            if offer.premium is None or not offer.currency:
+                raise InputError("no premium to check")
+            offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency)
+        except InputError:
+            offer.premium_cite = _unverified(offer.premium_cite)
+    if offer.valid_cite is not None:
+        try:
+            offer.valid_cite = _cite(offer.valid_cite)
+        except InputError:
+            offer.valid_cite = _unverified(offer.valid_cite)
+    return offer
+
+
+def _check_finding(finding: Finding) -> Finding:
+    """A substitute's finding counts only with evidence that verifies on its page."""
+    finding = finding.model_copy(deep=True)
+    if finding.evidence is not None:
+        try:
+            finding.evidence = finding.evidence.model_copy(update=_cite(
+                finding.evidence, finding.evidence.value, finding.evidence.unit).model_dump())
+        except InputError:
+            finding.evidence = finding.evidence.model_copy(update={"verified": False})
+    return finding
+
+
+def _check_screen(screen: InterfaceResult) -> InterfaceResult:
+    """A supplied screen keeps its state only when every input quote verifies; else it is INDETERMINATE."""
+    for item in screen.inputs:
+        try:
+            _cite(item.cite)
+        except InputError:
+            return screen.model_copy(update={"state": "INDETERMINATE"})
+    return screen if screen.inputs else screen.model_copy(update={"state": "INDETERMINATE"})
+
+
+def _check_ld(ld: PackageValue | None) -> PackageValue | None:
+    """A liquidated-damages rate counts only when its quote prints the amount."""
+    if ld is None:
+        return None
+    ld = ld.model_copy(deep=True)
+    try:
+        ld.cite = _price_cite(ld.cite, ld.value, ld.unit)
+    except InputError:
+        ld.cite = _unverified(ld.cite)
+    return ld
 
 
 def _save_proof(dest: Path, summary: ProjectSummary, name: str, report: dict) -> None:
