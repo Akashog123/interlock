@@ -222,6 +222,8 @@ The demo uses eight sample PDFs that we wrote, with every page marked as a sampl
 
 Precision is below target because extraction now gives one requirement per listed item, and the demo labels keep two of those lists as one row. These numbers show that the pipeline works as designed on documents we wrote. They are not accuracy on real documents. For that, see the next section. Calibration is scored only on real labels: documents we wrote are clean by construction, so their reliability table says nothing about real data sheets.
 
+**Corrupted evidence, no model in the loop.** `uv run python eval/corruption.py` takes the 262 correct cited facts in the two synthetic sets, corrupts each on purpose and runs every case through both quote checks: the independent re-check and the service boundary check. Both kept 262 of 262 correct facts. Both stopped every fabricated quote (262 of 262), every quote saved against the wrong page (262 of 262), every quote swapped for another clause on the same page (19 of 19) and every value taken from outside its quote (16 of 16). Gaps: a value with one digit changed was stopped 16 of 19 times, because the changed number was printed elsewhere in the same quote ("3 phase" changed to 4 passes on "4 wire"). A swapped unit was stopped 10 of 12 times by the boundary check and 8 of 12 by the re-check: dropping a percent sign passes both, and the re-check accepts "480Y" as 480 in any unit. `tests/test_corruption.py` pins these counts in CI.
+
 ### Real public documents
 
 Every number in this section can be re-graded from a clone: the saved runs are in [`eval/evidence/`](eval/evidence/README.md), with the exact command for each, and [`JUDGE_CARD.md`](eval/evidence/JUDGE_CARD.md) sets each set's first run beside the final code.
