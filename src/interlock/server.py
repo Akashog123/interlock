@@ -29,6 +29,8 @@ from interlock.schema import (
     LevelResult,
     Link,
     PackageRecord,
+    PackageValue,
+    RecoveryOffer,
     Requirement,
     SubmittalResult,
 )
@@ -144,7 +146,9 @@ def level_bids(requirements: list[Requirement], bids: list[Bid], findings_by_bid
 
 
 @mcp.tool()
-def date_consequence(items: list[DateItem], today: date | None = None) -> DateRun:
+def date_consequence(items: list[DateItem], today: date | None = None, offers: list[RecoveryOffer] | None = None,
+                     findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
+                     ld_per_day: PackageValue | None = None) -> DateRun:
     """Find the long-lead items that will hold up the project, rank them and say what to do.
 
     Input: items with required-on-site date, cited lead time as a min-max range in weeks and the
@@ -153,8 +157,13 @@ def date_consequence(items: list[DateItem], today: date | None = None) -> DateRu
     findings add revise-and-resubmit rounds. Output per item: approve-by and submit-by dates,
     order-by and spare-day ranges, state on_track, at_risk or past_order_by, the drivers with their
     days, one action sentence, and a rank (1 = most urgent). It does not predict lead times.
+    With offers (expedite, substitute, resequence, air freight) the buyer already holds, `recovery` picks
+    the lowest quoted or approved premiums that bring every late item back on time: each offer needs a
+    quoted lead time; a substitute must comply with the findings and PASS the screens it names. An
+    unpriced offer that would work, or an estimate, sends the plan to a person. ld_per_day, a quoted
+    liquidated-damages rate, adds a premium-against-damages line.
     """
-    return service.date_consequence(items, today)
+    return service.date_consequence(items, today, offers, findings, screens, ld_per_day)
 
 
 @mcp.tool()
