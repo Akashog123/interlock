@@ -62,9 +62,14 @@ def _alnum(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", norm(text))
 
 
+# A number with its decimal point and a sign that is not a dash between two numbers ("3-5").
+_SIGNED = re.compile(r"(?:(?<![\w.])[+-])?\d+(?:[.,]\d+)*")
+
+
 def _classify(old: str, new: str) -> str:
-    """Retain the prototype's layout, numeric/date and wording classes."""
-    if _alnum(old) == _alnum(new):
+    """Retain the prototype's layout, numeric/date and wording classes. Only punctuation and spacing may
+    differ in a layout change: 5.75 -> 57.5 or -5 -> 5 is a value change."""
+    if _alnum(old) == _alnum(new) and _SIGNED.findall(norm(old)) == _SIGNED.findall(norm(new)):
         return "layout"
     a, b = (re.sub(r"\d", "", MONTH.sub("", norm(s))) for s in (old, new))
     return "value" if _alnum(a) == _alnum(b) else "wording"

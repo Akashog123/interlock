@@ -949,3 +949,18 @@ def test_a_partly_answered_extraction_is_not_a_run_error() -> None:
     result = extract.extract_requirements(document(*pages), llm=llm.LLM(client=fake))
     assert result.error is None and result.coverage.accounted > 0
     assert any("model client error" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize(("quote", "expected"), [
+    ("Impedance shall be less than 6 %", None),
+    ("Temperature rise exceeds 40 C", None),
+    ("Rating > 5 kA", None),
+    ("Installed above 6 ft", None),
+    ("Impedance shall be not less than 6 %", ">="),
+    ("Temperature rise shall not exceed 40 C", "<="),
+    ("Rating >= 5 kA", ">="),
+    ("Overcurrent protection 50 A", "="),
+])
+def test_strict_comparisons_are_never_equality(quote: str, expected: str | None) -> None:
+    """The contract has no strict operator, so "less than 6 %" goes to a person instead of becoming "= 6 %"."""
+    assert extract._operator(quote, units.parse(quote)[0]) == expected

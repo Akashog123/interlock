@@ -232,8 +232,8 @@ def test_service_validity_quote_must_print_the_date(tmp_path, monkeypatch):
     from interlock import service
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     path = tmp_path / "ours_offer.json"
-    path.write_text(json.dumps(["Expedite: 14 weeks after approval. Expedite premium USD 18,000. "
-                                "Offer valid until 1 December 2026."]), encoding="utf-8")
+    path.write_text(json.dumps([("Expedite: 14 weeks after approval. Expedite premium USD 18,000. "
+                                "Offer valid until 1 December 2026.")]), encoding="utf-8")
     doc = str(path)
 
     def offered(valid_until: date) -> RecoveryOffer:

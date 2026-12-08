@@ -52,11 +52,11 @@ from interlock.inputs import OTHER_TIME as _OTHER_TIME  # noqa: F401
 from interlock.inputs import SPAN as _SPAN  # noqa: F401
 from interlock.inputs import TIME_UNIT as _TIME_UNIT  # noqa: F401
 from interlock.inputs import cite as _cite
+from interlock.inputs import date_cite as _date_cite
 from interlock.inputs import links as _links
 from interlock.inputs import load as _load
 from interlock.inputs import manifest_lead_time as _manifest_lead_time
 from interlock.inputs import number_cite as _number_cite
-from interlock.inputs import date_cite as _date_cite
 from interlock.inputs import packages as _packages
 from interlock.inputs import price_cite as _price_cite
 from interlock.inputs import quoted as _quoted

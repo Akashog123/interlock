@@ -225,6 +225,12 @@ def _within_bound(quote: str, quantity: units.Quantity) -> bool:
 _SITE_CONDITION = re.compile(r"\b(?:ambient|site|outdoor|environment\w*|weather|freez\w*|down to|design temperature)\b")
 
 
+# A strict comparison right before a number ("less than 6 %", "exceeds 40 C", "> 5"). Negated forms
+# ("not less than", "shall not exceed") are inclusive bounds and are caught as lower/upper first.
+_STRICT = re.compile(r"(?:\b(?:(?:less|fewer|lower|greater|more|higher)\s+than|exceed(?:s|ing)?|below|above|under|over)\b"
+                     r"|(?<![<>=])[<>](?!=))\s*(?:[a-z]+\s+){0,2}?[+-]?(?:\d|\.\d)")
+
+
 def _operator(quote: str, quantity: units.Quantity) -> Operator | None:
     """Source cues, rather than a model's comparison, set numeric operators."""
     if quantity.low is not None:
@@ -234,9 +240,12 @@ def _operator(quote: str, quantity: units.Quantity) -> Operator | None:
     lower = re.search(
         r"\b(minimum(?: of)?|not less than|no less than|at least|or more|or higher|or greater|or better)\b|>=|≥", text)
     upper = bool(re.search(
-        r"\b(maximum(?: of)?|not to exceed|not exceeding|not more than|no more than|up to|or less|or lower)\b|<=|≤",
+        r"\b(maximum(?: of)?|not (?:to )?exceed|not exceeding|not more than|no more than|up to|or less|or lower)\b|<=|≤",
         text)) or _within_bound(quote, quantity)
     if lower and upper:
+        return None
+    # The contract has no strict operators: "less than 6 %" is neither "<=" nor "=", so a person reads it.
+    if not (lower or upper) and _STRICT.search(text):
         return None
     # A warranty or guarantee period is a minimum: longer coverage meets the requirement.
     if not upper and quantity.dim == "time" and re.search(r"\b(?:warrant|guarantee)\w*\b", text):

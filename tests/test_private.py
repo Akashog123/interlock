@@ -257,7 +257,7 @@ def test_private_does_not_follow_redirects(provider: str, monkeypatch: pytest.Mo
     hits: list[str] = []
 
     class Target(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server API
+        def do_POST(self) -> None:
             hits.append(self.path)
             self.send_response(500)
             self.end_headers()
@@ -269,7 +269,7 @@ def test_private_does_not_follow_redirects(provider: str, monkeypatch: pytest.Mo
     where = f"http://127.0.0.1:{target.server_address[1]}"
 
     class Redirect(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802 - http.server API
+        def do_POST(self) -> None:
             self.send_response(307)
             self.send_header("Location", where + self.path)
             self.end_headers()

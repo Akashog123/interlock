@@ -204,7 +204,8 @@ class LLM:
                 self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0,
                                      **({"http_client": DefaultHttpxClient(follow_redirects=False)} if private else {}))
             elif self.provider == "anthropic":
-                from anthropic import Anthropic, DefaultHttpxClient as AnthropicHttpxClient
+                from anthropic import Anthropic
+                from anthropic import DefaultHttpxClient as AnthropicHttpxClient
 
                 self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0,
                                         **({"http_client": AnthropicHttpxClient(follow_redirects=False)}
