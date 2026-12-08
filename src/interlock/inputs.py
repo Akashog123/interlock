@@ -102,6 +102,25 @@ def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
     raise InputError(f"quote does not print the value in {unit}")
 
 
+# How a quote names a rate's direction: "EUR/USD 1.08" and "1 EUR = 1.08 USD" are EUR -> USD;
+# "USD per EUR 1.08" is the same rate written the other way round.
+_FX_PAIR = re.compile(r"\b([A-Z]{3})\s*/\s*([A-Z]{3})\b|\b1\s*([A-Z]{3})\s*=\s*[\d.,]+\s*([A-Z]{3})\b")
+_FX_PER = re.compile(r"\b([A-Z]{3})\s+(?:PER|FOR EACH|FOR ONE)\s+(?:1\s+|ONE\s+)?([A-Z]{3})\b")
+
+
+def fx_cite(cite: Cite, rate: float, from_ccy: str, to_ccy: str) -> Cite:
+    """Verify the page, the printed rate, and that the quote states the rate as from_ccy -> to_ccy. A quote
+    that names no direction, or both, does not verify: 1 / rate would be our guess."""
+    checked = verify_cite(cite, str(rate))
+    quote = docs.norm(cite.quote, lower=False).upper()
+    named = {(m[1] or m[3], m[2] or m[4]) for m in _FX_PAIR.finditer(quote)}
+    named |= {(m[2], m[1]) for m in _FX_PER.finditer(quote)}
+    wanted = (docs.norm(from_ccy).upper(), docs.norm(to_ccy).upper())
+    if wanted in named and wanted[::-1] not in named:
+        return checked
+    raise InputError(f"quote does not state the rate as {wanted[0]} to {wanted[1]}")
+
+
 def date_cite(cite: Cite, when: date) -> Cite:
     """Verify the page and that the quote prints this date, in words or ISO. Numeric day/month forms
     (12/01/2026) are ambiguous and do not verify."""

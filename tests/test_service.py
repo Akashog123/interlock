@@ -1500,6 +1500,32 @@ def test_level_bids_reverifies_exchange_rate_cites(tmp_path):
         assert any("has no verified quote or approval" in item for item in forged.award.open_items)
 
 
+def test_exchange_rate_quote_must_state_the_direction(tmp_path):
+    """"USD per EUR 1.2" is EUR -> USD; supplied as USD -> EUR it would turn EUR 100,000 into USD 83,333."""
+    from interlock.schema import FxRate
+    bid_a = page_file(tmp_path, "bid_a", "Total price: 100000 EUR.")
+    bid_b = page_file(tmp_path, "bid_b", "Total price: 110000 USD.")
+    rates = page_file(tmp_path, "rates", "Reference rate 7 December 2026: USD per EUR 1.2, and 1 GBP = 1.27 USD.")
+    bids = [Bid(bidder=name, doc=doc, price=PackageValue(value=value, unit=unit, cite=Cite(
+        doc=doc, page=1, quote=f"Total price: {value} {unit}."))) for name, doc, value, unit in
+        (("a", bid_a, 100000, "EUR"), ("b", bid_b, 110000, "USD"))]
+
+    def level(from_ccy: str, to_ccy: str, quote: str):
+        fx = FxRate(from_ccy=from_ccy, to_ccy=to_ccy, rate=1.2, rate_date=date(2026, 12, 7),
+                    source=Cite(doc=rates, page=1, quote=quote, verified=True))
+        return service.level_bids([], bids, {}, fx_rates=[fx], decision_date=date(2026, 12, 8),
+                                  base_currency="USD").award
+
+    reversed_pair = level("USD", "EUR", "USD per EUR 1.2")
+    assert any("has no verified quote or approval" in item for item in reversed_pair.open_items)
+    assert not any("converted" in reason for reason in reversed_pair.reasons)
+    right = level("EUR", "USD", "USD per EUR 1.2")
+    assert any("converted EUR 100,000 × 1.2 (rate 2026-12-07, ours_rates.json p1) = USD 120,000.00" in reason
+               for reason in right.reasons)
+    undirected = level("EUR", "USD", "rate 1.2")  # no direction printed
+    assert any("has no verified quote or approval" in item for item in undirected.open_items)
+
+
 def test_run_project_contains_an_invalid_output_path(tmp_path):
     """A null byte in out_dir is the caller's input: the reply says so and nothing raises."""
     summary = service.run_project(tmp_path / "missing.json", "bad\x00dir")

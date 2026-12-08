@@ -53,6 +53,7 @@ from interlock.inputs import SPAN as _SPAN  # noqa: F401
 from interlock.inputs import TIME_UNIT as _TIME_UNIT  # noqa: F401
 from interlock.inputs import cite as _cite
 from interlock.inputs import date_cite as _date_cite
+from interlock.inputs import fx_cite as _fx_cite
 from interlock.inputs import links as _links
 from interlock.inputs import load as _load
 from interlock.inputs import manifest_lead_time as _manifest_lead_time
@@ -403,7 +404,7 @@ def _check_rate(fx: FxRate) -> FxRate:
     fx = fx.model_copy(deep=True)
     if fx.source is not None:
         try:
-            fx.source = _cite(fx.source, str(fx.rate))
+            fx.source = _fx_cite(fx.source, fx.rate, fx.from_ccy, fx.to_ccy)
         except InputError:
             fx.source = fx.source.model_copy(update={"verified": False})
     return fx
