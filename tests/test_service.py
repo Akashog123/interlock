@@ -1498,3 +1498,9 @@ def test_level_bids_reverifies_exchange_rate_cites(tmp_path):
         assert forged.error is None
         assert "prices in different currencies" in forged.award.reasons
         assert any("has no verified quote or approval" in item for item in forged.award.open_items)
+
+
+def test_run_project_contains_an_invalid_output_path(tmp_path):
+    """A null byte in out_dir is the caller's input: the reply says so and nothing raises."""
+    summary = service.run_project(tmp_path / "missing.json", "bad\x00dir")
+    assert summary["error"] and "not a valid path" in summary["error"]
