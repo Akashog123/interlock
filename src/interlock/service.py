@@ -1159,7 +1159,9 @@ class _Project:
         so an MCP caller without file access can answer from the reply. Never raises."""
         try:
             paths = [Path(p) for p in self.summary["paths"]]
-            steps = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in paths if p.suffix == ".json"}
+            # Name order, as runs.load_run reads the folder: later pages (open_items_page) slice the same list.
+            steps = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+                     for p in sorted(paths, key=lambda p: p.name) if p.suffix == ".json"}
             results = review.agent_results(steps, self.summary.get("project", ""),
                                            [dict(r) for r in self.summary.get("revisions", [])])
             report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths
