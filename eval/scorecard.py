@@ -491,7 +491,7 @@ def score_matching(report: dict, gold_req: list[dict], gold_find: list[dict], ex
                     "doc": label["doc"], "gold": label["verdict"], "predicted": "complies"})
     findings_ready = (extract is not None and bool(gold_find)
                       and all(label["doc"] in available_docs for label in gold_find))
-    if findings_ready and strict and not labelled:
+    if findings_ready and not labelled:
         for key in ("A3", "A4", "T2"):
             metrics[key]["reason"] = "no matched labelled findings"
     elif findings_ready:

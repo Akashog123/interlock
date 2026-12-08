@@ -776,3 +776,18 @@ def test_scope_recall_splits_equipment_execution(case: tuple[Path, Path]) -> Non
     scope = report["scope_recall"]
     assert scope["equipment"]["total"] == 2
     assert scope["execution"]["total"] == len(rows) - 2
+
+
+def test_dangerous_errors_need_a_matched_labelled_finding(case: tuple[Path, Path]) -> None:
+    """An empty extraction and an empty supplier file evaluate nothing: 0 dangerous errors would be vacuous."""
+    gold, pred = case
+    extract = edit(pred, "extract.json")
+    extract["requirements"] = []
+    save(pred / "extract.json", extract)
+    for path in pred.glob("submittal_*.json"):
+        submittal = edit(pred, path.name)
+        submittal["findings"] = []
+        save(path, submittal)
+    report = scorecard.score_set(gold, pred)
+    for metrics in (report["metrics"], report["strict"]["metrics"]):  # default and strict matcher
+        assert metrics["A4"]["status"] == "not run" and metrics["A4"]["value"] is None

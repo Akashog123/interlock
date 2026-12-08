@@ -47,8 +47,18 @@ _CURRENCY_AFTER = re.compile(rf"\s*({_LETTER_CURRENCIES}|{_PRICE_SIGNS})(?!\w|\s
 _PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
 
 
-def price_cite(cite: Cite, value: float, currency: str) -> Cite:
-    """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
+# "not", "excluding" or "without" just before the amount (a currency token may sit between).
+_NEGATED = re.compile(r"\b(?:not|never|excluding|except|without)\s+(?:(?:approximately|about|over|more than)\s+)?$",
+                      re.IGNORECASE)
+_PER_PERIOD = re.compile(r"\s*(?:(?:/|per\b|an?\b)\s*(?:calendar\s+)?(?:month|mo|year|yr|annum|week|wk|day|hour|hr|unit|"
+                         r"piece|pc|item|each)s?\b|(?:each|ea|monthly|annually|yearly|weekly|daily|hourly)\b)",
+                         re.IGNORECASE)
+
+
+def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False) -> Cite:
+    """Verify the page and printed price; engineering unit conversion cannot parse currencies. A negated
+    amount ("is not USD 100,000") never verifies; with total=True (a bid price), neither does a rate per
+    period or per unit ("USD 100 per month"): turning it into a total would be our guess."""
     checked = verify_cite(cite)
     currency = docs.norm(currency).upper()
     printed: set[str] = set()
@@ -57,6 +67,10 @@ def price_cite(cite: Cite, value: float, currency: str) -> Cite:
         before = _CURRENCY_BEFORE.search(quote, 0, amount.start())
         after = _CURRENCY_AFTER.match(quote, amount.end())
         if (before or after) and units.parse(amount[0])[0].extra.get("number") == value:
+            if _NEGATED.search(quote, 0, before.start() if before else amount.start()):
+                raise InputError("quote negates this amount")
+            if total and _PER_PERIOD.match(quote, after.end() if after else amount.end()):
+                raise InputError("quote prices per period or per unit, not a total; enter the total by hand")
             printed.update(_CURRENCY_SYMBOLS.get(token[1].upper(), token[1].upper())
                            for token in (before, after) if token)
     if printed:
@@ -100,6 +114,25 @@ def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
     if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
         raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
     raise InputError(f"quote does not print the value in {unit}")
+
+
+# How a quote names a rate's direction: "EUR/USD 1.08" and "1 EUR = 1.08 USD" are EUR -> USD;
+# "USD per EUR 1.08" is the same rate written the other way round.
+_FX_PAIR = re.compile(r"\b([A-Z]{3})\s*/\s*([A-Z]{3})\b|\b1\s*([A-Z]{3})\s*=\s*[\d.,]+\s*([A-Z]{3})\b")
+_FX_PER = re.compile(r"\b([A-Z]{3})\s+(?:PER|FOR EACH|FOR ONE)\s+(?:1\s+|ONE\s+)?([A-Z]{3})\b")
+
+
+def fx_cite(cite: Cite, rate: float, from_ccy: str, to_ccy: str) -> Cite:
+    """Verify the page, the printed rate, and that the quote states the rate as from_ccy -> to_ccy. A quote
+    that names no direction, or both, does not verify: 1 / rate would be our guess."""
+    checked = verify_cite(cite, str(rate))
+    quote = docs.norm(cite.quote, lower=False).upper()
+    named = {(m[1] or m[3], m[2] or m[4]) for m in _FX_PAIR.finditer(quote)}
+    named |= {(m[2], m[1]) for m in _FX_PER.finditer(quote)}
+    wanted = (docs.norm(from_ccy).upper(), docs.norm(to_ccy).upper())
+    if wanted in named and wanted[::-1] not in named:
+        return checked
+    raise InputError(f"quote does not state the rate as {wanted[0]} to {wanted[1]}")
 
 
 def date_cite(cite: Cite, when: date) -> Cite:

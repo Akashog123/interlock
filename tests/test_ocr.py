@@ -76,7 +76,7 @@ def test_text_only_pdf_never_ocrd(data, monkeypatch):
     document.new_page().insert_text((72, 100), "Capacity Rating: 500 kVA, with enough text to be a page.")
     document.save(pdf)
     assert docs.load(pdf, ocr=True) == docs.load(pdf, ocr=False)
-    assert not list((data / "data" / "text").glob("*.ocr1.json"))
+    assert not list((data / "data" / "text").glob("*.ocr1*.json"))
     monkeypatch.setattr(docs, "ocr_enabled", lambda: True)
     assert docs.ocr_pages(pdf) == {}
 
@@ -260,3 +260,19 @@ def test_ocr_skips_a_sheet_too_large_for_72_dpi(data, monkeypatch):
     pages = docs.load(scanned_pdf(data / "huge.pdf", size=(14400, 14400)), ocr=True)
     assert seen == [] and docs.empty_pages(pages) == [2]
     assert docs.ocr_dpi(14400, 14400) == 0 and docs.ocr_dpi(5000, 5000) == 72
+
+
+def test_raising_the_ocr_page_limit_reads_the_pages_a_smaller_one_skipped(data, monkeypatch):
+    seen: list[int] = []
+    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", fake_ocr(seen))
+    one = scanned_pdf(data / "one_scan.pdf")
+    pdf = data / "two_scans.pdf"
+    with pymupdf.open(one) as source, pymupdf.open(one) as document:
+        document.insert_pdf(source, from_page=1, to_page=1)  # a second picture-only page
+        document.save(pdf)
+    monkeypatch.setenv("INTERLOCK_OCR_MAX_PAGES", "1")
+    docs.load(pdf, ocr=True)
+    assert len(seen) == 1
+    monkeypatch.setenv("INTERLOCK_OCR_MAX_PAGES", "2")
+    docs.load(pdf, ocr=True)
+    assert len(seen) == 3  # read again under the new limit, not served from the one-page record

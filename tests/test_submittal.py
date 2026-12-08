@@ -1805,3 +1805,22 @@ def test_range_uses_the_range_the_model_named(monkeypatch, value, unit, verdict)
         assert finding.decided_by == "code" and "adjustable range" in finding.reason
         assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING],
                                             finding.evidence.value, finding.evidence.unit).ok
+
+
+@pytest.mark.parametrize("picked", ["25", "65"])
+def test_a_range_end_cannot_decide_a_minimum_or_maximum(monkeypatch, picked) -> None:
+    """"25 to 65 kA, depending on configuration": whichever end the model picks, a person says which is supplied."""
+    quote = "Short-circuit rating: 25 to 65 kA, depending on configuration."
+    req = requirement(parameter="sccr_ka", operator=">=", value="50", unit="kA")
+    result = screen(monkeypatch, [quote + PADDING], req, FakeLLM(numeric=[located(**candidate(picked, "kA", quote))]))
+    finding = result.findings[0]
+    assert finding.verdict == "needs_human" and "printed as a range" in finding.reason
+
+
+def test_a_requirement_stored_in_inches_is_compared(monkeypatch) -> None:
+    """units.parse('6 inch') stores 'in'; comparing must read that unit back, not hand it off as unknown."""
+    quote = "Working clearance: 8 inches minimum in front of the panel."
+    req = requirement(parameter="clearance", operator=">=", value="6", unit="in")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(**candidate("8", "inches", quote))])).findings[0]
+    assert finding.verdict == "complies", finding.reason

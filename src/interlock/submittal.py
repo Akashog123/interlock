@@ -240,7 +240,8 @@ def _scalar(value: str | None, unit: str | None, target: str) -> float:
     """Parse one explicit quantity and convert to the requested parameter's unit."""
     if value is None or not unit:
         raise ValueError("value or unit is missing")
-    quantities = units.parse(f"{value} {unit}")
+    # A unit field holds a unit, so its "in" is inches; units.parse reads a bare "in" in prose as the preposition.
+    quantities = units.parse(f"{value} {'inch' if docs.norm(unit) == 'in' else unit}")
     if len(quantities) != 1:
         raise ValueError("value is ambiguous")
     quantity = quantities[0]
@@ -562,6 +563,9 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                     sets.append(compared)
                     continue
                 printed = _scalar(candidate.value, candidate.unit, req.unit or "")
+                if req.operator in {">=", "<="}:
+                    # "25 to 65 kA, depending on configuration": the model would choose which end is compared.
+                    _not_a_range_end(printed, req.unit or "", cite.quote)
                 checked.append((_wire_count(req, cite.quote, printed), cite))
         if exceptions:
             exception = next(item for item in found if item.in_exceptions_list)

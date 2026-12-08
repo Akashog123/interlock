@@ -551,6 +551,8 @@ assert.equal(modelLabel({ provider: 'local', model: null, key_set: false, offlin
 assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: true }), 'Replay \u00b7 no model')
 assert.equal(modelLabel({ provider: 'local', model: null, key_set: true, offline: false }), 'Model unavailable \u00b7 key set')
 assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: false }), 'x \u00b7 key set')
+assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: false, private: true }), 'x \u00b7 key set \u00b7 private')
+assert.equal(modelLabel({ provider: 'local', model: 'x', key_set: true, offline: true, private: true }), 'Replay \u00b7 no model \u00b7 private')
 for (const [item, screen] of [
   [{ ...all[0], step: 's', requirement: 'R1' }, 'compliance'],
   [{ ...all[0], step: undefined, requirement: undefined, key: 'interface:rule:a->b' }, 'interfaces'],
