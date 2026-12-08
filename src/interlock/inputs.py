@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +97,20 @@ def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
     if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
         raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
     raise InputError(f"quote does not print the value in {unit}")
+
+
+def date_cite(cite: Cite, when: date) -> Cite:
+    """Verify the page and that the quote prints this date, in words or ISO. Numeric day/month forms
+    (12/01/2026) are ambiguous and do not verify."""
+    checked = verify_cite(cite)
+    month, short = when.strftime("%B").lower(), when.strftime("%b").lower()
+    day = rf"0?{when.day}(?:st|nd|rd|th)?"
+    forms = (rf"(?<!\d){when.isoformat()}(?!\d)",
+             rf"(?<![\d.]){day}\s+(?:{month}|{short}\.?),?\s+{when.year}(?!\d)",
+             rf"\b(?:{month}|{short}\.?)\s+{day},?\s+{when.year}(?!\d)")
+    if any(re.search(form, docs.norm(cite.quote)) for form in forms):
+        return checked
+    raise InputError(f"quote does not print the date {when.isoformat()}")
 
 
 def quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:

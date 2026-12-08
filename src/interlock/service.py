@@ -56,6 +56,7 @@ from interlock.inputs import links as _links
 from interlock.inputs import load as _load
 from interlock.inputs import manifest_lead_time as _manifest_lead_time
 from interlock.inputs import number_cite as _number_cite
+from interlock.inputs import date_cite as _date_cite
 from interlock.inputs import packages as _packages
 from interlock.inputs import price_cite as _price_cite
 from interlock.inputs import quoted as _quoted
@@ -512,7 +513,9 @@ def _check_offer(offer: RecoveryOffer) -> RecoveryOffer:
             offer.premium_cite = _unverified(offer.premium_cite)
     if offer.valid_cite is not None:
         try:
-            offer.valid_cite = _cite(offer.valid_cite)
+            if offer.valid_until is None:
+                raise InputError("no validity date to check")
+            offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
         except InputError:
             offer.valid_cite = _unverified(offer.valid_cite)
     return offer
