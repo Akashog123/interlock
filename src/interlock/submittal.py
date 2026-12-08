@@ -240,7 +240,8 @@ def _scalar(value: str | None, unit: str | None, target: str) -> float:
     """Parse one explicit quantity and convert to the requested parameter's unit."""
     if value is None or not unit:
         raise ValueError("value or unit is missing")
-    quantities = units.parse(f"{value} {unit}")
+    # A unit field holds a unit, so its "in" is inches; units.parse reads a bare "in" in prose as the preposition.
+    quantities = units.parse(f"{value} {'inch' if docs.norm(unit) == 'in' else unit}")
     if len(quantities) != 1:
         raise ValueError("value is ambiguous")
     quantity = quantities[0]

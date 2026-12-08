@@ -1815,3 +1815,12 @@ def test_a_range_end_cannot_decide_a_minimum_or_maximum(monkeypatch, picked) -> 
     result = screen(monkeypatch, [quote + PADDING], req, FakeLLM(numeric=[located(**candidate(picked, "kA", quote))]))
     finding = result.findings[0]
     assert finding.verdict == "needs_human" and "printed as a range" in finding.reason
+
+
+def test_a_requirement_stored_in_inches_is_compared(monkeypatch) -> None:
+    """units.parse('6 inch') stores 'in'; comparing must read that unit back, not hand it off as unknown."""
+    quote = "Working clearance: 8 inches minimum in front of the panel."
+    req = requirement(parameter="clearance", operator=">=", value="6", unit="in")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(**candidate("8", "inches", quote))])).findings[0]
+    assert finding.verdict == "complies", finding.reason
