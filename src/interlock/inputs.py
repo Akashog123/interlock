@@ -47,8 +47,18 @@ _CURRENCY_AFTER = re.compile(rf"\s*({_LETTER_CURRENCIES}|{_PRICE_SIGNS})(?!\w|\s
 _PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
 
 
-def price_cite(cite: Cite, value: float, currency: str) -> Cite:
-    """Verify the page and printed price; engineering unit conversion cannot parse currencies."""
+# "not", "excluding" or "without" just before the amount (a currency token may sit between).
+_NEGATED = re.compile(r"\b(?:not|never|excluding|except|without)\s+(?:(?:approximately|about|over|more than)\s+)?$",
+                      re.IGNORECASE)
+_PER_PERIOD = re.compile(r"\s*(?:(?:/|per\b|an?\b)\s*(?:calendar\s+)?(?:month|mo|year|yr|annum|week|wk|day|hour|hr|unit|"
+                         r"piece|pc|item|each)s?\b|(?:each|ea|monthly|annually|yearly|weekly|daily|hourly)\b)",
+                         re.IGNORECASE)
+
+
+def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False) -> Cite:
+    """Verify the page and printed price; engineering unit conversion cannot parse currencies. A negated
+    amount ("is not USD 100,000") never verifies; with total=True (a bid price), neither does a rate per
+    period or per unit ("USD 100 per month"): turning it into a total would be our guess."""
     checked = verify_cite(cite)
     currency = docs.norm(currency).upper()
     printed: set[str] = set()
@@ -57,6 +67,10 @@ def price_cite(cite: Cite, value: float, currency: str) -> Cite:
         before = _CURRENCY_BEFORE.search(quote, 0, amount.start())
         after = _CURRENCY_AFTER.match(quote, amount.end())
         if (before or after) and units.parse(amount[0])[0].extra.get("number") == value:
+            if _NEGATED.search(quote, 0, before.start() if before else amount.start()):
+                raise InputError("quote negates this amount")
+            if total and _PER_PERIOD.match(quote, after.end() if after else amount.end()):
+                raise InputError("quote prices per period or per unit, not a total; enter the total by hand")
             printed.update(_CURRENCY_SYMBOLS.get(token[1].upper(), token[1].upper())
                            for token in (before, after) if token)
     if printed:
