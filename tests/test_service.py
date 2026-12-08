@@ -1367,6 +1367,9 @@ def test_saving_an_output_outside_the_run_folder_is_refused(tmp_path):
     ("Engineer review within 21 calendar days.", [21], "days", True),
     ("Review: 10 working days", [10], "days", False),
     ("Lead time: 38 weeks; review 14 days", [14], "weeks", False),  # 14 is days, not weeks
+    ("Lead time 14 to 30 weeks", [14, 14], "weeks", False),  # the optimistic end alone is not the quote
+    ("Lead time 14 to 30 weeks", [30, 30], "weeks", False),
+    ("Lead time 14 weeks for the frame, 30 weeks for the core", [14, 30], "weeks", True),
 ])
 def test_time_quotes_verify_only_in_their_own_unit(tmp_path, monkeypatch, quote, numbers, unit, ok):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))

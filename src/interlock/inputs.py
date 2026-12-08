@@ -91,8 +91,11 @@ def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
     tied = set()
     for match in re.finditer(SPAN + rf"(?:{TIME_UNIT[unit]})\b", quote):
         tied |= {float(n) for n in match.groups() if n is not None}
-    if all(float(number) in tied for number in numbers):
+    # The supplied range must be the whole printed range: "14 to 30 weeks" is not 14-14.
+    if tied and (min(numbers), max(numbers)) == (min(tied), max(tied)):
         return checked
+    if tied and all(float(number) in tied for number in numbers):
+        raise InputError(f"quote prints {min(tied):g} to {max(tied):g} {unit}; give the whole range")
     other = re.search(SPAN + rf"({OTHER_TIME})\b", quote)
     if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
         raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
