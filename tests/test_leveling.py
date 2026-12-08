@@ -929,6 +929,16 @@ def test_unusable_rate_keeps_today_hand_off_with_a_reason(problem):
     assert any(reason in item for item in award.open_items), award.open_items
 
 
+def test_inverted_approved_rate_inverts_the_range_endpoints():
+    # USD->EUR approved at 1: EUR 100,000 is USD 100,000 / [1.05, 0.95] = [95,238.10, 105,263.16].
+    # 1 / rate +- 5% would stop at 105,000 and call a firm win over b at 105,100.
+    award = convert([bid("a", 100000, "EUR"), bid("b", 105100)], [fx("USD", "EUR", 1.0, how="approved")])
+    human(award)
+    assert [s.state for s in award.sensitivity] == ["conditional"]
+    award = convert([bid("a", 100000, "EUR"), bid("b", 105300)], [fx("USD", "EUR", 1.0, how="approved")])
+    assert award.state == "recommend" and award.bidder == "a"
+
+
 def test_inverse_rate_only_when_that_pair_is_cited():
     award = convert([bid("a", 100000, "EUR"), bid("b", 112000)], [fx("USD", "EUR", 0.9232)])
     assert award.state == "recommend" and award.bidder == "a"
