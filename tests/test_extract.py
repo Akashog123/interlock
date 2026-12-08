@@ -956,6 +956,7 @@ def test_a_partly_answered_extraction_is_not_a_run_error() -> None:
     ("Temperature rise exceeds 40 C", None),
     ("Rating > 5 kA", None),
     ("Installed above 6 ft", None),
+    ("exceed 54 dBA at 1 meter", None),  # blind UPS set: the quote began after "shall not"
     ("Impedance shall be not less than 6 %", ">="),
     ("Temperature rise shall not exceed 40 C", "<="),
     ("Rating >= 5 kA", ">="),

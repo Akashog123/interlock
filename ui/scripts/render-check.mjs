@@ -575,6 +575,11 @@ assert.match(render(Bids, { run: shared, onRetry() {} }), /bg-pill-warning[^>]*>
 shared.steps.level.award.state = 'needs_human'
 shared.steps.level.award.open_items = ['OURS qualification needs review']
 assert.match(render(Bids, { run: shared, onRetry() {} }), /Open items[\s\S]*OURS qualification needs review/)
+assert.doesNotMatch(render(Bids, { run: shared, onRetry() {} }), /Questions for the suppliers/)
+shared.steps.level.award.questions = ['Please confirm a firm price for witness testing, excluded at bid.pdf p3: "Witness testing excluded"']
+assert.match(render(Bids, { run: shared, onRetry() {} }), /Questions for the suppliers[\s\S]*Please confirm a firm price for witness testing/)
+assert.equal((await import('../src/api/validate.ts')).validStep('level', { ...shared.steps.level, award: { ...shared.steps.level.award, questions: [1] } }), false)
+delete shared.steps.level.award.questions
 shared.steps.bids[0].price.cite.verified = false
 shared.steps.bids[0].price.value = 999999
 assert.match(render(Bids, { run: shared, onRetry() {} }), /Price quote is unverified/)

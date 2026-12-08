@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from collections import Counter
@@ -701,6 +702,32 @@ def validate_manifest(config: object) -> None:
     _validate_project_manifest(config, uploaded_docs=manifest_docs(config))
 
 
+# A run claims its output folder with this file, so two runs (UI, MCP, CLI, other processes) never interleave.
+RUN_CLAIM = ".running"
+# ponytail: a claim older than this is a crashed run and is taken over; a run this long would lose its folder.
+RUN_CLAIM_STALE_SECONDS = 6 * 3600
+
+
+def _claim_folder(dest: Path) -> Path:
+    """Claim dest for one run, atomically across threads and processes, or raise InputError."""
+    claim = dest / RUN_CLAIM
+    for _ in range(2):
+        try:
+            with claim.open("x", encoding="utf-8") as stream:
+                stream.write(f"{os.getpid()} {datetime.now(UTC).isoformat()}\n")
+            return claim
+        except FileExistsError:
+            try:
+                age = time.time() - claim.stat().st_mtime
+            except FileNotFoundError:
+                continue  # released between our attempt and the check: try once more
+            if age < RUN_CLAIM_STALE_SECONDS:
+                break
+            claim.unlink(missing_ok=True)  # left by a crashed run
+    raise InputError(f"another run is writing to this output folder; wait for it or choose another folder "
+                     f"(a crashed run's claim, {RUN_CLAIM}, expires after {RUN_CLAIM_STALE_SECONDS // 3600} h)")
+
+
 class _Project:
     """State shared by the ordered project steps, including partial runs used by reports."""
 
@@ -708,6 +735,7 @@ class _Project:
         self.summary = summary
         self.config: dict[str, Any] = {}
         self.dest: Path | None = None
+        self.claim: Path | None = None  # set once this run owns dest; nothing is written there before
         self.manifest: Path | None = None
         self.extracted: ExtractResult | None = None
         self.interface_run: InterfaceRun | None = None
@@ -1180,8 +1208,9 @@ class _Project:
         self.manifest = Path(manifest_path).resolve()
         if require_allowed_manifest and not inside(self.manifest, input_roots()):
             raise InputError("manifest outside allowed folders")
+        dest.mkdir(parents=True, exist_ok=True)
+        self.claim = _claim_folder(dest)  # before self.dest: a run that loses the claim writes nothing
         self.dest = dest
-        self.dest.mkdir(parents=True, exist_ok=True)
         try:
             self.config = json.loads(self.manifest.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -1210,6 +1239,8 @@ class _Project:
         self.summary["cost_usd"] = sum(p.run.cost_usd for p in self.outputs)
         self.summary["cost_known"] = all(p.run.cost_known for p in self.outputs)
         self.summary["seconds"] = time.perf_counter() - started
+        if self.claim is None:  # the folder was never this run's (bad path or another run's claim)
+            return
         try:
             self.dest = resolve_out_dir(out_dir)
         except InputError as exc:
@@ -1324,7 +1355,11 @@ def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allow
             _folder.reset(token)
         if trace_token is not None:
             trace.sink.reset(trace_token)
-    project.finish(manifest_path, out_dir, started)
+    try:
+        project.finish(manifest_path, out_dir, started)
+    finally:
+        if project.claim is not None:
+            project.claim.unlink(missing_ok=True)
     return summary
 
 
@@ -1402,10 +1437,13 @@ def check_documents(spec: str, packages: list[DocumentPackage], links: list[Pack
         runs = settings_config.runs_dir()
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest, n = runs / f"{name}-{stamp}", 1
-        while dest.exists():  # two calls in one second get two folders
-            n += 1
-            dest = runs / f"{name}-{stamp}-{n}"
-        dest.mkdir(parents=True)
+        while True:  # two calls in one second, from any process, get two folders
+            try:
+                dest.mkdir(parents=True)
+                break
+            except FileExistsError:
+                n += 1
+                dest = runs / f"{name}-{stamp}-{n}"
         manifest_path = dest / "project.json"  # kept so the run can be reproduced with run_project
         write_manifest(manifest_path, manifest)
     except (InputError, OSError) as exc:

@@ -59,6 +59,12 @@ function AwardCard({ run, level, onRetry }: { run: RunData; level?: LevelResult;
             {award.open_items.map((text, index) => <li key={index}>{text}</li>)}
           </ul> : <p className="text-xs text-muted-foreground">Review the reasons above before making an award.</p>}
         </div>}
+        {!!award.questions?.length && <div className="grid gap-2">
+          <h3>Questions for the suppliers</h3>
+          <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">
+            {award.questions.map((text, index) => <li key={index}>{text}</li>)}
+          </ul>
+        </div>}
         <Confidence value={award.confidence} />
       </> : <EmptyState>No award decision recorded.</EmptyState>}
     </>}
