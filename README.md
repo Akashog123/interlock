@@ -10,7 +10,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,851](https://img.shields.io/badge/tests-2%2C851-2ea44f)
+![Tests: 2,856](https://img.shields.io/badge/tests-2%2C856-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 </div>
@@ -243,7 +243,7 @@ The labels were drafted from the PDFs before any Interlock run and checked by ou
 | Quotes confirmed by the independent check | 149 of 164 | 186 of 200 |
 
 - **Recall** rose by 10 points. Extraction now gives one requirement per listed item and keeps a number written as a word ("three phase", "within 90 percent") numeric. Precision against the labels fell for the same reason: the labels keep many lists as one row. The reviewer list grew with the rows.
-- **Dangerous errors.** One is real, in both runs: the spec says noise "shall not exceed 54 dBA", but the extracted quote begins at "exceed 54 dBA", so the code compared with "=" and cleared the NX sheet's "Less than 54 dBA typical", which the labels call unclear. The Round 1 code also cleared the APM2 sheet's "3-phase 3-wire + N + PE" against "3-wire plus ground". The final code sends that wire count to a person; its two other scored errors are a grading artefact, where a correct "three phase" row was credited to the label for the whole clause.
+- **Dangerous errors.** One is real, in both runs: the spec says noise "shall not exceed 54 dBA", but the extracted quote begins at "exceed 54 dBA", so the code compared with "=" and cleared the NX sheet's "Less than 54 dBA typical", which the labels call unclear (since 8 Dec that quote goes to a person; see [What it does not do](#what-it-does-not-do)). The Round 1 code also cleared the APM2 sheet's "3-phase 3-wire + N + PE" against "3-wire plus ground". The final code sends that wire count to a person; its two other scored errors are a grading artefact, where a correct "three phase" row was credited to the label for the whole clause.
 - **Quotes.** Every quote is on its page. The independent check refuses the value inside 14 of them. In 10, the spec's text layer stores the plus-or-minus sign as an unreadable character, which the main path reads as ± and the independent check, sharing no code with it, does not; 4 supplier values ("120/208VAC" with no space, "Less than 4%") fail its stricter parse. Round 1 shows the same pattern.
 - We changed no code after seeing these results.
 
@@ -294,7 +294,7 @@ The transformer set was the first blind set; it has been scored more than once, 
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
 - **File boundaries.** Over MCP the server reads documents and manifests only from the data folder and the folders listed in `INTERLOCK_ALLOWED_DIRS`; a manifest outside them is refused before it is opened, and a manifest's labelled-set folder must sit beside it, in `eval/gold`, or in those roots. The local CLI trusts the manifest path you give it. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
 - **Scanned pages.** An image-only page is read by OCR (PyMuPDF with Tesseract, English; installed in the Docker image; up to `INTERLOCK_OCR_MAX_PAGES` pages per document, `INTERLOCK_OCR=0` turns it off). Code never clears a finding from an OCR'd page: it goes to a person with the suggested verdict and the quote highlighted on the page image. A value not found on such a page is never called missing either: that goes to a person too.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,851 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,856 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -355,7 +355,7 @@ The local model finds roughly 20–35 points fewer requirements than the cloud m
 - It does not apply addenda written as instructions ("change 5.75% to 5.5%"). It flags them.
 - It does not predict lead times or find alternative products.
 - It does not convert Fahrenheit. Those comparisons go to a person. Bids in different currencies go to a person unless the caller passes exchange rates and a base currency to `level_bids`. A rate counts only with a quote that prints it on a document or a named approver and date (an approved rate is an estimate: confidence 0.75 and a ±5% range in the sensitivity test). It must be dated within 7 days of the decision date. A web address alone does not count, and no rate is ever fetched. Every converted total shows its calculation, for example "EUR 100,000 × 1.0832 (rate 2026-12-07, rates.pdf p1) = USD 108,320.00".
-- An extracted quote that starts after a negation ("exceed 54 dBA" from "shall not exceed 54 dBA") can get the wrong comparison. Found on the blind UPS set and not yet fixed.
+- A strict comparison ("less than 6 %", "exceeds 40 C") has no operator in the contract, so it goes to a person. Since 8 Dec this includes a quote that starts after a negation ("exceed 54 dBA" from "shall not exceed 54 dBA"), found on the blind UPS set; the dated blind runs predate the fix and still show that error.
 - On real specs, recall and precision are below target. A property stated in other words is still often reported missing. One row per listed item means more rows for a reviewer.
 - Confidence is not calibrated across equipment types: hand-offs and model readings on transfer switches and UPS units were right at different rates than on generators.
 - The rules have been checked against public sources only. No engineer has reviewed them.
@@ -372,7 +372,7 @@ ui/src/          React + TypeScript review UI
 eval/            scorecard.py, judge_card.py, reverify.py, LABELS.md, gold/, evidence/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,851 tests, one file per module
+tests/           2,856 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.

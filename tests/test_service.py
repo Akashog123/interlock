@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -564,6 +566,65 @@ def test_project_refuses_output_outside_allowed_folders(tmp_path, monkeypatch):
     result = service.run_project(manifest, outside)
     assert "output folder must be inside" in result["error"]
     assert not outside.exists()
+
+
+def test_project_refuses_a_folder_another_run_is_writing(tmp_path):
+    """Two runs into one folder would mix their outputs; the second writes nothing and says why."""
+    manifest = tiny_project(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / service.RUN_CLAIM).write_text("123 now", encoding="utf-8")
+    result = service.run_project(manifest, out)
+    assert "another run is writing to this output folder" in result["error"]
+    assert sorted(p.name for p in out.iterdir()) == [service.RUN_CLAIM]  # nothing written, claim untouched
+    assert result["paths"] == []
+
+
+def test_project_releases_its_folder_claim(tmp_path):
+    """The claim goes when the run ends, whether it succeeded or failed, so the folder can be run again."""
+    manifest = tiny_project(tmp_path)
+    out = tmp_path / "out"
+    first = service.run_project(manifest, out)
+    assert not (out / service.RUN_CLAIM).exists()
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    config["spec"]["doc"] = "../x.pdf"
+    manifest.write_text(json.dumps(config), encoding="utf-8")
+    failed = service.run_project(manifest, out)
+    assert failed["error"] == "document outside allowed folders" and first["error"] != failed["error"]
+    assert not (out / service.RUN_CLAIM).exists()
+    assert json.loads((out / "summary.json").read_text(encoding="utf-8")) == failed
+
+
+def test_project_takes_over_a_crashed_runs_claim(tmp_path):
+    manifest = tiny_project(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    claim = out / service.RUN_CLAIM
+    claim.write_text("123 long ago", encoding="utf-8")
+    old = time.time() - service.RUN_CLAIM_STALE_SECONDS - 60
+    os.utime(claim, (old, old))
+    result = service.run_project(manifest, out)
+    assert "another run" not in (result["error"] or "")
+    assert (out / "summary.json").is_file() and not claim.exists()
+
+
+def test_check_documents_folders_never_collide(tmp_path, monkeypatch):
+    """A folder that appears between the name choice and mkdir (another process) gets the next name."""
+    made = []
+    real_mkdir = Path.mkdir
+
+    def racing_mkdir(self, *args, **kwargs):
+        if not made and self.name.startswith("ours-"):
+            made.append(self)
+            real_mkdir(self, parents=True)  # another process wins this name first
+        return real_mkdir(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "mkdir", racing_mkdir)
+    monkeypatch.setattr(service, "run_project", lambda manifest, dest: {"dest": dest})
+    monkeypatch.setattr(service, "build_manifest", lambda *a: {"project": "ours"})
+    monkeypatch.setattr(service, "write_manifest", lambda path, manifest: None)
+    monkeypatch.setattr(service.settings_config, "runs_dir", lambda: tmp_path / "runs")
+    result = service.check_documents("spec", [])
+    assert made and result["dest"] != made[0] and result["dest"].name == made[0].name + "-2"
 
 
 @pytest.fixture
