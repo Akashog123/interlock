@@ -294,3 +294,27 @@ def test_a_screen_wrongly_judged_untouched_is_reported_not_hidden(tmp_path, repl
     assert (fault["state"], fault["result"]) == ("INVESTIGATE", 67.8)  # the current result, not 57.7 PASS
     note = next(s for s in summary["steps"] if s.get("step") == "interfaces_current")
     assert "fault_duty:t1->msb1" in note["error"] and "judged unchanged" in note["error"]
+
+
+def test_first_reply_and_saved_pages_share_one_order(tmp_path, monkeypatch):
+    """Steps saved in reverse name order: page 1 (built at run time) and later pages (read from the folder)
+    must slice one order, so every item is reached once."""
+    runs = tmp_path / "runs"
+    folder = runs / "x"
+    folder.mkdir(parents=True)
+    monkeypatch.setenv("INTERLOCK_RUNS", str(runs))
+    paths = []
+    for n in range(30, 0, -1):
+        path = folder / f"submittal_p{n:02d}.json"
+        path.write_text(json.dumps({"package": {"package": f"p{n:02d}"}, "findings": [finding(1)]}), encoding="utf-8")
+        paths.append(str(path))
+    summary = service._empty_summary() | {"paths": paths, "project": "x"}
+    (folder / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    project = service._Project(summary)
+    project.dest = folder
+    project.digest()
+    first = summary["results"]["open_items"]
+    assert first["next_offset"] == 25
+    second = service.open_items_page("x", 25, tool="run_project")["results"]["open_items"]
+    keys = [item["key"] for item in first["items"] + second["items"]]
+    assert len(keys) == len(set(keys)) == 30

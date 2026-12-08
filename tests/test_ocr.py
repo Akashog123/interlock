@@ -251,3 +251,12 @@ def test_package_rating_on_ocr_page_is_not_used(monkeypatch, ocr_page_two):
     result = screen(monkeypatch, [PADDING, "Capacity Rating: 500 kVA" + PADDING], model=FakeLLM(ratings=[rating]))
     assert result.package.values["kva"] is None
     assert any(evidence.OCR_PAGE in note for note in result.needs_human)
+
+
+def test_ocr_skips_a_sheet_too_large_for_72_dpi(data, monkeypatch):
+    """A 14,400-point page would need 207 megapixels at 72 dpi: it is not read and stays without text."""
+    seen: list[int] = []
+    monkeypatch.setattr(pymupdf.Page, "get_textpage_ocr", fake_ocr(seen))
+    pages = docs.load(scanned_pdf(data / "huge.pdf", size=(14400, 14400)), ocr=True)
+    assert seen == [] and docs.empty_pages(pages) == [2]
+    assert docs.ocr_dpi(14400, 14400) == 0 and docs.ocr_dpi(5000, 5000) == 72

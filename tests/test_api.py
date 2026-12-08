@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from starlette.testclient import TestClient
@@ -655,3 +656,22 @@ def test_a_run_in_progress_says_so_instead_of_not_found(client, tmp_path, monkey
     got = client.get("/api/runs/busy")
     assert got.status_code == 409 and got.json()["error"] == "this run is still running"
     assert client.get("/api/runs/nothing-here").status_code == 404
+
+
+def test_page_preview_pixels_are_capped(tmp_path, monkeypatch):
+    """A tiny PDF can declare a 14,400-point page; the preview scale shrinks so pixels stay bounded."""
+    import pymupdf
+
+    path = tmp_path / "huge.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page(width=14400, height=14400)
+        pdf.save(path)
+    scales: list[float] = []
+
+    def fake_pixmap(self, matrix):
+        scales.append(matrix.a)
+        return SimpleNamespace(tobytes=lambda kind: b"png")
+
+    monkeypatch.setattr(pymupdf.Page, "get_pixmap", fake_pixmap)
+    api._render(str(path), path.stat().st_mtime, 1, "")
+    assert len(scales) == 1 and (14400 * scales[0]) ** 2 <= 25e6

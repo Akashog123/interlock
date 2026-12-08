@@ -45,6 +45,8 @@ class _Fx:
     """A usable rate for one bid: multiply by factor to reach the base currency."""
     factor: Decimal
     spread: Decimal
+    low: Decimal  # factor range for sensitivity: rate x [1 - spread, 1 + spread], inverted endpoint by endpoint
+    high: Decimal
     calc: str  # "× 1.0832 (rate 2026-12-07, fx.pdf p1)"
     pair: str  # "EUR/USD"
 
@@ -76,7 +78,10 @@ def _fx(currency: str, base: str, rates: list[FxRate], on: date) -> tuple[_Fx | 
             continue
         rate = Decimal(str(fx.rate))
         inverse = pair == (base, currency)
-        usable.append(_Fx(Decimal(1) / rate if inverse else rate, spread,
+        # An inverted range is [1 / (rate x (1 + spread)), 1 / (rate x (1 - spread))], not 1 / rate +- spread.
+        ends = (rate * (1 - spread), rate * (1 + spread))
+        low, high = (Decimal(1) / ends[1], Decimal(1) / ends[0]) if inverse else ends
+        usable.append(_Fx(Decimal(1) / rate if inverse else rate, spread, low, high,
                           f"{'÷' if inverse else '×'} {_amount(rate)} (rate {fx.rate_date}, {where})", name))
     if len(usable) > 1:
         return None, f"more than one usable {currency}/{base} rate; keep one"
@@ -388,8 +393,8 @@ def level_bids(
     # An approved exchange rate is a range too: rate x [1 - FX_ESTIMATE_SPREAD, 1 + FX_ESTIMATE_SPREAD].
     estimated = {i: _estimated(bids[i]) for i in eligible}
     factor = {i: converted[i].factor if i in converted else Decimal(1) for i in eligible}
-    low = {i: factor[i] * (1 - converted[i].spread) if i in converted else factor[i] for i in eligible}
-    high = {i: factor[i] * (1 + converted[i].spread) if i in converted else factor[i] for i in eligible}
+    low = {i: converted[i].low if i in converted else factor[i] for i in eligible}
+    high = {i: converted[i].high if i in converted else factor[i] for i in eligible}
     firm = {i: prices[i] / factor[i] - _total(estimated[i]) for i in eligible}  # own currency, estimates at zero
     best = {i: firm[i] * low[i] for i in eligible}
     worst = {i: (firm[i] + ESTIMATE_SPREAD * _total(estimated[i])) * high[i] for i in eligible}

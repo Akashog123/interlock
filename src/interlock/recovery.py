@@ -196,6 +196,12 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                          f"{_money(per_day)}/day × {days} days avoided = {currency} {_money(per_day * days)} "
                          f"({_source(ld_per_day.cite)})")
     estimates = [offer for _, offer, basis in chosen if basis == "estimate"]
+    # The findings and screens a substitute names arrive with their verdicts and states already decided;
+    # only their quotes are re-checked, so a person confirms them before the plan is firm.
+    open_items += [f"{offer.party.capitalize()}: confirm the substitute for {offer.item} complies "
+                   f"({', '.join([*offer.substitute_findings, *offer.substitute_screens])}): those verdicts "
+                   "were supplied with the offer, not decided here"
+                   for _, offer, _ in chosen if offer.kind == "substitute"]
     open_items += [f"{offer.party.capitalize()}: please confirm a firm price for the "
                    f"{offer.kind.replace('_', ' ')} for {offer.item}; the plan uses a buyer estimate"
                    for offer in estimates]

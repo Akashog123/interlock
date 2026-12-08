@@ -1367,6 +1367,9 @@ def test_saving_an_output_outside_the_run_folder_is_refused(tmp_path):
     ("Engineer review within 21 calendar days.", [21], "days", True),
     ("Review: 10 working days", [10], "days", False),
     ("Lead time: 38 weeks; review 14 days", [14], "weeks", False),  # 14 is days, not weeks
+    ("Lead time 14 to 30 weeks", [14, 14], "weeks", False),  # the optimistic end alone is not the quote
+    ("Lead time 14 to 30 weeks", [30, 30], "weeks", False),
+    ("Lead time 14 weeks for the frame, 30 weeks for the core", [14, 30], "weeks", True),
 ])
 def test_time_quotes_verify_only_in_their_own_unit(tmp_path, monkeypatch, quote, numbers, unit, ok):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
@@ -1495,3 +1498,20 @@ def test_level_bids_reverifies_exchange_rate_cites(tmp_path):
         assert forged.error is None
         assert "prices in different currencies" in forged.award.reasons
         assert any("has no verified quote or approval" in item for item in forged.award.open_items)
+
+
+def test_run_project_contains_an_invalid_output_path(tmp_path):
+    """A null byte in out_dir is the caller's input: the reply says so and nothing raises."""
+    summary = service.run_project(tmp_path / "missing.json", "bad\x00dir")
+    assert summary["error"] and "not a valid path" in summary["error"]
+
+
+def test_changes_on_an_ocr_read_page_go_to_a_person(tmp_path, monkeypatch):
+    """Two versions that differ only on a page read by OCR: the diff is a reading of a picture, so a person
+    confirms it instead of the tool marking it changed at high confidence."""
+    old = page_file(tmp_path, "old", "The transformer impedance shall be 5.75 percent at the rated kVA.")
+    new = page_file(tmp_path, "new", "The transformer impedance shall be 5.50 percent at the rated kVA.")
+    monkeypatch.setattr(service.docs, "ocr_pages", lambda doc: {1: [[0, 0, 1, 1, "x"]]} if "new" in str(doc) else {})
+    result = service.check_changes(old, new)
+    assert result.error is None and result.changes == []
+    assert any("confirm document changes by hand" in note for note in result.needs_human)

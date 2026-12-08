@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from interlock import changes
 from interlock.changes import (
     addendum_like,
     affected_rules,
@@ -347,3 +348,14 @@ def test_a_change_to_the_second_parallel_source_reruns_the_combined_screen():
     sources = {"fault_duty:t1->board": {"t1", "t2", "board"}}
     assert affected_rules({"t2": {"kva"}}, RULE_INPUTS, keys, sources)[0] == ["fault_duty:t1->board"]
     assert affected_rules({"t2": {"kva"}}, RULE_INPUTS, keys)[0] == []  # what the old call missed
+
+
+@pytest.mark.parametrize(("old", "new", "expected"), [
+    ("Impedance 5.75 percent.", "Impedance 57.5 percent.", "value"),
+    ("Offset -5 percent.", "Offset 5 percent.", "value"),
+    ("Pages 3-5 apply.", "Pages 3 - 5 apply.", "layout"),
+    ("Rated 480 V,  3 phase.", "Rated 480 V, 3 phase.", "layout"),
+])
+def test_moved_decimal_point_or_sign_is_never_layout(old: str, new: str, expected: str) -> None:
+    """Layout changes skip finding links, so a moved decimal point or a dropped sign must not be one."""
+    assert changes._classify(old, new) == expected

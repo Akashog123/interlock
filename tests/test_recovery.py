@@ -225,3 +225,37 @@ def test_matches_brute_force_oracle_on_random_cases():
                  for o in offers]
         plan = recovery.plan(schedule, dates.date_consequence(schedule, TODAY), TODAY, built)
         assert (plan.state, plan.picks, plan.total_premium) == expected, (items, offers, plan)
+
+
+def test_service_validity_quote_must_print_the_date(tmp_path, monkeypatch):
+    """A real "valid until" quote with a different date cannot extend the offer."""
+    from interlock import service
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    path = tmp_path / "ours_offer.json"
+    path.write_text(json.dumps([("Expedite: 14 weeks after approval. Expedite premium USD 18,000. "
+                                "Offer valid until 1 December 2026.")]), encoding="utf-8")
+    doc = str(path)
+
+    def offered(valid_until: date) -> RecoveryOffer:
+        return RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,
+                             lead_time_weeks_max=14, lead_time_cite=Cite(doc=doc, page=1, quote="14 weeks", verified=True),
+                             premium=18000, currency="USD",
+                             premium_cite=Cite(doc=doc, page=1, quote="Expedite premium USD 18,000.", verified=True),
+                             valid_until=valid_until,
+                             valid_cite=Cite(doc=doc, page=1, quote="Offer valid until 1 December 2026.", verified=True))
+
+    items = [item().model_copy(update={"cite": None})]
+    stretched = service.date_consequence(items, TODAY, offers=[offered(date(2027, 12, 31))])
+    assert stretched.recovery is not None and stretched.recovery.picks == []
+    assert any("validity date not quoted" in line for line in stretched.recovery.lines)
+    honest = service.date_consequence(items, date(2026, 11, 20), offers=[offered(date(2026, 12, 1))])
+    assert honest.recovery is not None and honest.recovery.state in {"firm", "needs_human"}
+    assert not any("validity date not quoted" in line for line in honest.recovery.lines)
+
+
+def test_substitute_pick_names_the_supplied_verdicts():
+    case = next(c for c in CASES if c["name"].startswith("substitute that complies and passes"))
+    items, offers, findings, screens = scenario(case)
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens)
+    assert plan.state == "needs_human"
+    assert any("R7, fault_duty:T1->MSB1" in text and "supplied with the offer" in text for text in plan.open_items)

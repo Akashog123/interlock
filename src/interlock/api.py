@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -74,6 +75,7 @@ HIGHLIGHT = (0.114, 0.373, 0.749)  # #1d5fbf, the sheet's one chart hue
 MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
+MAX_PREVIEW_PIXELS = 16_000_000  # Limit: about 64 MB of RGB per page preview
 MAX_REVIEW_KEY = 4096  # Limit: longest measured open-item key is 319; bounds reviews.jsonl growth
 _jobs: dict[str, dict] = {}
 log = logging.getLogger(__name__)
@@ -544,7 +546,9 @@ def _render(path: str, mtime: float, page_no: int, quote: str, ocr: bool = False
             hits = [pymupdf.Rect(*box) for box in _find_ocr(docs.ocr_pages(path).get(page_no, []), quote)]
         for rect in hits:
             page.draw_rect(rect + (-2, -2, 2, 2), color=HIGHLIGHT, fill=HIGHLIGHT, fill_opacity=0.18, width=1.2)
-        return page.get_pixmap(matrix=pymupdf.Matrix(2, 2)).tobytes("png"), bool(hits)
+        # 2x for a sharp page, less for a huge sheet: a tiny PDF can declare a 14,400-point page.
+        scale = min(2.0, math.sqrt(MAX_PREVIEW_PIXELS / max(page.rect.width * page.rect.height, 1.0)))
+        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale)).tobytes("png"), bool(hits)
 
 
 def _pdf_path(doc: str) -> Path:

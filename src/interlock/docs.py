@@ -128,8 +128,10 @@ def ocr_enabled() -> bool:
 
 
 def ocr_dpi(width: float, height: float) -> int:
-    """Read at 300 dpi, lower for a large sheet so one page stays near 25 megapixels."""
-    return max(72, min(300, int(72 * math.sqrt(25e6 / max(width * height * 1.0, 1.0)))))
+    """Read at 300 dpi, lower for a large sheet so one page stays near 25 megapixels. 0 when even 72 dpi
+    would pass that (a sheet over about 69 x 69 in): the page is not read and stays without text."""
+    dpi = min(300, int(72 * math.sqrt(25e6 / max(width * height * 1.0, 1.0))))
+    return dpi if dpi >= 72 else 0
 
 
 def _ocr_limit() -> int:
@@ -166,6 +168,8 @@ def _read_ocr(pdf: Path, pages: list[str]) -> dict:
             if not page.get_images():
                 continue
             dpi = ocr_dpi(page.rect.width, page.rect.height)
+            if not dpi:
+                continue
             dpis[str(number)] = dpi
             textpage = page.get_textpage_ocr(full=True, dpi=dpi, language="eng")
             found = [[*w[:4], w[4]] for w in page.get_text("words", textpage=textpage)]

@@ -52,6 +52,7 @@ from interlock.inputs import OTHER_TIME as _OTHER_TIME  # noqa: F401
 from interlock.inputs import SPAN as _SPAN  # noqa: F401
 from interlock.inputs import TIME_UNIT as _TIME_UNIT  # noqa: F401
 from interlock.inputs import cite as _cite
+from interlock.inputs import date_cite as _date_cite
 from interlock.inputs import links as _links
 from interlock.inputs import load as _load
 from interlock.inputs import manifest_lead_time as _manifest_lead_time
@@ -288,15 +289,16 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
                   "series_forbidden": series_forbidden, "iec": iec, "utility": utility, "project": project}
     empty = ChangeResult(same_document=False, run=RunInfo(tool="check_changes"))
     def action() -> ChangeResult:
-        _, old = _load(old_doc)
-        _, new = _load(new_doc)
+        old_name, old = _load(old_doc)
+        new_name, new = _load(new_doc)
         output = empty.model_copy(deep=True)
         if (old_packages is None) != (new_packages is None):
             raise InputError("both old and new package snapshots are required")
         if changes.addendum_like(new):
             output.addendum_like = True
             output.needs_human.append("addendum written as instructions: apply it by hand (Round 1 limit)")
-        elif docs.empty_pages(old) or docs.empty_pages(new):
+        elif docs.empty_pages(old) or docs.empty_pages(new) or docs.ocr_pages(old_name) or docs.ocr_pages(new_name):
+            # OCR'd text is a reading of a picture, not a text layer: a person confirms what changed.
             output.needs_human.append("page has no text layer; confirm document changes by hand")
         else:
             output.same_document = changes.same_document(old, new)
@@ -512,7 +514,9 @@ def _check_offer(offer: RecoveryOffer) -> RecoveryOffer:
             offer.premium_cite = _unverified(offer.premium_cite)
     if offer.valid_cite is not None:
         try:
-            offer.valid_cite = _cite(offer.valid_cite)
+            if offer.valid_until is None:
+                raise InputError("no validity date to check")
+            offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
         except InputError:
             offer.valid_cite = _unverified(offer.valid_cite)
     return offer
@@ -1156,7 +1160,9 @@ class _Project:
         so an MCP caller without file access can answer from the reply. Never raises."""
         try:
             paths = [Path(p) for p in self.summary["paths"]]
-            steps = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in paths if p.suffix == ".json"}
+            # Name order, as runs.load_run reads the folder: later pages (open_items_page) slice the same list.
+            steps = {p.stem: json.loads(p.read_text(encoding="utf-8"))
+                     for p in sorted(paths, key=lambda p: p.name) if p.suffix == ".json"}
             results = review.agent_results(steps, self.summary.get("project", ""),
                                            [dict(r) for r in self.summary.get("revisions", [])])
             report = next((p.name for p in paths if p.suffix == ".xlsx"), None)  # saved outputs hold no machine paths

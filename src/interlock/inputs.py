@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -90,12 +91,29 @@ def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:
     tied = set()
     for match in re.finditer(SPAN + rf"(?:{TIME_UNIT[unit]})\b", quote):
         tied |= {float(n) for n in match.groups() if n is not None}
-    if all(float(number) in tied for number in numbers):
+    # The supplied range must be the whole printed range: "14 to 30 weeks" is not 14-14.
+    if tied and (min(numbers), max(numbers)) == (min(tied), max(tied)):
         return checked
+    if tied and all(float(number) in tied for number in numbers):
+        raise InputError(f"quote prints {min(tied):g} to {max(tied):g} {unit}; give the whole range")
     other = re.search(SPAN + rf"({OTHER_TIME})\b", quote)
     if other and any(float(n) == float(number) for n in other.groups()[:2] if n for number in numbers):
         raise InputError(f"quote gives this time in {other[3]}, not {unit}; enter it in {unit} by hand")
     raise InputError(f"quote does not print the value in {unit}")
+
+
+def date_cite(cite: Cite, when: date) -> Cite:
+    """Verify the page and that the quote prints this date, in words or ISO. Numeric day/month forms
+    (12/01/2026) are ambiguous and do not verify."""
+    checked = verify_cite(cite)
+    month, short = when.strftime("%B").lower(), when.strftime("%b").lower()
+    day = rf"0?{when.day}(?:st|nd|rd|th)?"
+    forms = (rf"(?<!\d){when.isoformat()}(?!\d)",
+             rf"(?<![\d.]){day}\s+(?:{month}|{short}\.?),?\s+{when.year}(?!\d)",
+             rf"\b(?:{month}|{short}\.?)\s+{day},?\s+{when.year}(?!\d)")
+    if any(re.search(form, docs.norm(cite.quote)) for form in forms):
+        return checked
+    raise InputError(f"quote does not print the date {when.isoformat()}")
 
 
 def quoted(entry: dict[str, Any], prefix: str, default_doc: str | None, numbers: list[float]) -> Cite | None:

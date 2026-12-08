@@ -73,7 +73,10 @@ def resolve_out_dir(out_dir: str | Path) -> Path:
     """Tools may write only under the runs folder or an allowed folder (MCP callers pick the path)."""
     roots = [config.runs_dir()]
     roots.extend(config.allowed_dirs())
-    resolved = Path(out_dir).resolve()
+    try:
+        resolved = Path(out_dir).resolve()
+    except (OSError, ValueError):  # a null byte or an unusable name: the caller's input, not our error
+        raise InputError("output folder is not a valid path") from None
     if not inside(resolved, roots):
         raise InputError("output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS")
     return resolved

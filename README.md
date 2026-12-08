@@ -10,7 +10,7 @@ Interlock checks every supplier package against the spec, then checks the packag
 [![CI](https://github.com/Akashog123/interlock/actions/workflows/ci.yml/badge.svg)](https://github.com/Akashog123/interlock/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![MCP: 10 tools](https://img.shields.io/badge/MCP-10%20tools-111111)
-![Tests: 2,719](https://img.shields.io/badge/tests-2%2C719-2ea44f)
+![Tests: 2,838](https://img.shields.io/badge/tests-2%2C838-2ea44f)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-lightgrey)](LICENSE)
 
 </div>
@@ -255,10 +255,11 @@ The labels were drafted from the PDFs before any Interlock run and checked by ou
 | | Final code, 7 Dec; no longer blind | 75.0% (87.5%) | 74.3% | 68.1% | 1 (0) | 166 of 166 |
 | Virginia Railway Express 60 kW generator vs Generac MDG75DF4 and Atlas Copco QAS 70 (practice) | Live, 28 Nov | 89.0% (93.5%) | 80.5% | 79.1% | 2 (2) | 339 of 339 |
 | | Final code, 7 Dec | 93.9% (95.5%) | 61.1% | 83.2% | 2 (0) | 491 of 491 |
+| | Review fixes, 8 Dec | 93.1% (94.7%) | 60.6% | 83.3% | 2 (0) | 490 of 490 |
 | Burlington Electric S0110 pad-mounted transformer vs CWS 750 kVA (practice) | Model answers from 27 Nov | 77.4% (81.1%) | 67.2% | 89.5% | 0 (0) | 142 of 142 |
 | | Final code, 7 Dec | 84.0% (84.0%) | 55.6% | 93.3% | 0 (0) | 181 of 181 |
 
-A dangerous error now also counts an item the labels call unclear that Interlock marks "complies". That gives the generator set's live run 2, both real ("Run Time" on a controller display read as a run time meter; paralleling offered only as a configurable option), where we first published 0. A bare `in` in a label now means inches, which moves the transformer set's recall from 78.3% to 81.1%. The final-code errors scored on the transfer-switch and generator sets are the grading artefact above; each is listed in [`eval/evidence/README.md`](eval/evidence/README.md).
+A dangerous error now also counts an item the labels call unclear that Interlock marks "complies". That gives the generator set's live run 2, both real ("Run Time" on a controller display read as a run time meter; paralleling offered only as a configurable option), where we first published 0. A bare `in` in a label now means inches, which moves the transformer set's recall from 78.3% to 81.1%. On 8 Dec a strict comparison such as "less than 70 degrees F" stopped being read as "=" and now goes to a person; the generator labels keep two of those as "= 70", so its recall moved from 95.5% to 94.7%. The final-code errors scored on the transfer-switch and generator sets are the grading artefact above; each is listed in [`eval/evidence/README.md`](eval/evidence/README.md).
 
 **The first blind set** (29 Nov) is a different kind of equipment, chosen after the code was frozen. Interlock had never run on these four documents. The labels were drafted from the PDFs before any run, every row was reviewed against the PDFs with AI assistance, and Riddhi Kumari confirmed the review (`DATA.md`). It was scored once, at commit `f7747de` (pinned in `eval/gold/ats_osu/set.json`); its first row in the table above gives those numbers, unchanged except for the strict figure beside them.
 
@@ -293,7 +294,7 @@ The transformer set was the first blind set; it has been scored more than once, 
 - **MCP contract tests** (`tests/test_server.py`, run in CI). An official MCP client connects in memory, over stdio and over streamable HTTP. It lists the 10 tools, checks that each publishes an output schema, calls each one, and validates the reply against `schema.py`. A failing tool returns a structured error, and the session continues. The config JSON in this README is launched exactly as written. HTTP keeps the SDK's DNS-rebinding protection.
 - **File boundaries.** Over MCP the server reads documents and manifests only from the data folder and the folders listed in `INTERLOCK_ALLOWED_DIRS`; a manifest outside them is refused before it is opened, and a manifest's labelled-set folder must sit beside it, in `eval/gold`, or in those roots. The local CLI trusts the manifest path you give it. It writes the project manifest itself and accepts only files uploaded to that project. Each upload is checked as it arrives. Removed files go to `data/trash/`, never straight to deletion.
 - **Scanned pages.** An image-only page is read by OCR (PyMuPDF with Tesseract, English; installed in the Docker image; up to `INTERLOCK_OCR_MAX_PAGES` pages per document, `INTERLOCK_OCR=0` turns it off). Code never clears a finding from an OCR'd page: it goes to a person with the suggested verdict and the quote highlighted on the page image. A value not found on such a page is never called missing either: that goes to a person too.
-- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,719 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
+- **Supply chain.** CI actions are pinned to commit SHAs. CI runs ruff, mypy, 2,838 tests, the offline demo replay with its scorecard, the Docker path, and the UI checks and build, on every push, with no secrets.
 
 ## Models, cost and speed
 
@@ -371,7 +372,7 @@ ui/src/          React + TypeScript review UI
 eval/            scorecard.py, judge_card.py, reverify.py, LABELS.md, gold/, evidence/
 examples/demo/   sample documents (ours), project.json, recorded model answers
 scripts/         fetch_data.py, record_demo.py, replay_demo.py, refresh_fixture.py, local_llm.py
-tests/           2,719 tests, one file per module
+tests/           2,838 tests, one file per module
 ```
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces fit, where state lives, how errors travel, and every setting and HTTP route.
