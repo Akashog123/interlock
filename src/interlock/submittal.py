@@ -562,6 +562,9 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                     sets.append(compared)
                     continue
                 printed = _scalar(candidate.value, candidate.unit, req.unit or "")
+                if req.operator in {">=", "<="}:
+                    # "25 to 65 kA, depending on configuration": the model would choose which end is compared.
+                    _not_a_range_end(printed, req.unit or "", cite.quote)
                 checked.append((_wire_count(req, cite.quote, printed), cite))
         if exceptions:
             exception = next(item for item in found if item.in_exceptions_list)
