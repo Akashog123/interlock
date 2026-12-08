@@ -289,15 +289,16 @@ def check_changes(old_doc: str, new_doc: str, findings: list[Finding] | None = N
                   "series_forbidden": series_forbidden, "iec": iec, "utility": utility, "project": project}
     empty = ChangeResult(same_document=False, run=RunInfo(tool="check_changes"))
     def action() -> ChangeResult:
-        _, old = _load(old_doc)
-        _, new = _load(new_doc)
+        old_name, old = _load(old_doc)
+        new_name, new = _load(new_doc)
         output = empty.model_copy(deep=True)
         if (old_packages is None) != (new_packages is None):
             raise InputError("both old and new package snapshots are required")
         if changes.addendum_like(new):
             output.addendum_like = True
             output.needs_human.append("addendum written as instructions: apply it by hand (Round 1 limit)")
-        elif docs.empty_pages(old) or docs.empty_pages(new):
+        elif docs.empty_pages(old) or docs.empty_pages(new) or docs.ocr_pages(old_name) or docs.ocr_pages(new_name):
+            # OCR'd text is a reading of a picture, not a text layer: a person confirms what changed.
             output.needs_human.append("page has no text layer; confirm document changes by hand")
         else:
             output.same_document = changes.same_document(old, new)
