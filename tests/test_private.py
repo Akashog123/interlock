@@ -247,3 +247,46 @@ def test_private_project_run_makes_no_public_connection(monkeypatch: pytest.Monk
     )
     assert "private mode" in (blocked.error or "")
     assert not connections
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_private_does_not_follow_redirects(provider: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A local endpoint that answers 307 cannot forward the prompt: the redirect target gets nothing."""
+    from openai import OpenAI
+
+    monkeypatch.setattr(llm, "OpenAI", OpenAI)
+    hits: list[str] = []
+
+    class Target(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - http.server API
+            hits.append(self.path)
+            self.send_response(500)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+    where = f"http://127.0.0.1:{target.server_address[1]}"
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 - http.server API
+            self.send_response(307)
+            self.send_header("Location", where + self.path)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    redirect = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    for server in (target, redirect):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("INTERLOCK_PROVIDER", provider)
+    monkeypatch.setenv("INTERLOCK_BASE_URL", f"http://127.0.0.1:{redirect.server_address[1]}/v1")
+    monkeypatch.setenv("INTERLOCK_CACHE", str(Path.cwd() / "cache"))
+    try:
+        parsed, message = llm.LLM().json("system", "user", Proposal)
+    finally:
+        redirect.shutdown()
+        target.shutdown()
+    assert parsed is None and message
+    assert hits == []

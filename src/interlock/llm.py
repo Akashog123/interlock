@@ -196,12 +196,19 @@ class LLM:
             if not self.api_key:
                 return None, NO_MODEL
             base_url = self.settings.get("INTERLOCK_BASE_URL") or None
+            # Private mode checks only the configured endpoint, so a redirect must not take the prompt elsewhere.
+            private = self.settings.get("INTERLOCK_PRIVATE") == "1"
             if self.provider == "openai":
-                self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0)
-            elif self.provider == "anthropic":
-                from anthropic import Anthropic
+                from openai import DefaultHttpxClient
 
-                self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0)
+                self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0,
+                                     **({"http_client": DefaultHttpxClient(follow_redirects=False)} if private else {}))
+            elif self.provider == "anthropic":
+                from anthropic import Anthropic, DefaultHttpxClient as AnthropicHttpxClient
+
+                self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0,
+                                        **({"http_client": AnthropicHttpxClient(follow_redirects=False)}
+                                           if private else {}))
             else:
                 from google import genai
 
