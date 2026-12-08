@@ -147,9 +147,11 @@ def _digest(path: str, mtime: float, size: int) -> str:
 
 
 def _ocr_path(pdf: Path) -> Path:
-    # "ocr1" names the method in the cache key; the text-only cache stays valid for OCR-off runs.
+    # "ocr1" names the method and the page limit is part of the key, so raising the limit reads the pages a
+    # smaller one skipped; the text-only cache stays valid for OCR-off runs.
     stat = pdf.stat()
-    return DATA / "text" / f"{pdf.stem}.{_digest(str(pdf.resolve()), stat.st_mtime, stat.st_size)[:16]}.ocr1.json"
+    digest = _digest(str(pdf.resolve()), stat.st_mtime, stat.st_size)[:16]
+    return DATA / "text" / f"{pdf.stem}.{digest}.ocr1-{_ocr_limit()}.json"
 
 
 def _read_ocr(pdf: Path, pages: list[str]) -> dict:
