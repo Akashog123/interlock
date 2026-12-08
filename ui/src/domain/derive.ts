@@ -521,7 +521,9 @@ export const levelOf = (run: RunData): LevelResult | undefined => run.steps.leve
 export const packageRecords = (run: RunData) => toolSteps(run.steps).flatMap(([, step]) => 'package' in step && step.package ? [step.package] : [])
 export const spareDays = (row: DateResult) => `${signed(row.spare_days_min)} to ${signed(row.spare_days_max)} spare days`
 export const coverageText = (coverage: ExtractResult['coverage'] | undefined | null, fallback = '\u2014') => coverage ? `${coverage.accounted} of ${coverage.units} text units accounted for` : fallback
-export const modelLabel = (config: Config) => config.offline || !config.key_set ? 'Replay \u00b7 no model' : `${config.model ?? 'Model unavailable'} \u00b7 key set`
+/** Private mode (local or private-network model only) is named, so a misconfigured endpoint is obvious. */
+export const modelLabel = (config: Config) => (config.offline || !config.key_set ? 'Replay \u00b7 no model'
+  : `${config.model ?? 'Model unavailable'} \u00b7 key set`) + (config.private ? ' \u00b7 private' : '')
 /** Deep links use the finding's stable source, not its current list position. */
 export function itemTarget(runId: string, item: OpenItem, context: 'overview' | 'needs' = 'overview'): string {
   if (context === 'needs' && item.requirement) return href(runId, 'compliance', { step: item.step ?? '', pkg: item.pkg ?? '', req: item.requirement })
