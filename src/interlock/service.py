@@ -652,7 +652,9 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                                  _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
             # Name each failing finding and screen on a plan a person must review. A firm plan carries no
             # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
-            if evidence and plan.state == "needs_human":
+            # A plan held only so open findings clear before a paid pick is the same case: the loss stays in the lines.
+            owed = [text for text in plan.open_items if not text.startswith(recovery.CLEARANCE)]
+            if evidence and plan.state == "needs_human" and owed:
                 for n, offer in enumerate(offers, 1):
                     if offer.kind != "substitute" or n not in evidence:
                         continue

@@ -36,9 +36,14 @@ def test_discovery_on_the_recorded_answers(tmp_path, replay):
     recovery = steps["dates"]["recovery"]
     line = next(x for x in recovery["lines"] if x.startswith("t1: substitute offer 1:"))
     assert line == "t1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE"
-    # The 3:00 beat (K1 R11 open gap): the supplier's expedite is picked, its premium set against the
-    # purchase-order excerpt's damages per day; the substitute loses on fault duty; nothing is left open.
-    assert (recovery["state"], recovery["picks"], recovery["open_items"]) == ("firm", ["t1: expedite offer 2"], [])
+    # The 3:00 beat: the expedite is picked and set against the purchase-order damages. The substitute
+    # loses on fault duty. The plan is not firm until the engineer clears the open findings. The ids and
+    # the one resubmittal round are the ones dates.py already counted.
+    ids = "R014, fault duty screen t1->msb1"
+    assert ids in next(row["action"] for row in steps["dates"]["results"] if row["item"] == "t1")
+    assert (recovery["state"], recovery["picks"], recovery["open_items"]) == (
+        "needs_human", ["t1: expedite offer 2"],
+        [f"Engineer: clear {ids} on t1 before paying for the expedite: the dates assume 1 resubmittal round"])
     assert recovery["lines"] == [
         "Supplier: confirm the 34-week expedite for t1 at USD 24,000 (ours_t1_expedite.pdf p1), valid until 2026-12-31",
         "t1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE",
