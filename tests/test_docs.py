@@ -13,6 +13,19 @@ from interlock import docs
 tmp_path = scratch_path
 
 
+@pytest.mark.parametrize("text", ["600 V\nMaximum", "  a \n b  ", "trans-\nformer", "foo\r\nbar", "MAX\nmin"])
+@pytest.mark.parametrize("lower", [False, True])
+def test_break_mark_keeps_the_same_words(text: str, lower: bool) -> None:
+    """A line-break mark is only a tag. Callers that omit it still get the same string."""
+    marked = docs.norm(text, lower=lower, break_mark="\u241e")
+    assert marked.replace("\u241e", " ") == docs.norm(text, lower=lower)
+
+
+@pytest.mark.parametrize("break_char", ["\r\n", "\f", "\v", "\x85", "\u2028", "\u2029"])
+def test_break_mark_covers_every_line_break(break_char: str) -> None:
+    assert docs.norm(f"600 V{break_char}Maximum", lower=False, break_mark="\u241e") == "600 V\u241eMaximum"
+
+
 @pytest.mark.parametrize("windows", [False, True])
 def test_doc_path_separators(windows: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     saved = r"examples\demo\x.pdf"

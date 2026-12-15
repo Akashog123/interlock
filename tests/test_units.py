@@ -9,11 +9,144 @@ from interlock.units import canonical_unit, convert, parse, parse_value, to_cano
 def test_ceiling_metadata(prefix):
     quantity = parse_value(f"{prefix} 0.6 kV")
     assert quantity.value == 600 and quantity.extra["maximum"]
+    assert quantity.extra["ceiling"] == "prefix"
 
 
-@pytest.mark.parametrize("text", ["maximum current; voltage 600 V", "up to date: 600 V", "600 V maximum"])
-def test_ceiling_must_immediately_precede_number(text):
-    assert not parse_value(text).extra.get("maximum")
+@pytest.mark.parametrize("text", [
+    "250 VAC maximum", "600 V max.", "600 V max", "maximum 250 VAC",
+])
+def test_postfix_and_prefix_ceilings(text):
+    quantity = parse_value(text)
+    assert quantity.extra["maximum"]
+    assert quantity.extra["ceiling"] == ("prefix" if text.startswith("maximum") else "postfix")
+    assert quantity.value == (250 if "250" in text else 600)
+
+
+def test_a_quantity_that_is_both_ceilings_counts_as_postfix():
+    quantity = parse_value("maximum 600 V maximum")
+    assert quantity.value == 600 and quantity.extra["ceiling"] == "postfix"
+    assert quantity.extra["also_prefix"] is True
+
+
+@pytest.mark.parametrize("text", [
+    "maximum current; voltage 600 V", "up to date: 600 V",
+    "250 VAC minimum", "480 V nominal", "25 to 65 kA",
+    "600 V maximum to 480 V",
+])
+def test_ceiling_word_must_bind_this_quantity(text):
+    """A ceiling word in another clause, a minimum, a nominal, or a range is not a ceiling."""
+    for quantity in parse(text):
+        assert not quantity.extra.get("maximum")
+
+
+def test_ceiling_word_does_not_cross_a_clause_boundary():
+    quantities = parse("600 V. Maximum 100 A")
+    assert quantities[0].value == 600 and not quantities[0].extra.get("maximum")
+    assert quantities[1].dim == "current" and quantities[1].extra.get("maximum")
+
+
+@pytest.mark.parametrize("text", [
+    "Voltage: 600 V, current 5 A",
+    "Voltage: 600 V, maximum current 5 A",
+    "Voltage: 600 V\nMaximum current 5 A",
+    "600 V maximum current 5 A",
+    "600 V max. to 480 V",
+    "600 V max. - 480 V",
+])
+def test_postfix_ceiling_does_not_bind_another_quantity(text):
+    """A ceiling word after a comma, a line break, or a later quantity is not this voltage."""
+    voltages = [item for item in parse(text) if item.dim == "voltage" and item.value is not None]
+    assert voltages
+    assert all(not item.extra.get("maximum") for item in voltages)
+    if "maximum current" in text.lower():
+        assert all(not item.extra.get("maximum") for item in parse(text))
+
+
+def test_prefix_maximum_binds_only_the_next_quantity():
+    """'maximum' before a number describes that number, not the voltage ahead of the comma."""
+    quantities = parse("Voltage: 600 V, maximum 5 A")
+    voltage = next(item for item in quantities if item.dim == "voltage")
+    current = next(item for item in quantities if item.dim == "current")
+    assert voltage.value == 600 and not voltage.extra.get("maximum")
+    assert current.extra.get("maximum")
+
+
+def test_line_break_ends_the_ceiling_clause():
+    """A number on the next line is not part of this clause, so the ceiling still binds."""
+    quantities = parse("65 degrees C maximum\nSound level shall be 64 dB")
+    temperature = next(item for item in quantities if item.dim == "temperature")
+    assert temperature.extra.get("maximum")
+    sound = next(item for item in quantities if item.unit == "dB")
+    assert not sound.extra.get("maximum")
+
+
+@pytest.mark.parametrize("text", ["600 V maximum .5 A", "600 V maximum current .5 A"])
+def test_a_decimal_point_does_not_end_the_ceiling_clause(text):
+    """'.5' is the next quantity. The period is not a sentence boundary."""
+    voltage = next(item for item in parse(text) if item.dim == "voltage")
+    assert voltage.value == 600 and not voltage.extra.get("maximum")
+
+
+def test_a_comma_after_the_ceiling_word_keeps_the_ceiling():
+    quantity = parse_value("Rated 250 VAC maximum, 10 A continuous")
+    assert quantity.value == 250
+    assert quantity.extra["maximum"] and quantity.extra["ceiling"] == "postfix"
+
+
+def test_a_comma_between_the_quantity_and_the_ceiling_word_blocks_it():
+    quantity = parse_value("Rated 250 VAC, maximum 10 A continuous")
+    assert quantity.value == 250 and not quantity.extra.get("maximum")
+
+
+@pytest.mark.parametrize("break_char", ["\f", "\v", "\x85", "\u2028", "\u2029"])
+def test_exotic_line_break_ends_the_ceiling_clause(break_char):
+    voltage = parse_value(f"600 V{break_char}max")
+    assert voltage.value == 600 and not voltage.extra.get("maximum")
+
+
+@pytest.mark.parametrize("text,left,right,unit", [
+    ("\u00b10.5 to 5.0 Hz", 0.5, 5.0, "Hz"),
+    ("\u00b15% to \u00b120%", 5.0, 20.0, "%"),
+    ("+/- 10 to 15 percent", 10.0, 15.0, "%"),
+    ("\u00b1-5 to -1 V", 5.0, 1.0, "V"),
+])
+def test_tolerance_span_is_not_a_comparable_range(text, left, right, unit):
+    """±a to b is flagged. Its printed ends stay visible, and a..b is not the value."""
+    quantity = parse_value(text)
+    assert quantity.extra.get("tolerance_span") is True
+    assert quantity.value is None
+    assert (quantity.low, quantity.high) != (left, right)
+    assert quantity.unit == unit
+    printed = [(item.number, units.canonical_unit(item.unit)) for item in units.occurrences(text)]
+    assert (left, unit) in printed and (right, unit) in printed
+
+
+def test_plain_tolerance_is_still_the_symmetric_band():
+    quantity = parse_value("\u00b15%")
+    assert quantity.extra.get("tolerance_span") is not True
+    assert (quantity.value, quantity.low, quantity.high, quantity.unit) == (None, -5.0, 5.0, "%")
+
+
+@pytest.mark.parametrize("text", [
+    "\u00b11% to 60076-1",
+    "\u00b11% to IEC 60076-1",
+    "\u00b15% per ANSI C84.1",
+    "\u00b11% to 100% load",
+    "Accuracy \u00b11 % to 100 % load",
+    "\u00b11% to 100% rated load",
+])
+def test_a_standard_or_a_load_point_is_not_a_tolerance_span(text):
+    assert not any(item.low == 1 and item.high in {100, 60076} for item in parse(text))
+    assert not any(item.reason == "range has no nominal value" and item.low == 1 for item in parse(text))
+
+
+def test_of_nominal_is_a_tolerance_span():
+    quantity = parse_value("\u00b15% to \u00b120% of nominal frequency")
+    assert quantity.extra.get("tolerance_span") is True
+    assert (quantity.low, quantity.high) != (5.0, 20.0)
+    rated = parse_value("\u00b15% to \u00b120% of rated voltage")
+    assert rated.extra.get("tolerance_span") is True
+    assert (rated.low, rated.high) != (5.0, 20.0)
 
 
 @pytest.mark.parametrize("text", ["500 kVA", "500kVA", "500 KVA", "0.5 MVA", "500,000 VA"])

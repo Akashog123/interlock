@@ -405,6 +405,28 @@ def test_quantities_do_not_lose_digits(value: str) -> None:
     assert result.requirements[0].value == value
 
 
+@pytest.mark.parametrize("quote,value,value_max,unit,low,high", [
+    ("Field selectable \u00b10.5 to 5.0 Hz.", "0.5", "5.0", "Hz", "0.5", "5"),
+    ("Field selectable \u00b10.5 to 5.0 Hz.", "-0.5", "0.5", "Hz", "0.5", "5"),
+    ("Regulation shall be \u00b15% to \u00b120%.", "5", "20", "%", "5", "20"),
+    ("Regulation shall be \u00b15% to \u00b120%.", "-5", "5", "%", "5", "20"),
+    ("Tolerance shall be +/- 10 to 15 percent.", "10", "15", "%", "10", "15"),
+    ("Tolerance shall be +/- 10 to 15 percent.", "-10", "10", "%", "10", "15"),
+])
+def test_tolerance_span_is_saved_as_a_to_b(quote, value, value_max, unit, low, high) -> None:
+    """Extract keeps the printed a..b span. It never stores the symmetric band −a..a."""
+    result = run(proposed(quote, value=value, value_max=value_max, unit=unit, parameter="adjustable_range"))
+    saved = [item for item in result.requirements if item.kind == "numeric"]
+    assert not any(item.value == value and item.value.startswith("-") and item.value_max == value.lstrip("-")
+                   for item in saved)
+    if saved:
+        assert result.coverage.rejected_quotes == 0
+        assert (saved[0].operator, saved[0].value, saved[0].value_max, saved[0].verified) == (
+            "range", low, high, True)
+    else:
+        assert result.needs_human
+
+
 def test_model_cannot_invent_range_relationship() -> None:
     result = run(proposed("Service ratings shall be 380 V and 415 V.", value="380", value_max="415", unit="V"))
     assert result.requirements
