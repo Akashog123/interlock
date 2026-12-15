@@ -48,11 +48,24 @@ def input_roots() -> list[Path]:
     return [config.data_dir().resolve(), *doc_roots()]
 
 
+# Two leading separators (\\host\share, //host/share, \\?\, \\.\) or the NT prefix \??\ name another machine or a device.
+_REMOTE = re.compile(r"[\\/]{2}|[\\/]\?\?[\\/]")
+
+
+def refused(path: str | Path) -> bool:
+    """True for a path refused on its spelling alone, before anything resolves, stats or opens it (K1 R9):
+    a UNC or device path, since on Windows touching one opens an SMB connection (and can send the account's
+    NTLM hash) before any containment check; a drive-relative "C:name"; and on a non-Windows host, any drive."""
+    text = str(path)
+    windows = PureWindowsPath(text)
+    return docs.foreign_absolute(text) or bool(_REMOTE.match(text)) or bool(windows.drive and not windows.root)
+
+
 def resolve_doc(doc: str | Path) -> str:
     """Allow bare ids or resolved paths inside the configured and manifest roots."""
     if not isinstance(doc, (str, Path)) or not str(doc).strip():
         raise InputError("document is missing")
-    if docs.foreign_absolute(doc):
+    if refused(doc):
         raise InputError("document outside allowed folders")
     path = docs.doc_path(doc)
     if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
@@ -77,13 +90,9 @@ MAX_UPLOAD = 100 * 1024 * 1024  # bytes, one PDF; a 500-page scanned spec is abo
 def _side_path(path: str | Path, missing: str) -> Path:
     if not isinstance(path, (str, Path)) or not str(path).strip():
         raise InputError(missing)
-    # A UNC or device path (\\host\share, \\?\, \\.\) is refused before anything touches it: on Windows,
-    # resolving one opens it, so an SMB connection (and the account's NTLM hash) could leave the machine.
-    if docs.foreign_absolute(path) or PureWindowsPath(str(path)).drive.startswith(("\\\\", "//")):
+    if refused(path):  # UNC, device or drive-relative: refused before anything touches it
         raise InputError("file outside allowed folders")
     candidate = docs.doc_path(path)
-    if candidate.drive and not candidate.is_absolute():  # "C:x.csv" is relative to another drive's folder
-        raise InputError("file outside allowed folders")
     if str(candidate) == "." or ".." in candidate.parts:
         raise InputError("file outside allowed folders")
     return candidate
@@ -141,6 +150,9 @@ def resolve_dir(path: str | Path) -> Path:
 
 def resolve_out_dir(out_dir: str | Path) -> Path:
     """Tools may write only under the runs folder or an allowed folder (MCP callers pick the path)."""
+    outside = "output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS"
+    if refused(out_dir):
+        raise InputError(outside)
     roots = [config.runs_dir()]
     roots.extend(config.allowed_dirs())
     try:
@@ -148,7 +160,7 @@ def resolve_out_dir(out_dir: str | Path) -> Path:
     except (OSError, ValueError):  # a null byte or an unusable name: the caller's input, not our error
         raise InputError("output folder is not a valid path") from None
     if not inside(resolved, roots):
-        raise InputError("output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS")
+        raise InputError(outside)
     return resolved
 
 

@@ -789,7 +789,7 @@ def _lead_index() -> _LeadIndex:
                     files[entry] = docs.sha256(pdf)
                     # R8: every page, read once per build, so a copy that holds no row quote still matches.
                     texts.extend(docs.norm(page) for page in docs.load(pdf))
-                elif entry.is_dir() and not entry.is_symlink() and not entry.is_junction():
+                elif not entry.is_symlink() and not entry.is_junction() and entry.is_dir():  # never follow a link out
                     pending.append(entry)
         texts = [t for t in texts if t]  # an empty page carries no quote and must not match every empty page
         pages = {hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts}
@@ -946,6 +946,8 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
             step["skipped"] = "no labelled set for this project"
         elif not isinstance(config["gold"], str) or not config["gold"].strip():
             step["skipped"] = "labelled folder is missing"
+        elif paths.refused(config["gold"]):  # UNC, device or drive-relative: refused before it is resolved
+            step["skipped"] = "labelled folder outside allowed folders"
         else:
             assert manifest is not None
             gold = (manifest.parent / config["gold"]).resolve()
@@ -1717,6 +1719,8 @@ class _Project:
     def prepare(self, manifest_path: str | Path, out_dir: str | Path, *, require_allowed_manifest: bool = False) -> None:
         """Validate the manifest before any project document is read."""
         dest = resolve_out_dir(out_dir)
+        if require_allowed_manifest and paths.refused(manifest_path):  # before resolve() can open it
+            raise InputError("manifest outside allowed folders")
         self.manifest = Path(manifest_path).resolve()
         if require_allowed_manifest and not inside(self.manifest, input_roots()):
             raise InputError("manifest outside allowed folders")
@@ -1796,7 +1800,7 @@ def _run_reference(folder: Path) -> str | None:
 
 
 def _resolve_saved_run(run: str) -> Path | None:
-    if not isinstance(run, str) or not run.strip() or docs.foreign_absolute(run) or Path(run).is_absolute():
+    if not isinstance(run, str) or not run.strip() or paths.refused(run) or Path(run).is_absolute():
         return None
     root = _runs_root()
     folder = (root / run).resolve()
@@ -1907,7 +1911,7 @@ def list_documents(folder: str) -> DocumentList:
     """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
     Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
     def action() -> _Listing:
-        if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
+        if not isinstance(folder, str) or not folder.strip() or paths.refused(folder):
             raise InputError("folder outside allowed folders")
         try:
             path = Path(folder)
