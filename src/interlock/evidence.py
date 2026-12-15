@@ -63,6 +63,11 @@ def _unit_like(text: str) -> list[str]:
     return found
 
 
+def _bare_after_glued_percent(before: str | None) -> bool:
+    """'50% 24' and '100%: 75': that percent belongs to the earlier number."""
+    return before is not None and re.search(r"[\d.][ \t]*%[ \t:|=]*$", before) is not None
+
+
 def _bound_unit(unit: str, before: str | None, page_text: str | None) -> bool:
     """Is a bare number (a table cell) printed in this unit? On its own line, only the label right
     before it can give its unit: "Capacity (kVA): 3000" is kVA, "Weight (kg) 75" is kg and never the
@@ -71,6 +76,8 @@ def _bound_unit(unit: str, before: str | None, page_text: str | None) -> bool:
     if before is not None:
         label = re.search(r"([A-Za-z°%µ][A-Za-z°%µ/.²³]*)\)?\s*[:=]?\s*$", before)
         last = label[1].rstrip(".") if label else ""
+        if last and "%" in last and label and re.search(r"[\d.]\s*$", before[:label.start()]):
+            last = ""  # "50%" and "100%:" belong to the previous number
         if last and (units.canonical_unit(last) is not None or _PAREN_UNIT.search(before[label.start() - 1:] if label else "")):
             return _same_unit(last, unit)
         if _unit_like(before):
@@ -80,57 +87,148 @@ def _bound_unit(unit: str, before: str | None, page_text: str | None) -> bool:
             and all(units.canonical_unit(p) is not None and units.convert(1, p, unit) is not None for p in printed))
 
 
-def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None,
-              prefix: str | None = None, bind: bool = True) -> bool:
-    """Compare complete numeric tokens, with compatible units when supplied. A bare number in the
-    quote (a table cell) takes the claimed unit only when that unit is bound to it: see _bound_unit.
-    `prefix` is the text of the quote's own line before the quote, when known."""
+def _expected(value: str, unit: str | None) -> tuple[float, str | None] | None:
+    """Canonical magnitude of one claimed number, or None when the claim is not one number."""
     wanted = units.parse(value)
     if len(wanted) != 1:
-        return False
+        return None
     target = wanted[0]
     target_unit = target.unit or unit
-    target_numbers = numbers(target)
-    if not target_numbers and "number" in target.extra:
-        target_numbers = [target.extra["number"]]
+    # "480Y/277" is the line voltage 480 V. The neutral is the same rating, not a second claim.
+    # A claimed kV does not match that 480 V: the parsed magnitude must already be in the claim's unit.
+    if target.extra.get("wye") and target.value is not None and target.reason is None:
+        if unit and target.unit:
+            shown = units.convert(target.value, target.unit, unit)
+            if shown is None or not math.isclose(shown, target.value, rel_tol=1e-9, abs_tol=0):
+                return None
+        target_numbers = [target.value]
+    else:
+        target_numbers = numbers(target)
+        if not target_numbers and "number" in target.extra:
+            target_numbers = [target.extra["number"]]
     if len(target_numbers) != 1 or target.reason not in (None, "unit is missing"):
-        return False
+        return None
     if target.unit and unit and units.convert(1, target.unit, unit) is None:
-        return False
+        return None
     expected = target_numbers[0]
     if target.unit is None and target_unit:
         canonical = units.to_canonical(expected, target_unit)
         if canonical is None:
-            return False
-        expected = canonical[0]
-    if target_unit and units.canonical_unit(target_unit) is None:
+            if units.canonical_unit(target_unit) is not None:
+                return None
+        else:
+            expected = canonical[0]
+    return expected, target_unit
+
+
+def _unitless_number(occ: units.Occurrence, expected: float) -> bool:
+    """A missing claim unit may use a bare or united number, except one bound to percent."""
+    if occ.compound:
         return False
-    quantities = units.parse(quote)
-    if target_unit is None:
-        if any(q.reason and not numbers(q) and q.reason != "unit is missing"
-               for q in quantities):
+    if occ.unit is not None and units.canonical_unit(occ.unit) == "%":
+        return False
+    if occ.unit is not None and units.canonical_unit(occ.unit) is None:
+        return False
+    return math.isclose(occ.number, expected, rel_tol=1e-6, abs_tol=0)
+
+
+def _located(quote: str, occs: tuple[units.Occurrence, ...]) -> dict[int, int]:
+    """Where each prepared occurrence sits in the original quote, as whole tokens in order.
+
+    Searching for the digits alone finds the "75" inside "75.5"."""
+    cursor = 0
+    found: dict[int, int] = {}
+    for occ in occs:
+        if cursor <= occ.start and occ.end <= len(quote) and quote[occ.start:occ.end] == occ.text:
+            found[id(occ)] = occ.start
+            cursor = occ.end
+            continue
+        match = re.search(rf"(?<![\d.,]){re.escape(occ.text)}(?![\d.,])", quote[cursor:])
+        if match is None:
+            found[id(occ)] = -1
+            continue
+        found[id(occ)] = cursor + match.start()
+        cursor += match.end()
+    return found
+
+
+def _matches_occurrence(occ: units.Occurrence, expected: float, target_unit: str | None,
+                        claimed_unit: str | None, quote: str, page_text: str | None,
+                        prefix: str | None, bind: bool, conflicting: bool, offset: int = -1) -> bool:
+    if occ.compound:
+        return False  # "160 inch-pound" is not 160 inches
+    if occ.unit is None:
+        if target_unit is None:
+            return _unitless_number(occ, expected)
+        before = None if prefix is None else prefix + quote[:max(offset, 0)]
+        if (_bare_after_glued_percent(before) and units.canonical_unit(target_unit) not in {None, "%"}):
+            # The percent on the previous number does not decide this bare number's unit.
+            actual = units.to_canonical(occ.number, target_unit)
+            return (actual is not None and units.families_match(claimed_unit, occ.family)
+                    and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0))
+        if conflicting or (bind and not _bound_unit(target_unit, before, page_text if page_text is not None else quote)):
             return False
-        tokens = re.findall(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", docs.norm(quote))
-        return any(math.isclose(units.parse(token)[0].extra["number"], expected,
-                                rel_tol=1e-6, abs_tol=0) for token in tokens)
-    conflicting = any(q.unit and units.convert(1, q.unit, target_unit) is None
-                      for q in quantities)
-    for q in quantities:
-        if q.unit is None and q.reason == "unit is missing":
-            # A bare value is usable only when no other printed unit conflicts and its unit is bound to it.
-            offset = quote.find(q.text)
-            before = None if prefix is None else prefix + quote[:max(offset, 0)]
-            if conflicting or (bind and not _bound_unit(target_unit, before, page_text if page_text is not None else quote)):
-                continue
-            actual = units.to_canonical(q.extra["number"], target_unit)  # None for "1,2,3" (no finite number)
-            if actual is not None and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0):
-                return True
-        elif q.reason is None or q.low is not None or q.extra.get("hz_set"):
-            assert q.unit is not None
-            if units.convert(1, q.unit, target_unit) is None:
-                continue
-            if any(math.isclose(n, expected, rel_tol=1e-6, abs_tol=0) for n in numbers(q)):
-                return True
+        actual = units.to_canonical(occ.number, target_unit)  # None for "1,2,3" (no finite number)
+        return (actual is not None and units.families_match(claimed_unit, occ.family)
+                and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0))
+    if target_unit is None:
+        return _unitless_number(occ, expected)
+    if units.canonical_unit(occ.unit) is None:
+        # "(kg)" matches a claim of kg. It does not match mm, and "mVAR" does not match "MVAR".
+        return (target_unit is not None and units.canonical_unit(target_unit) is None
+                and units.same_unknown_spelling(occ.unit, target_unit)
+                and math.isclose(occ.number, expected, rel_tol=1e-6, abs_tol=0))
+    if units.canonical_unit(target_unit) is None or not units.dimensions_compatible(target_unit, occ.unit):
+        return False
+    if not units.families_match(claimed_unit, occ.family or occ.unit):
+        return False  # "4 phase" is not the 4 in "4 wire"
+    actual = units.to_canonical(occ.number, occ.unit)
+    return actual is not None and math.isclose(actual[0], expected, rel_tol=1e-6, abs_tol=0)
+
+
+def _contains(quote: str, value: str, unit: str | None, page_text: str | None = None,
+              prefix: str | None = None, bind: bool = True) -> bool:
+    """Compare one claimed number with occurrences from units.occurrences. A bare number in the
+    quote (a table cell) takes the claimed unit only when that unit is bound to it: see _bound_unit.
+    `prefix` is the text of the quote's own line before the quote, when known."""
+    claimed = _expected(value, unit)
+    if claimed is None:
+        return False
+    expected, target_unit = claimed
+    occs = units.occurrences(quote)
+    located = _located(quote, occs)
+    if target_unit is None:
+        if any(q.reason and not numbers(q) and q.reason != "unit is missing" for q in units.parse(quote)):
+            return False
+        return any(_unitless_number(occ, expected) for occ in occs)
+    conflicting = any(occ.unit is not None and units.convert(1, occ.unit, target_unit) is None for occ in occs)
+    return any(_matches_occurrence(occ, expected, target_unit, unit, quote, page_text, prefix, bind, conflicting,
+                                   located[id(occ)])
+               for occ in occs)
+
+
+def _range_contains(quote: str, low: str, high: str, unit: str | None) -> bool:
+    """Both claimed ends must be two different printed occurrences. 6-6 is not 5-6."""
+    left, right = _expected(low, unit), _expected(high, unit)
+    if left is None or right is None:
+        return False
+    occs = units.occurrences(quote)
+    located = _located(quote, occs)
+
+    def end(occ: units.Occurrence, expected: tuple[float, str | None]) -> bool:
+        return _matches_occurrence(occ, expected[0], expected[1], unit, quote, None, None, False, False,
+                                   located[id(occ)])
+
+    return units.matches_two_occurrences(occs, lambda a, b: end(a, left) and end(b, right))
+
+
+def _negated_at(quote: str, value: str, unit: str | None, page: str, prefix: str, start: int) -> bool:
+    """True when this claimed number is printed inside a negated clause."""
+    for number in re.finditer(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", quote):
+        quantity = units.parse(quote[number.start():])[0]
+        if (_contains(quantity.text, value, unit, page, prefix + quote[:number.start()])
+                and docs.negated(page, start + number.start())):
+            return True
     return False
 
 
@@ -139,7 +237,7 @@ OCR_PAGE = "page was read by OCR: confirm the quote and number on the page image
 
 def check_cite(cite: Cite, pages: list[str], value: str | None = None,
                unit: str | None = None, section: tuple[int, int] | None = None,
-               ocr: bool = False) -> CiteCheck:
+               ocr: bool = False, *, value_max: str | None = None) -> CiteCheck:
     """Verify quote, page, value and section in that order, without guessing.
 
     A quote on a page read by OCR is checked the same way and then goes to a person: OCR can drop
@@ -180,15 +278,17 @@ def check_cite(cite: Cite, pages: list[str], value: str | None = None,
         for start in docs.quote_spans(cite.quote, text):
             quote = printed[start:start + size]
             prefix = printed[max(s for s in lines if s <= start):start]
-            if not _contains(quote, value, unit, text, prefix):
+            ends = (value, value_max) if value_max is not None else (value,)
+            if value_max is not None:
+                if not _range_contains(quote, value, value_max, unit):
+                    return reject("quote does not contain the value", page)
+            elif not _contains(quote, value, unit, text, prefix):
                 if _contains(quote, value, unit, text, prefix, bind=False):
                     return reject("the number is printed without a unit tied to it (a table with several kinds "
                                   "of unit): check which column it belongs to", page)
                 return reject("quote does not contain the value", page)
-            for number in re.finditer(r"(?<![\w.,])[+-]?(?:\d+(?:[.,]\d+)*|\.\d+)(?!\d|[.,]\d)", quote):
-                quantity = units.parse(quote[number.start():])[0]
-                if (_contains(quantity.text, value, unit, text, prefix + quote[:number.start()])
-                        and docs.negated(text, start + number.start())):
+            for end in ends:
+                if _negated_at(quote, end, unit, text, prefix, start):
                     return reject("value is negated in its sentence on the page", page)
     if section is not None and not section[0] <= page <= section[1]:
         return reject("outside the section for this package", page)
