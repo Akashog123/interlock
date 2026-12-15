@@ -2,7 +2,7 @@
 
 Same recorded answers and the same offline setting as `before.md`. The B6 rule is hand off only. A screening verdict moves off the gate2 reading only to `needs_human`. A gate2 `needs_human` stays `needs_human`. Prefix ceilings still follow the gate2 path. Prompts, response models, gold labels, and `_compare` were not edited.
 
-Found on a practice set (ats_osu), fixed as a general parsing rule, re-scored on all six labelled sets; not evidence of unseen accuracy. There is no slide deck in this checkout. The same sentence is in the README.
+Found on a practice set (ats_osu), fixed as a general parsing rule, re-scored on all six labelled sets; not evidence of unseen accuracy. There is no slide deck in this checkout. A shorter form of this is in the README.
 
 Replay: `runs/b6_final`, on the final code. Per-gold rows are the JSON files in this folder. `matched_before_not_after` is 0 on all four labelled projects. No requirement value, operator, or unit differs from the gate2 extract.
 
