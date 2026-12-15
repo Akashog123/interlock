@@ -472,6 +472,182 @@ def test_uploaded_project_manifest_shape_is_checked_before_work(client, monkeypa
     assert started == [] and not (tmp_path / "out.json").exists()
 
 
+# --- Schedule CSV uploads (K1 §3.4) ----------------------------------------------------------------------------
+
+SCHEDULE = b"\xef\xbb\xbfactivity,need_by,item\r\n\"=HYPERLINK(\"\"http://evil.example\"\")\",2027-09-20,t1\r\n" \
+           b"@SUM(A1),2027-09-21,t1\r\n"
+
+
+def put_csv(client, project, name, body=SCHEDULE, content_type="text/csv", **headers):
+    return client.put(f"/api/uploads/{project}/{name}", content=body,
+                      headers={"Content-Type": content_type, **headers})
+
+
+def test_schedule_upload_is_stored_raw_and_never_loaded_as_a_document(client, tmp_path, monkeypatch):
+    def no_load(*args, **kwargs):
+        pytest.fail("a schedule CSV is not a document")
+    monkeypatch.setattr(api.docs, "load", no_load)
+    got = put_csv(client, "site-a", "Site plan (rev 2).csv", content_type="text/csv; charset=utf-8")
+    assert got.status_code == 201
+    body = got.json()
+    assert body["name"] == "Site plan (rev 2).csv" and body["rows"] == 2 and set(body) == {"file", "name", "rows"}
+    assert api.STORED_CSV.fullmatch(body["file"]) and body["file"].endswith("_Site plan (rev 2).csv")
+    assert (tmp_path / "data/uploads/site-a" / body["file"]).read_bytes() == SCHEDULE  # formulas kept as typed
+    assert put_csv(client, "site-a", "Site plan (rev 2).csv").json()["file"] != body["file"]  # never overwrites
+
+
+def test_schedule_is_parsed_off_the_event_loop(client, monkeypatch):
+    import asyncio
+    on_loop: list[bool] = []
+    parse = api.parse_schedule
+
+    def spy(text):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:  # a worker thread has no running loop
+            on_loop.append(False)
+        return parse(text)
+
+    monkeypatch.setattr(api, "parse_schedule", spy)
+    assert put_csv(client, "site-a", "plan.csv").status_code == 201
+    assert put_csv(client, "site-a", "plan.csv", b"activity,need_by,item\nA,soon,t1\n").status_code == 400
+    assert on_loop == [False, False]
+
+
+@pytest.mark.parametrize("name,content_type", [
+    ("plan.csv", "application/pdf"), ("plan.csv", "text/plain"), ("plan.csv", "application/vnd.ms-excel"),
+    ("plan.CSV", "application/pdf"), ("x.pdf", "text/csv"), ("plan.csv", None),
+])
+def test_content_type_must_match_the_file_kind(client, tmp_path, name, content_type):
+    headers = {"Content-Type": content_type} if content_type else {}
+    body = PDF if name.endswith(".pdf") else SCHEDULE
+    got = client.put(f"/api/uploads/site-a/{name}", content=body, headers=headers)
+    assert got.status_code == 415
+    assert not (tmp_path / "data/uploads").exists()
+
+
+@pytest.mark.parametrize("project,name", [
+    ("..", "x.csv"), ("site-a", "..%2Fx.csv"), ("site-a", "%2E%2E%5Cx.csv"), ("site-a", ".hidden.csv"),
+    ("site-a", "a%00b.csv"), ("site-a", "C:%5Cx.csv"), ("site-a", "%5C%5Cserver%5Cshare%5Cx.csv"),
+    ("site-a", "a" * 97 + ".csv"), ("site-a", "x.csv.exe"),
+])
+def test_schedule_names_cannot_escape_or_change_type(client, tmp_path, project, name):
+    content_type = "text/csv" if name.lower().endswith(".csv") else "application/pdf"
+    assert put_csv(client, project, name, content_type=content_type).status_code in (400, 404)
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and "runs" not in p.parts]
+
+
+@pytest.mark.parametrize("body,status,error", [
+    (b"", 400, "schedule is empty; its first line must be activity,need_by,item"),
+    (b"activity,need_by,item\n", 400, "schedule has no rows under its header"),
+    (b"activity,need_by,item\nA,2027-02-30,t1\nB,2027-01-01\n", 400,
+     ("schedule row 2: need_by must be a date written YYYY-MM-DD; schedule row 3: needs exactly 3 cells: "
+      "activity, need_by, item")),
+    ("activity,need_by,item\nÉnergie,2027-01-01,t1\n".encode("cp1252"), 400, "schedule must be UTF-8 text"),
+    (b"%PDF-1.7 not a schedule", 400, "schedule's first line must be exactly activity,need_by,item"),
+])
+def test_bad_schedules_are_refused_with_row_errors(client, tmp_path, body, status, error):
+    got = put_csv(client, "site-a", "plan.csv", body)
+    assert got.status_code == status
+    if error:
+        assert got.json()["error"] == error
+    if "row 2" in (error or ""):
+        assert got.json()["errors"] == ["schedule row 2: need_by must be a date written YYYY-MM-DD",
+                                        "schedule row 3: needs exactly 3 cells: activity, need_by, item"]
+    assert not (tmp_path / "data/uploads/site-a").exists()
+
+
+def test_huge_schedule_is_refused(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "MAX_SIDE_FILE", 50)
+    got = put_csv(client, "site-a", "plan.csv", SCHEDULE)
+    assert got.status_code == 413 and got.json()["error"] == "file is larger than 50 bytes"
+    monkeypatch.setattr(api, "MAX_SIDE_FILE", 1_000_000)
+    huge = b"activity,need_by,item\n" + b"A,2027-01-01,t1\n" * 70_000
+    assert put_csv(client, "site-a", "plan.csv", huge).status_code == 413
+    rows = b"activity,need_by,item\n" + b"A,2027-01-01,t1\n" * 501
+    assert "more than 500 rows" in put_csv(client, "site-a", "plan.csv", rows).json()["error"]
+    assert not (tmp_path / "data/uploads/site-a").exists()
+
+
+def test_cross_site_schedule_upload_is_refused(client, tmp_path):
+    assert put_csv(client, "site-a", "plan.csv", Origin="https://evil.example").status_code == 403
+    assert not (tmp_path / "data/uploads").exists()
+
+
+def test_uploaded_project_run_names_its_uploaded_schedule(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    schedule = put_csv(client, "site-a", "plan.csv").json()["file"]
+    manifest = own_manifest(spec, t1, schedule=schedule,
+                            dates=[{"item": "t1", "lead_time_weeks_min": 30, "lead_time_weeks_max": 38}])
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": manifest})
+    assert got.status_code == 202 and len(started) == 1
+
+
+@pytest.mark.parametrize("schedule", ["plan.csv", "../plan.csv", "missing", 7, None, "{stored}x", "{spec}",
+                                      "C:/plan.csv", "sub/{stored}", "00000000_plan.csv"])
+def test_uploaded_project_schedule_must_be_its_own_uploaded_csv(client, monkeypatch, tmp_path, schedule):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    stored = put_csv(client, "site-a", "plan.csv").json()["file"]
+    if isinstance(schedule, str):
+        schedule = schedule.format(stored=stored, spec=spec)
+    got = client.post("/api/uploads/site-a/run",
+                      json={"name": "r1", "manifest": own_manifest(spec, t1, schedule=schedule)})
+    assert got.status_code == 400 and "uploaded CSV" in got.json()["error"]
+    assert started == []
+
+
+def test_a_schedule_cannot_pose_as_a_document(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    _spec, t1 = uploaded(client)
+    stored = put_csv(client, "site-a", "plan.csv").json()["file"]
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": own_manifest(stored, t1)})
+    assert got.status_code == 400 and "uploaded PDF" in got.json()["error"] and started == []
+
+
+def test_a_schedule_a_run_uses_is_not_removed(client, tmp_path):
+    folder = tmp_path / "data/uploads/site-a"
+    used = put_csv(client, "site-a", "plan.csv").json()["file"]
+    unused = put_csv(client, "site-a", "plan.csv").json()["file"]
+    (folder / "project_r1.json").write_text(json.dumps({"spec": {"doc": "x.pdf"}, "schedule": used}),
+                                            encoding="utf-8")
+    got = client.delete(f"/api/uploads/site-a/{used}")
+    assert got.status_code == 409 and (folder / used).read_bytes() == SCHEDULE
+    assert client.delete(f"/api/uploads/site-a/{unused}").status_code == 200
+    assert not (folder / unused).exists()
+    [kept] = (tmp_path / "data/trash/site-a").iterdir()
+    assert kept.name.endswith("_" + unused)
+
+
+@pytest.mark.parametrize("variant", [str.upper, str.title, str.swapcase])
+def test_a_case_variant_name_cannot_remove_a_file_a_run_uses(client, tmp_path, variant):
+    """NTFS and default macOS open PLAN.CSV as plan.csv: retention must compare names without case."""
+    folder = tmp_path / "data/uploads/site-a"
+    used = put_csv(client, "site-a", "plan.csv").json()["file"]
+    pdf = put_pdf(client, "site-a", "datasheet.pdf").json()["file"]
+    (folder / "project_r1.json").write_text(json.dumps({"spec": {"doc": pdf}, "schedule": used}), encoding="utf-8")
+    for name in (used, pdf):
+        assert api._used_by_a_run(folder, variant(name))  # independent of the file system's case rule
+        got = client.delete(f"/api/uploads/site-a/{variant(name)}")
+        # 409 where the file system ignores case (Windows, macOS); 404 where the variant is another name.
+        assert got.status_code == (409 if (folder / variant(name)).is_file() else 404)
+        assert (folder / name).is_file()
+    assert not (tmp_path / "data/trash").exists()
+
+
+def test_only_stored_schedule_names_can_be_removed(client, tmp_path):
+    folder = tmp_path / "data/uploads/site-a"
+    folder.mkdir(parents=True)
+    (folder / "plan.csv").write_text("x", encoding="utf-8")  # not a name upload would have stored
+    assert client.delete("/api/uploads/site-a/plan.csv").status_code == 404
+    assert (folder / "plan.csv").is_file()
+
+
 # --- Trace and MCP connection info -----------------------------------------------------------------------------
 
 def test_run_trace_returns_records_in_time_order_and_skips_bad_lines(client, tmp_path):

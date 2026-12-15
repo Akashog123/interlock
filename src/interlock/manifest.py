@@ -1,16 +1,19 @@
 """Manifest validation, routing and serialization shared by project entry points."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import math
+import re
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, NotRequired, TypedDict
 
 from pydantic import ValidationError
 
 from interlock import docs
-from interlock.paths import PACKAGE_NAME, InputError, resolve_doc
+from interlock.paths import MAX_SIDE_FILE, PACKAGE_NAME, InputError, resolve_doc
 from interlock.plain import plain
 from interlock.schema import (
     PARAMS,
@@ -53,6 +56,99 @@ def route_requirements(requirements: list[Requirement], sections: dict[str, str]
             if key in current:
                 routed[name].append(r)
     return routed, unrouted
+
+
+SCHEDULE_HEADER = ["activity", "need_by", "item"]
+MAX_SCHEDULE_ROWS = 500
+MAX_SCHEDULE_TEXT = 200
+_SHOWN_ERRORS = 20
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class ScheduleRow(TypedDict):
+    row: int  # the spreadsheet's row number: the header is row 1, so the first record is row 2
+    activity: str  # stored raw: a leading =, +, - or @ is kept as typed and never evaluated
+    need_by: str  # YYYY-MM-DD
+    item: str
+
+
+class ScheduleError(InputError):
+    """A schedule CSV that cannot be used, with one message per bad row."""
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+        shown = "; ".join(errors[:_SHOWN_ERRORS])
+        more = len(errors) - _SHOWN_ERRORS
+        super().__init__(shown + (f"; and {more} more rows with problems" if more > 0 else ""))
+
+
+def schedule_path(value: object) -> None:
+    """A manifest's schedule is a relative .csv path; containment is checked again when it is read."""
+    text = value if isinstance(value, str) else ""
+    path = PureWindowsPath(text)  # reads both separators, and drive or UNC prefixes, on every platform
+    if not text.strip() or path.drive or path.root or ".." in path.parts or path.suffix.lower() != ".csv":
+        raise InputError("manifest 'schedule' must be a relative path to a .csv file in the manifest's folder")
+
+
+def parse_schedule(text: str) -> list[ScheduleRow]:
+    """Read a schedule CSV (header activity,need_by,item; UTF-8, BOM allowed). Pure: the same parser serves
+    local manifests and UI uploads. Raises ScheduleError naming every bad row; nothing is evaluated."""
+    if not isinstance(text, str):
+        raise ScheduleError(["schedule must be text"])
+    if len(text.encode("utf-8", "replace")) > MAX_SIDE_FILE:
+        raise ScheduleError([f"schedule is larger than {MAX_SIDE_FILE} bytes"])
+    reader = csv.reader(io.StringIO(text.removeprefix("﻿"), newline=""), strict=True)
+    rows: list[ScheduleRow] = []
+    errors: list[str] = []
+    number = 0
+    try:
+        header = next(reader, None)
+        if header is None:
+            raise ScheduleError(["schedule is empty; its first line must be activity,need_by,item"])
+        if header != SCHEDULE_HEADER:
+            raise ScheduleError(["schedule's first line must be exactly activity,need_by,item"])
+        number = 1  # the header; row numbers match what a spreadsheet shows
+        for cells in reader:
+            number += 1
+            if not any(cell.strip() for cell in cells):
+                continue  # a blank line, or a spreadsheet's empty ",," row
+            if len(rows) + len(errors) >= MAX_SCHEDULE_ROWS:
+                raise ScheduleError([f"schedule has more than {MAX_SCHEDULE_ROWS} rows"])
+            if len(cells) != len(SCHEDULE_HEADER):
+                errors.append(f"schedule row {number}: needs exactly 3 cells: activity, need_by, item")
+                continue
+            activity, need_by, item = cells
+            problems = []
+            if not activity.strip() or len(activity) > MAX_SCHEDULE_TEXT:
+                problems.append(f"activity must be 1 to {MAX_SCHEDULE_TEXT} characters")
+            elif _CONTROL.search(activity):
+                problems.append("activity must be one line of text")
+            if not _ISO_DATE.fullmatch(need_by) or not _valid_date(need_by):
+                problems.append("need_by must be a date written YYYY-MM-DD")
+            if not item or len(item) > MAX_SCHEDULE_TEXT or _CONTROL.search(item):
+                problems.append(f"item must be 1 to {MAX_SCHEDULE_TEXT} characters on one line")
+            elif item.strip() != item:
+                problems.append("item must not start or end with a space")
+            if problems:
+                errors.append(f"schedule row {number}: " + "; ".join(problems))
+                continue
+            rows.append(ScheduleRow(row=number, activity=activity, need_by=need_by, item=item))
+    except csv.Error:
+        raise ScheduleError([f"schedule row {number + 1}: could not be read as CSV"]) from None
+    if errors:
+        raise ScheduleError(errors)
+    if not rows:
+        raise ScheduleError(["schedule has no rows under its header"])
+    return rows
+
+
+def _valid_date(text: str) -> bool:
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _citation(row: dict, prefix: str = "") -> Cite:
@@ -106,7 +202,10 @@ def manifest_fields(config: dict) -> None:
 
     fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
            "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool,
-           "offers": list, "ld_per_day": dict, "fx_rates": list, "decision_date": str, "base_currency": str})
+           "offers": list, "ld_per_day": dict, "fx_rates": list, "decision_date": str, "base_currency": str,
+           "schedule": str})
+    if "schedule" in config:
+        schedule_path(config["schedule"])
     fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
     if "as_of" in config:
         try:
@@ -273,6 +372,12 @@ def manifest_docs(manifest: dict) -> list[object]:
     if isinstance(ld := manifest.get("ld_per_day"), dict):
         found.append(ld.get("doc"))
     return found
+
+
+def manifest_files(manifest: dict) -> list[object]:
+    """Every file a manifest names, documents and its schedule CSV: none of them may be removed while
+    a run's manifest names it."""
+    return manifest_docs(manifest) + ([manifest["schedule"]] if "schedule" in manifest else [])
 
 
 def write_manifest(path: Path, manifest: dict) -> None:

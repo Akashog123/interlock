@@ -67,15 +67,21 @@ from interlock.llm import LLM
 from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
 from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
 from interlock.manifest import build_manifest as build_manifest  # noqa: PLC0414
-from interlock.manifest import manifest_docs, manifest_ld, manifest_offer, manifest_rate
+from interlock.manifest import (
+    manifest_docs,
+    manifest_ld,
+    manifest_offer,
+    manifest_rate,
+    parse_schedule,
+)
 from interlock.manifest import manifest_fields as _manifest_fields
 from interlock.manifest import project_reason as _project_reason
 from interlock.manifest import route_requirements as route_requirements  # noqa: PLC0414
 from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
+from interlock.paths import MAX_SIDE_FILE, input_roots, resolve_file
 from interlock.paths import PACKAGE_NAME as _NAME  # noqa: F401
 from interlock.paths import InputError as InputError  # noqa: PLC0414
 from interlock.paths import folder as _folder
-from interlock.paths import input_roots
 from interlock.paths import inside as inside  # noqa: PLC0414
 from interlock.paths import page_range as _page_range
 from interlock.paths import resolve_doc as resolve_doc  # noqa: PLC0414
@@ -834,6 +840,57 @@ class _Project:
         """Name a missing prerequisite without stopping independent work."""
         self.summary["steps"].append({"step": step, "tool": tool, "skipped": reason})
 
+    def schedule(self) -> None:
+        """Turn the manifest's schedule CSV into each dates entry's required-on-site date (the earliest
+        need_by among its rows), before any document is read, so leveling and dates read the same date.
+        The rows, activity text raw, are saved as schedule.json for the Schedule screen to join by item."""
+        if "schedule" not in self.config:
+            return  # no schedule: nothing is read or written, and every later call is unchanged
+        assert self.dest is not None and self.manifest is not None
+        path = resolve_file(self.config["schedule"], (".csv",), within=self.manifest.parent)
+        with path.open("rb") as stream:
+            # resolve_file followed links, then this opens by name: a link or junction swapped in between would
+            # open a file outside the folder. The open file must still be the checked, link-free path.
+            opened = os.fstat(stream.fileno())
+            try:
+                now = path.lstat()
+                same = path.resolve() == path and (now.st_dev, now.st_ino) == (opened.st_dev, opened.st_ino)
+            except OSError:
+                same = False
+            if not same:
+                raise InputError("schedule file changed while it was being opened; run again")
+            body = stream.read(MAX_SIDE_FILE + 1)  # bounded again: the file may have grown since resolve_file
+        if len(body) > MAX_SIDE_FILE:
+            raise InputError(f"file is larger than {MAX_SIDE_FILE} bytes")
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise InputError("schedule must be UTF-8 text") from None
+        rows = parse_schedule(text)
+        earliest: dict[str, str] = {}
+        for row in rows:
+            if row["item"] not in earliest or row["need_by"] < earliest[row["item"]]:  # YYYY-MM-DD sorts as dates
+                earliest[row["item"]] = row["need_by"]
+        entries = [d for d in self.config.get("dates", []) if isinstance(d, dict) and isinstance(d.get("item"), str)]
+        for entry in entries:
+            item, typed = entry["item"], entry.get("required_on_site")
+            if item not in earliest:
+                if typed is None:
+                    raise InputError(f"dates item '{item}' has no required_on_site and no schedule row")
+                continue
+            if typed is not None and typed != earliest[item]:
+                raise InputError(f"dates item '{item}' types required_on_site {typed}, but the schedule needs it "
+                                 f"by {earliest[item]}; keep one of the two")
+            entry["required_on_site"] = earliest[item]
+        known = {entry["item"] for entry in entries}
+        unused = [row["row"] for row in rows if row["item"] not in known]
+        (self.dest / "schedule.json").write_text(_json({"rows": rows}), encoding="utf-8")
+        self.summary["paths"].append(str(self.dest / "schedule.json"))
+        if unused:
+            shown = ", ".join(map(str, unused[:20])) + (" ..." if len(unused) > 20 else "")
+            self.skip("schedule", "run_project",
+                      f"schedule rows {shown} name an item with no dates entry; they set no date")
+
     def extract(self) -> None:
         """Extract the spec and select each package's requirements."""
         self.spec = self.config["spec"]
@@ -1489,6 +1546,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allow
         trace_file.write_text("", encoding="utf-8")  # a re-run into the same folder starts a fresh trace
         trace_token = trace.sink.set(trace_file)
         summary["paths"].append(str(trace_file))
+        project.schedule()
         project.extract()
         project.checks()
         project.packages_step()

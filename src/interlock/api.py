@@ -13,7 +13,9 @@ Endpoints (JSON unless stated):
     POST /api/runs/{run}/reviews           {"key", "decision", "note", "reviewer"} -> appended to reviews.jsonl
     DELETE /api/uploads/{project}/{file}   moves an upload no run uses to data/trash/ (409 if a manifest names it)
     PUT  /api/uploads/{project}/{file}     raw PDF body (Content-Type application/pdf) -> {"file": stored name,
-                                           "name": as uploaded, "pages", "empty_pages"}; never overwrites
+                                           "name": as uploaded, "pages", "empty_pages"}; never overwrites.
+                                           A .csv name takes a schedule CSV (Content-Type text/csv) ->
+                                           {"file", "name", "rows"}, or 400 {"error", "errors": [one per row]}
     POST /api/uploads/{project}/run        {"name": run name, "manifest": {...}} -> writes project.json beside the
                                            uploads as project_<run>.json, then starts run_project
     GET  /api/runs/{run}/report.xlsx       the Excel report as of now: run outputs plus recorded decisions, opening
@@ -55,11 +57,12 @@ from starlette.types import ASGIApp
 from interlock import config as settings_config
 from interlock import docs, review, server, service
 from interlock.llm import LLM
+from interlock.manifest import ScheduleError, parse_schedule
 from interlock.manifest import manifest_docs as _manifest_docs
 from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
 from interlock.paths import FILE_NAME as _FILE_NAME
+from interlock.paths import MAX_SIDE_FILE, child_dir
 from interlock.paths import RUN_NAME as _RUN_NAME  # noqa: F401
-from interlock.paths import child_dir
 from interlock.review import DECISIONS as DECISIONS  # noqa: PLC0414
 from interlock.runs import STALE_UPLOAD_DAYS as STALE_UPLOAD_DAYS  # noqa: PLC0414
 from interlock.runs import append_review as append_review  # noqa: PLC0414
@@ -77,6 +80,8 @@ MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
 MAX_PREVIEW_PIXELS = 16_000_000  # Limit: about 64 MB of RGB per page preview
 MAX_REVIEW_KEY = 4096  # Limit: longest measured open-item key is 319; bounds reviews.jsonl growth
+CSV_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.()-]{0,95}\.csv", re.IGNORECASE)  # a schedule as uploaded
+STORED_CSV = re.compile(r"[0-9a-f]{8}_" + CSV_NAME.pattern, re.IGNORECASE)  # as stored by upload
 _jobs: dict[str, dict] = {}
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -124,7 +129,8 @@ class LocalRequests(BaseHTTPMiddleware):
                 return _error("Origin is not allowed", 403)
         if request.method in ("POST", "PUT"):
             # Neither type can be sent cross-site without a CORS preflight, which this server never grants.
-            want = "application/json" if request.method == "POST" else "application/pdf"
+            want = "application/json" if request.method == "POST" else \
+                "text/csv" if request.url.path.lower().endswith(".csv") else "application/pdf"
             types = request.headers.getlist("content-type")
             if len(types) != 1 or types[0].split(";", 1)[0].strip().lower() != want:
                 return _error(f"Content-Type must be {want}", 415)
@@ -250,13 +256,50 @@ def _pdf_problem(body: bytes) -> str | None:
     return None
 
 
+def _store(folder: Path, name: str, body: bytes | bytearray) -> str:
+    """Write an upload under a stored name of its own: two files both called datasheet.pdf stay two files,
+    and an upload can never replace a file that a manifest (or a running project) already points at."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stored = f"{uuid4().hex[:8]}_{name}"
+    partial = folder / f".{uuid4().hex}.part"
+    partial.write_bytes(body)
+    partial.rename(folder / stored)  # rename, not replace: refuses to overwrite an existing file
+    return stored
+
+
+async def _upload_schedule(request: Request, folder: Path, name: str) -> JSONResponse:
+    """Store one schedule CSV: UTF-8, at most MAX_SIDE_FILE bytes, and every row valid. Never read as a
+    document: its activity text is stored as typed and never evaluated."""
+    if not CSV_NAME.fullmatch(name):
+        return _error("file name must be up to 100 letters, digits, spaces or _ . ( ) - and end in .csv")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_SIDE_FILE:
+        return _error(f"file is larger than {MAX_SIDE_FILE} bytes", 413)
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_SIDE_FILE:
+            return _error(f"file is larger than {MAX_SIDE_FILE} bytes", 413)
+    try:
+        rows = await run_in_threadpool(parse_schedule, body.decode("utf-8"))  # up to 500 rows: off the event loop
+    except UnicodeDecodeError:
+        return _error("schedule must be UTF-8 text")
+    except ScheduleError as exc:
+        return JSONResponse({"error": str(exc), "errors": exc.errors}, status_code=400)
+    stored = _store(folder, name, body)
+    return JSONResponse({"file": stored, "name": name, "rows": len(rows)}, status_code=201)
+
+
 async def upload(request: Request) -> JSONResponse:
-    """Store one PDF for a project: a plain .pdf file name, PDF bytes only, at most MAX_UPLOAD."""
+    """Store one PDF for a project: a plain .pdf file name, PDF bytes only, at most MAX_UPLOAD. A .csv name
+    is a schedule CSV instead (_upload_schedule)."""
     name = request.path_params["file"]
     try:
         folder = _upload_dir(request.path_params["project"])
     except service.InputError as exc:
         return _error(str(exc))
+    if name.lower().endswith(".csv"):  # the middleware has already required Content-Type text/csv
+        return await _upload_schedule(request, folder, name)
     if not _FILE_NAME.fullmatch(name) or len(name) > 100:
         return _error("file name must be up to 100 letters, digits, spaces or _ . ( ) - and end in .pdf")
     declared = request.headers.get("content-length", "")
@@ -272,13 +315,7 @@ async def upload(request: Request) -> JSONResponse:
     problem = await run_in_threadpool(_pdf_problem, bytes(body))
     if problem:
         return _error(problem)
-    folder.mkdir(parents=True, exist_ok=True)
-    # A stored name of its own: two files both called datasheet.pdf stay two files, and an upload can
-    # never replace a document that a manifest (or a running project) already points at.
-    stored = f"{uuid4().hex[:8]}_{name}"
-    partial = folder / f".{uuid4().hex}.part"
-    partial.write_bytes(body)
-    partial.rename(folder / stored)  # rename, not replace: refuses to overwrite an existing file
+    stored = _store(folder, name, body)
     # No OCR here: a long scan would hold the upload request; the first tool run reads it.
     pages = await run_in_threadpool(docs.load, folder / stored, ocr=False)
     return JSONResponse({"file": stored, "name": name, "pages": len(pages), "empty_pages": docs.empty_pages(pages)},
@@ -286,13 +323,13 @@ async def upload(request: Request) -> JSONResponse:
 
 
 async def remove_upload(request: Request) -> JSONResponse:
-    """Remove one uploaded PDF that no project run uses (the New project page's "Remove file")."""
+    """Remove one uploaded PDF or schedule CSV that no project run uses (the New project page's "Remove file")."""
     name = request.path_params["file"]
     try:
         folder = _upload_dir(request.path_params["project"])
     except service.InputError as exc:
         return _error(str(exc))
-    if not _FILE_NAME.fullmatch(name) or not (folder / name).is_file():
+    if not (_FILE_NAME.fullmatch(name) or STORED_CSV.fullmatch(name)) or not (folder / name).is_file():
         return _error("upload not found", 404)
     with _lock:  # no run can be launched (its manifest written) between the check and the move
         if _used_by_a_run(folder, name):
@@ -316,6 +353,10 @@ async def start_upload_run(request: Request) -> JSONResponse:
         for doc in _manifest_docs(manifest):
             if not isinstance(doc, str) or not _FILE_NAME.fullmatch(doc) or not (folder / doc).is_file():
                 raise service.InputError(f"document {str(doc)[:120]!r} is not an uploaded PDF in this project")
+        if "schedule" in manifest:  # checked on its own: a CSV, never a document; run_project parses it
+            schedule = manifest["schedule"]
+            if not isinstance(schedule, str) or not STORED_CSV.fullmatch(schedule) or not (folder / schedule).is_file():
+                raise service.InputError(f"schedule {str(schedule)[:120]!r} is not an uploaded CSV in this project")
         service.validate_manifest(manifest)
     except (ValueError, service.InputError) as exc:
         return _error(str(exc) or "bad request")
