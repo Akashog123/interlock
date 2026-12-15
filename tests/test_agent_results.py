@@ -59,7 +59,9 @@ def test_the_reply_alone_answers_which_interface_needs_an_engineer(tmp_path, rep
     assert ("sccr_ka", "ours_msb1_submittal.pdf", 1) in quoted
     assert ("impedance_pct", "ours_t1_submittal_rev1_substitution.pdf", 1) in quoted
     assert all(i["quote"] for i in fault["inputs"])
-    assert screens["ground_fault"]["state"] == "INDETERMINATE" and screens["ground_fault"]["needs"]
+    # MSB-1 states ground-fault protection of equipment on its main (K1 4.2(1)): the screen decides.
+    assert screens["ground_fault"]["state"] == "PASS" and not screens["ground_fault"]["needs"]
+    assert ("gfp", "ours_msb1_submittal.pdf", 1) in {(i["name"], i["doc"], i["page"]) for i in screens["ground_fault"]["inputs"]}
     passed = screens["voltage_match"]
     assert passed["state"] == "PASS" and passed["calc"] and passed["confidence"] == 0.9
     assert all(i["doc"] and i["page"] and i["quote"] for i in passed["inputs"])

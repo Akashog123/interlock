@@ -81,6 +81,7 @@
       }
     ]
   },
+  "schedule": "ours_schedule.csv",
   "dates": [
     {
       "item": "t1",
@@ -94,6 +95,43 @@
       "review_quote": "Review cycle: 21 days"
     }
   ],
+  "offers": [
+    {
+      "item": "t1",
+      "kind": "substitute",
+      "party": "supplier",
+      "doc": "offers/ours_t1_substitute.pdf",
+      "lead_time_weeks_min": 24,
+      "lead_time_weeks_max": 26,
+      "lead_time_page": 1,
+      "lead_time_quote": "Lead time for the ALT-B substitute: 24 to 26 weeks after receipt of order",
+      "premium": 18500,
+      "currency": "USD",
+      "premium_page": 1,
+      "premium_quote": "Substitution premium: USD 18,500",
+      "valid_until": "2027-01-15",
+      "valid_page": 1,
+      "valid_quote": "This offer is valid until 15 January 2027.",
+      "substitute_doc": "library/sample_t1_alt_b.pdf",
+      "substitute_findings": [
+        "R014"
+      ],
+      "substitute_screens": [
+        "fault_duty:t1->msb1"
+      ]
+    }
+  ],
+  "ld_per_day": {
+    "value": 2500,
+    "currency": "USD",
+    "doc": "offers/ours_t1_substitute.pdf",
+    "page": 1,
+    "quote": "Purchase order liquidated damages: USD 2,500 per calendar day of late delivery"
+  },
+  "equivalents": {
+    "package": "t1",
+    "library": "library"
+  },
   "as_of": "2026-12-01",
   "gold": "../../eval/gold/ours_demo"
 }

@@ -91,6 +91,16 @@ def schedule_path(value: object) -> None:
         raise InputError("manifest 'schedule' must be a relative path to a .csv file in the manifest's folder")
 
 
+def library_path(value: object) -> None:
+    """A manifest's equivalents library is a relative folder beneath the manifest's folder; run_project resolves
+    it again, after links, strictly within that folder (K1 §3.8)."""
+    text = value if isinstance(value, str) else ""
+    path = PureWindowsPath(text)  # reads both separators, and drive or UNC prefixes, on every platform
+    if (not text.strip() or path.drive or path.root or not path.parts
+            or any(part in (".", "..") for part in path.parts)):
+        raise InputError("manifest 'equivalents' library must be a relative folder inside the manifest's folder")
+
+
 def parse_schedule(text: str) -> list[ScheduleRow]:
     """Read a schedule CSV (header activity,need_by,item; UTF-8, BOM allowed). Pure: the same parser serves
     local manifests and UI uploads. Raises ScheduleError naming every bad row; nothing is evaluated."""
@@ -203,7 +213,7 @@ def manifest_fields(config: dict) -> None:
     fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
            "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool,
            "offers": list, "ld_per_day": dict, "fx_rates": list, "decision_date": str, "base_currency": str,
-           "schedule": str})
+           "schedule": str, "equivalents": dict})
     if "schedule" in config:
         schedule_path(config["schedule"])
     fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
@@ -285,6 +295,11 @@ def manifest_fields(config: dict) -> None:
             manifest_rate(row)
     except ValidationError as exc:
         raise InputError(f"{where}: {project_reason(exc)}") from None
+    if "equivalents" in config:
+        exact(config["equivalents"], "equivalents", {"package": str, "library": str}, {})
+        if config["equivalents"]["package"] not in names:
+            raise InputError(f"equivalents names unknown package '{config['equivalents']['package']}'")
+        library_path(config["equivalents"]["library"])
     for index, entry in enumerate(config.get("links", [])):
         fields(entry, f"link {index + 1}", {"from": str, "to": str})
         for name in (entry["from"], entry["to"]):
