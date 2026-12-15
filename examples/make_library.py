@@ -36,15 +36,20 @@ LIQUID_TOLERANCE = 0.075  # IEEE C57.12.00, liquid-immersed above 2.5 %Z (README
 BOARD_MAIN_A = 4000  # MSB-1 "Main Breaker: 4000 A" (ours_spec p. 4)
 
 # Each SAMPLE unit differs from the spec-compliant submittal rows only in these printed lines.
-# The guaranteed minimum impedance is the nominal less the IEEE C57.12.00 liquid-immersed tolerance
-# (x 0.925), printed to three decimals, so fault duty gives K1 4.1's 55.7 kA and 67.84 kA.
+# K1 rev 3.2 R5: ALT-A uses the hero rev0 wording for both lines ("Impedance: 6.50 percent",
+# make_demo.py:148; make_demo.MINIMUM "Guaranteed minimum impedance 6.25 percent"); its minimum is
+# 7.00 less the IEEE C57.12.00 liquid-immersed tolerance (x 0.925). ALT-B uses the hero rev1 line
+# (make_demo.py:147) and prints no minimum, so code applies that tolerance: 55.7 kA and 67.84 kA (K1 4.1).
 SAMPLES = {
     "sample_t1_alt_a": {"model": "ALT-A", "impedance": "7.00", "minimum": "6.475",
+                        "quote": "Impedance: 7.00 percent",
                         "story": "passes compliance and fault duty"},
-    "sample_t1_alt_b": {"model": "ALT-B", "impedance": "5.75", "minimum": "5.319",
+    "sample_t1_alt_b": {"model": "ALT-B", "impedance": "5.75", "minimum": None,
+                        "quote": "Impedance: 5.75 percent (tolerance per IEEE C57.12.00)",
                         "story": "fails fault duty into MSB-1"},
 }
 MINIMUM_PAGE = 1  # as make_demo.MINIMUM
+NOT_PRINTED = "not printed"
 
 # K1 contract 4.1: the 8 labelled sheets of 1.6 plus two unlabelled transformer sheets.
 # Manufacturer is data/sources.json "publisher"; model is shortened from its "what".
@@ -68,10 +73,11 @@ def minimum_quote(minimum: str) -> str:
     return f"Guaranteed minimum impedance {minimum} percent"  # make_demo.MINIMUM wording
 
 
-def sample_rows(impedance: str) -> list[dict]:
+def sample_rows(spec: dict) -> list[dict]:
     """The approved-design transformer rows, with the SAMPLE unit's own printed values."""
     rows = make_demo.supplier_rows(make_demo.requirements(), "transformer")
-    printed = {"impedance_pct": (f"Impedance: {impedance} percent (tolerance per IEEE C57.12.00)", impedance),
+    assert spec["impedance"] in spec["quote"]
+    printed = {"impedance_pct": (spec["quote"], spec["impedance"]),
                "temperature_rise": ("Temperature Rise: 65 degrees C", "65"),
                "warranty": ("Core and coil warranty: 5 years", "5")}
     for row in rows:
@@ -81,13 +87,14 @@ def sample_rows(impedance: str) -> list[dict]:
     return rows
 
 
-def sheet_pages(model: str, minimum: str, rows: list[dict]) -> list[list[str]]:
+def sheet_pages(model: str, minimum: str | None, rows: list[dict]) -> list[list[str]]:
     pages = [[f"SAMPLE | Model {model}", "Manufacturer: SAMPLE",
               "T1 alternative: 3,000 kVA pad-mounted transformer data sheet"], [], []]
     for row in rows:
         if row["quote"] not in pages[row["page"] - 1]:
             pages[row["page"] - 1].append(row["quote"])
-    pages[MINIMUM_PAGE - 1].append(minimum_quote(minimum))
+    if minimum is not None:
+        pages[MINIMUM_PAGE - 1].append(minimum_quote(minimum))
     pages[2].append(make_demo.ADDED.replace("shall include", "includes"))  # rev1 spec addition, met too
     return pages
 
@@ -117,13 +124,15 @@ def sha256(path: Path) -> str:
 
 def screens(spec: dict, rows: list[dict]) -> dict:
     """The README and interfaces.py arithmetic on the printed values: a stated guaranteed minimum
-    %Z is used as is (no tolerance), and FLA x 1.25 is compared with the next standard size."""
+    %Z is used as is (no tolerance), otherwise the liquid-immersed nominal x 0.925; FLA x 1.25 is
+    compared with the next standard size."""
     values = {row["parameter"]: float(row["value"]) for row in rows if row.get("value") is not None}
     fla = values["kva"] * 1000 / (sqrt(3) * values["secondary_v"])
-    minimum = float(spec["minimum"])
+    nominal = float(spec["impedance"])
+    zmin = float(spec["minimum"]) if spec["minimum"] is not None else nominal * (1 - LIQUID_TOLERANCE)
     raw = SECONDARY_FACTOR * fla
-    return {"kva": values["kva"], "volts": values["secondary_v"], "fla": fla, "nominal": float(spec["impedance"]),
-            "minimum": minimum, "isc": fla / (minimum / 100) / 1000, "raw": raw,
+    return {"kva": values["kva"], "volts": values["secondary_v"], "fla": fla, "nominal": nominal,
+            "zmin": zmin, "isc": fla / (zmin / 100) / 1000, "raw": raw,
             "next": next(size for size in STANDARD_AMPS if size >= raw)}
 
 
@@ -150,15 +159,18 @@ def notes(results: dict[str, dict], tables: dict[str, list[dict]]) -> str:
         ("secondary_ln_v", "V", secondary, None, "ground_fault (277 V from 480Y/277)"),
         ("phases", "count", secondary, None, "fault_duty, voltage_match, secondary_protection"),
         ("hz", "Hz", secondary, None, "voltage_match"),
-        ("impedance_pct", "%", f"Impedance: {first['impedance']} percent (tolerance per IEEE C57.12.00)",
-         f"Impedance: {second['impedance']} percent (tolerance per IEEE C57.12.00)", "fault_duty"),
-        ("impedance_min_pct", "%", minimum_quote(first["minimum"]), minimum_quote(second["minimum"]),
-         "fault_duty (used as is when stated)"),
+        ("impedance_pct", "%", first["quote"], second["quote"], "fault_duty"),
+        ("impedance_min_pct", "%", *(minimum_quote(spec["minimum"]) if spec["minimum"] else None
+                                     for spec in (first, second)), "fault_duty (used as is when stated)"),
         ("dry_type", "bool (0 = liquid-immersed)", fluid, None, "fault_duty (tolerance basis)"),
     ]
     for name, unit, a, b, used in params:
         page = 2 if name == "dry_type" else 1
-        lines.append(f"| {name} | {unit} | p. {page}: `{a}` | p. {page}: `{b or a}` | {used} |")
+        if name == "impedance_min_pct":
+            cells = [f"p. {page}: `{quote}`" if quote else NOT_PRINTED for quote in (a, b)]
+        else:
+            cells = [f"p. {page}: `{a}`", f"p. {page}: `{b or a}`"]
+        lines.append(f"| {name} | {unit} | {cells[0]} | {cells[1]} | {used} |")
     lines += ["", ("`dry_type` is read by code from `natural ester` (`submittal._bool_value`), as for the hero "
               "submittals. `secondary_ln_v` is read from the wye rating `480Y/277` only; a separate "
               "line-to-neutral line is not printed, because a quote without the wye rating is rejected."), "",
@@ -171,23 +183,32 @@ def notes(results: dict[str, dict], tables: dict[str, list[dict]]) -> str:
         verdict = ("PASS" if result["isc"] <= pass_line else
                    "INVESTIGATE (above the 58.5 kA PASS line)" if result["isc"] <= BOARD_KA else
                    "INVESTIGATE (above the 65 kA rating)")
-        lines += [f"### {doc} (Model {spec['model']}): {spec['story']}", "", "```",
-                  (f"printed minimum = {result['nominal']:.2f} x {1 - LIQUID_TOLERANCE:g} = "
-                  f"{result['nominal'] * (1 - LIQUID_TOLERANCE):.5f} -> printed {spec['minimum']} %"),
+        if spec["minimum"] is not None:
+            zmin = [(f"printed minimum = {result['nominal']:.2f} x {1 - LIQUID_TOLERANCE:g} = "
+                     f"{result['nominal'] * (1 - LIQUID_TOLERANCE):.5f} -> printed {spec['minimum']} %")]
+            basis, zshown = "guaranteed minimum used, no tolerance", spec["minimum"]
+        else:
+            zmin = [(f"no minimum printed: Zmin = {result['nominal']:g} x {1 - LIQUID_TOLERANCE:g} = "
+                     f"{result['zmin']:.5f} % (IEEE C57.12.00 liquid-immersed, dry_type 0 from natural ester)")]
+            basis, zshown = "liquid tolerance applied by code", f"{result['zmin']:.5f}"
+        lines += [f"### {doc} (Model {spec['model']}): {spec['story']}", "", "```", *zmin,
                   f"FLA  = {result['kva']:g} x 1000 / (sqrt(3) x {result['volts']:g}) = {result['fla']:.1f} A",
-                  (f"Isc  = {result['fla']:.1f} A / {spec['minimum']} % = {result['isc']:.2f} kA"
-                  f"   (guaranteed minimum used, no tolerance)"),
+                  f"Isc  = {result['fla']:.1f} A / {zshown} % = {result['isc']:.2f} kA   ({basis})",
                   (f"1.25 x FLA = {result['raw']:.1f} A; next standard size {result['next']} A "
                   f">= main {BOARD_MAIN_A} A"),
                   "```", "",
                   (f"fault_duty: {verdict}. voltage_match: PASS (480 V <= 480 V, 3 vs 3, 60 vs 60). "
                   "secondary_protection: PASS. ground_fault: INDETERMINATE until the MSB-1 submittal states "
                   "ground-fault protection (D1 adds that line, K1 4.2)."), ""]
-    lines += [("Impedance requirement (`>= 5.75 %`): alt_a prints 7.00 nominal and 6.475 minimum, both "
-              "above 5.75. alt_b prints 5.75 nominal and 5.319 minimum. In the recorded hero run the "
-              "impedance requirement was cited on the guaranteed minimum line; if the model does so for "
-              "alt_b, code compares 5.319 >= 5.75 and returns `deviates`. alt_b is `falls_short` either way "
-              "(fault duty INVESTIGATE)."), "",
+    lines += [("Impedance requirement G007 (`>= 5.75 %`), K1 rev 3.2 R5: alt_a prints the hero rev0 "
+              "pair, `Impedance: 7.00 percent` and `Guaranteed minimum impedance 6.475 percent`; both are "
+              "at or above 5.75. It complies when both lines come back as candidates, as in the recorded "
+              "hero rev0 run; a citation of one line alone goes to `needs_human` because the page prints "
+              "the other value (`submittal._unreported_conflict`). alt_b prints only the hero rev1 "
+              "line, `Impedance: 5.75 percent (tolerance per IEEE C57.12.00)`, and no minimum: no printed "
+              "impedance is below 5.75, so nothing makes G007 deviate. Its package then carries "
+              "`impedance_min_pct: not found; confirm the parameter`, as hero rev1 does; alt_b is "
+              "`falls_short` on fault duty either way."), "",
               "## Requirement -> value printed on each SAMPLE sheet", "",
               ("Requirements are `eval/gold/ours_demo/requirements.jsonl` G001-G035 (transformer). "
               "Words rows print the specification sentence as the supplier's commitment, as the demo "
@@ -244,7 +265,7 @@ def generate(root: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
     candidates, results, tables = [], {}, {}
     for doc, spec in SAMPLES.items():
-        rows = sample_rows(spec["impedance"])
+        rows = sample_rows(spec)
         path = library / f"{doc}.pdf"
         write_pdf(path, sheet_pages(spec["model"], spec["minimum"], rows))
         candidates.append({"id": doc, "doc": path.name, "type": "transformer", "manufacturer": "SAMPLE",

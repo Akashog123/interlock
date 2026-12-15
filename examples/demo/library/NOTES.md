@@ -16,8 +16,8 @@ Both SAMPLE sheets print `SAMPLE - not a real product` in the header and footer 
 | secondary_ln_v | V | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | ground_fault (277 V from 480Y/277) |
 | phases | count | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | fault_duty, voltage_match, secondary_protection |
 | hz | Hz | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | p. 1: `Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz` | voltage_match |
-| impedance_pct | % | p. 1: `Impedance: 7.00 percent (tolerance per IEEE C57.12.00)` | p. 1: `Impedance: 5.75 percent (tolerance per IEEE C57.12.00)` | fault_duty |
-| impedance_min_pct | % | p. 1: `Guaranteed minimum impedance 6.475 percent` | p. 1: `Guaranteed minimum impedance 5.319 percent` | fault_duty (used as is when stated) |
+| impedance_pct | % | p. 1: `Impedance: 7.00 percent` | p. 1: `Impedance: 5.75 percent (tolerance per IEEE C57.12.00)` | fault_duty |
+| impedance_min_pct | % | p. 1: `Guaranteed minimum impedance 6.475 percent` | not printed | fault_duty (used as is when stated) |
 | dry_type | bool (0 = liquid-immersed) | p. 2: `Provide natural ester insulating fluid.` | p. 2: `Provide natural ester insulating fluid.` | fault_duty (tolerance basis) |
 
 `dry_type` is read by code from `natural ester` (`submittal._bool_value`), as for the hero submittals. `secondary_ln_v` is read from the wye rating `480Y/277` only; a separate line-to-neutral line is not printed, because a quote without the wye rating is rejected.
@@ -41,15 +41,15 @@ fault_duty: PASS. voltage_match: PASS (480 V <= 480 V, 3 vs 3, 60 vs 60). second
 ### sample_t1_alt_b (Model ALT-B): fails fault duty into MSB-1
 
 ```
-printed minimum = 5.75 x 0.925 = 5.31875 -> printed 5.319 %
+no minimum printed: Zmin = 5.75 x 0.925 = 5.31875 % (IEEE C57.12.00 liquid-immersed, dry_type 0 from natural ester)
 FLA  = 3000 x 1000 / (sqrt(3) x 480) = 3608.4 A
-Isc  = 3608.4 A / 5.319 % = 67.84 kA   (guaranteed minimum used, no tolerance)
+Isc  = 3608.4 A / 5.31875 % = 67.84 kA   (liquid tolerance applied by code)
 1.25 x FLA = 4510.5 A; next standard size 5000 A >= main 4000 A
 ```
 
 fault_duty: INVESTIGATE (above the 65 kA rating). voltage_match: PASS (480 V <= 480 V, 3 vs 3, 60 vs 60). secondary_protection: PASS. ground_fault: INDETERMINATE until the MSB-1 submittal states ground-fault protection (D1 adds that line, K1 4.2).
 
-Impedance requirement (`>= 5.75 %`): alt_a prints 7.00 nominal and 6.475 minimum, both above 5.75. alt_b prints 5.75 nominal and 5.319 minimum. In the recorded hero run the impedance requirement was cited on the guaranteed minimum line; if the model does so for alt_b, code compares 5.319 >= 5.75 and returns `deviates`. alt_b is `falls_short` either way (fault duty INVESTIGATE).
+Impedance requirement G007 (`>= 5.75 %`), K1 rev 3.2 R5: alt_a prints the hero rev0 pair, `Impedance: 7.00 percent` and `Guaranteed minimum impedance 6.475 percent`; both are at or above 5.75. It complies when both lines come back as candidates, as in the recorded hero rev0 run; a citation of one line alone goes to `needs_human` because the page prints the other value (`submittal._unreported_conflict`). alt_b prints only the hero rev1 line, `Impedance: 5.75 percent (tolerance per IEEE C57.12.00)`, and no minimum: no printed impedance is below 5.75, so nothing makes G007 deviate. Its package then carries `impedance_min_pct: not found; confirm the parameter`, as hero rev1 does; alt_b is `falls_short` on fault duty either way.
 
 ## Requirement -> value printed on each SAMPLE sheet
 
@@ -63,7 +63,7 @@ Requirements are `eval/gold/ours_demo/requirements.jsonl` G001-G035 (transformer
 | G004 | phases | = 3 count | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz |
 | G005 | wires | = 4 count | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz |
 | G006 | hz | = 60 Hz | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz | p. 1: Secondary Rating: 480Y/277 V, 3 phase, 4 wire, 60 Hz |
-| G007 | impedance_pct | >= 5.75 % | p. 1: Impedance: 7.00 percent (tolerance per IEEE C57.12.00) | p. 1: Impedance: 5.75 percent (tolerance per IEEE C57.12.00) |
+| G007 | impedance_pct | >= 5.75 % | p. 1: Impedance: 7.00 percent | p. 1: Impedance: 5.75 percent (tolerance per IEEE C57.12.00) |
 | G008 | temperature_rise | <= 65 degC | p. 1: Temperature Rise: 65 degrees C | p. 1: Temperature Rise: 65 degrees C |
 | G009 | sound_level | <= 64 dB | p. 1: Sound level: 62 dB | p. 1: Sound level: 62 dB |
 | G010 | warranty | >= 5 years | p. 1: Core and coil warranty: 5 years | p. 1: Core and coil warranty: 5 years |

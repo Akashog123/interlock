@@ -9,7 +9,7 @@
       "manufacturer": "SAMPLE",
       "model": "ALT-A",
       "sample": true,
-      "sha256": "693e26a93ac739a542ee22a126fa9d329311d588a818e74d85eac239b47c164a"
+      "sha256": "d0632282316253d9645b23387dda78146b74b085e73e50f1f63c18089e4c697d"
     },
     {
       "id": "sample_t1_alt_b",
@@ -18,7 +18,7 @@
       "manufacturer": "SAMPLE",
       "model": "ALT-B",
       "sample": true,
-      "sha256": "5ead219d769ccfeaa2484ad8c0d8ee570be2063e1ba5136a994637e4ea7f89c6"
+      "sha256": "222b0674c4b60611d0d3b9b49183f0098708674a0d090148ec3803acef533c95"
     }
   ]
 }
