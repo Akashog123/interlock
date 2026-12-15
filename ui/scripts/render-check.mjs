@@ -888,6 +888,9 @@ assert.match(equivalentsHtml, /fault_duty PASS 55\.7 \/ 65 kA/)
 assert.match(equivalentsHtml, /ALT-B/)
 assert.match(equivalentsHtml, /falls_short/)
 assert.match(equivalentsHtml, /fault_duty:t1-(?:>|&gt;)msb1 is INVESTIGATE/)
+assert.match(equivalentsHtml, /Equivalent found/)
+assert.match(equivalentsHtml, /<h3>Blockers<\/h3>[\s\S]*applicable screens not all PASS with nothing needed: fault_duty:t1-(?:>|&gt;)msb1/)
+assert.equal((equivalentsHtml.match(/<h3>Blockers<\/h3>/g) ?? []).length, 1)
 assert.match(equivalentsHtml, /Sample sheet/)
 assert.match(equivalentsHtml, /A supported sheet is a candidate for an engineer, not an approval\./)
 const { runIssues: equivalentsIssues } = await import('../src/domain/derive.ts')
@@ -898,7 +901,61 @@ assert.doesNotMatch(equivalentsRuns, />equivalents</)
 const withoutEquivalents = structuredClone(equivalentsRun)
 delete withoutEquivalents.steps.equivalents
 assert.doesNotMatch(render(Schedule, { run: withoutEquivalents, onRetry() {} }), /Equivalents in the library/)
+const humanRun = structuredClone(equivalentsRun)
+humanRun.steps.equivalents.candidates[1].state = 'needs_human'
+humanRun.steps.equivalents.candidates[1].blockers = ['notes for a person: 1 (see warnings)']
+const humanHtml = render(Schedule, { run: humanRun, onRetry() {} })
+assert.match(humanHtml, /needs_human/)
+assert.match(humanHtml, /<h3>Blockers<\/h3>[\s\S]*notes for a person: 1 \(see warnings\)/)
 console.log('Render checks passed: equivalents card for ALT-A supported and ALT-B falls_short, and no card when the step is absent.')
+
+const malformedEquivalents = [
+  ['(a) equivalent_found with no candidates', step => { step.candidates = [] }],
+  ['(b) supported with unchecked_rows 1', step => { step.candidates[0].unchecked_rows = 1 }],
+  ['(c) supported with an INVESTIGATE screen', step => { step.candidates[0].screens[0].state = 'INVESTIGATE' }],
+  ['(d) supported with a blocker', step => { step.candidates[0].blockers = ['open rows: 1'] }],
+  ['(e) supported with an error', step => { step.candidates[0].error = 'the check failed' }],
+  ['(f) state ["supported"]', step => { step.candidates[0].state = ['supported'] }],
+  ['(g) no_verified_equivalent while a supported candidate exists', step => { step.verdict = 'no_verified_equivalent' }],
+  ['(h) a screen with needs on a supported candidate', step => { step.candidates[0].screens[0].needs = ['confirm the tap'] }],
+]
+for (const [label, mutate] of malformedEquivalents) {
+  const payload = structuredClone(equivalentsPayload)
+  mutate(payload.steps.equivalents)
+  globalThis.fetch = async () => Response.json(payload)
+  try {
+    const loaded = await getRun('reference')
+    assert.ok(loaded.data, label)
+    assert.match(JSON.stringify(loaded.data.steps.equivalents), /This step could not be read/, label)
+    assert.doesNotMatch(render(Schedule, { run: loaded.data, onRetry() {} }), /Equivalent found/, label)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+console.log('Render checks passed: malformed equivalents are unreadable and do not say Equivalent found.')
+
+{
+  const payload = structuredClone(equivalentsPayload)
+  payload.steps.equivalents.verdict = 'no_verified_equivalent'
+  payload.steps.equivalents.candidates = [{
+    id: 'missing_sheet', doc: 'missing_sheet.pdf', manufacturer: '', model: '', sample: false,
+    state: 'needs_human', rank: 1, open_rows: 0, unchecked_rows: 0, rows: [], gate: '',
+    blockers: ['document could not be read'], warnings: [], package: null, screens: [],
+    confidence: 0.95, error: 'document could not be read',
+  }]
+  globalThis.fetch = async () => Response.json(payload)
+  const loaded = await getRun('reference')
+  globalThis.fetch = originalFetch
+  assert.ok(loaded.data)
+  assert.equal(loaded.data.steps.equivalents.verdict, 'no_verified_equivalent')
+  assert.equal(loaded.data.steps.equivalents.candidates[0].state, 'needs_human')
+  assert.doesNotMatch(JSON.stringify(loaded.data.steps.equivalents), /This step could not be read/)
+  const html = render(Schedule, { run: loaded.data, onRetry() {} })
+  assert.match(html, /No verified equivalent/)
+  assert.match(html, /<h3>Blockers<\/h3>[\s\S]*document could not be read/)
+  assert.doesNotMatch(html, /Equivalent found/)
+  console.log('Render checks passed: a needs_human sheet with an error and no screens stays readable and lists blockers.')
+}
 
 // CF3: every decision carries a person's name.
 {

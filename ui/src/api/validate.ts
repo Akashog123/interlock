@@ -41,13 +41,30 @@ const leadTime = (value: unknown) => value == null || (object(value) && finite(v
 export { recoveryStepKey } from '../domain/types.ts'
 const recoveryCheck = (key: string) => /^recovery_sub_\d+_check$/.test(key)
 const recoveryInterfaces = (key: string) => /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
-const named = (list: readonly string[], value: unknown) => list.includes(String(value))
+/** String enum member. Unlike a String() coercion, a one-element array is not a member. */
+const literal = (list: readonly string[], value: unknown) => typeof value === 'string' && list.includes(value)
 const packageValue = (value: unknown) => value == null || (object(value) && finite(value.value) && typeof value.unit === 'string' && cite(value.cite) && fraction(value.confidence))
-const equivalentPackage = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && named(packageTypes, value.type) && typeof value.doc === 'string' && typeof value.supplier_doc === 'boolean' && object(value.values) && Object.values(value.values).every(packageValue))
-const equivalentScreen = (value: unknown) => interfaceResult(value) && fraction((value as Record<string, unknown>).confidence)
+const equivalentPackage = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && literal(packageTypes, value.type) && typeof value.doc === 'string' && typeof value.supplier_doc === 'boolean' && object(value.values) && Object.values(value.values).every(packageValue))
+const equivalentScreen = (value: unknown) => object(value) && literal(ruleIds, value.rule) && literal(interfaceStates, value.state) && interfaceResult(value) && fraction(value.confidence)
 const openRow = (value: unknown) => object(value) && (value.kind === 'finding' || value.kind === 'screen') && typeof value.ref === 'string' && typeof value.state === 'string' && typeof value.reason === 'string' && (value.confidence == null || fraction(value.confidence)) && (value.cite == null || cite(value.cite))
-const equivalentCandidate = (value: unknown) => object(value) && typeof value.id === 'string' && typeof value.doc === 'string' && typeof value.manufacturer === 'string' && typeof value.model === 'string' && typeof value.sample === 'boolean' && named(equivalentStates, value.state) && (value.rank == null || (typeof value.rank === 'number' && Number.isInteger(value.rank))) && count(value.open_rows) && count(value.unchecked_rows) && rows(value.rows, openRow) && typeof value.gate === 'string' && strings(value.blockers) && strings(value.warnings) && equivalentPackage(value.package) && rows(value.screens, equivalentScreen) && fraction(value.confidence) && (value.error == null || typeof value.error === 'string')
-const equivalents = (value: Record<string, unknown>) => typeof value.package === 'string' && named(packageTypes, value.package_type) && typeof value.library === 'string' && named(equivalentVerdicts, value.verdict) && rows(value.candidates, equivalentCandidate) && strings(value.skipped) && strings(value.needs_human) && (value.error == null || typeof value.error === 'string')
+/** discovery.evaluate sets supported only with no error, an empty gate, no blockers, no unchecked rows, and every screen PASS with nothing needed. */
+function supportedCandidate(value: unknown): boolean {
+  if (!object(value)) return false
+  if (value.state !== 'supported') return true
+  const screens = value.screens
+  if (value.error != null || value.gate !== '' || !Array.isArray(value.blockers) || value.blockers.length > 0 || value.unchecked_rows !== 0) return false
+  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0)
+}
+const equivalentCandidate = (value: unknown) => object(value) && typeof value.id === 'string' && typeof value.doc === 'string' && typeof value.manufacturer === 'string' && typeof value.model === 'string' && typeof value.sample === 'boolean' && literal(equivalentStates, value.state) && (value.rank == null || (finite(value.rank) && Number.isInteger(value.rank))) && count(value.open_rows) && count(value.unchecked_rows) && rows(value.rows, openRow) && typeof value.gate === 'string' && strings(value.blockers) && strings(value.warnings) && equivalentPackage(value.package) && rows(value.screens, equivalentScreen) && fraction(value.confidence) && (value.error == null || typeof value.error === 'string') && supportedCandidate(value)
+/** service.py: verdict is equivalent_found iff at least one candidate is supported. */
+function equivalents(value: Record<string, unknown>): boolean {
+  const run = value.run
+  if (typeof value.package !== 'string' || !literal(packageTypes, value.package_type) || typeof value.library !== 'string' || !literal(equivalentVerdicts, value.verdict)) return false
+  if (!rows(value.candidates, equivalentCandidate) || !strings(value.skipped) || !strings(value.needs_human) || !(value.error == null || typeof value.error === 'string')) return false
+  if (!object(run) || !count(run.input_tokens) || !count(run.output_tokens) || !finite(run.cost_usd) || !finite(run.seconds) || !count(run.cache_hits) || (run.cost_known !== undefined && typeof run.cost_known !== 'boolean')) return false
+  const supported = Array.isArray(value.candidates) && value.candidates.some(candidate => object(candidate) && candidate.state === 'supported')
+  return (value.verdict === 'equivalent_found') === supported
+}
 export function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && leadTime(row.lead_time) && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
