@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from interlock import (
     changes,
     dates,
+    discovery,
     docs,
     interfaces,
     leveling,
@@ -93,6 +94,7 @@ from interlock.schema import (
     Coverage,
     DateItem,
     DateRun,
+    EquivalentsResult,
     Evidence,
     ExtractResult,
     Finding,
@@ -220,6 +222,111 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
         output.study_update_request = _study_request(results, project)
         return output
     return _call("check_interfaces", inputs, InterfaceRun(run=RunInfo(tool="check_interfaces")), action)
+
+
+def _identity(doc: str) -> set[str]:
+    """What makes two documents the same one: resolved path, file sha256, sha256 of docs.load page text."""
+    resolved, pages = _load(doc)
+    path = Path(resolved)
+    found = {"path:" + str(path.resolve()) if path.suffix else "id:" + path.name}
+    if any(page.strip() for page in pages):  # pages with no text layer say nothing about identity
+        found.add("text:" + hashlib.sha256(json.dumps(pages, ensure_ascii=False).encode("utf-8")).hexdigest())
+    source = path if path.suffix else settings_config.data_dir() / "raw" / f"{path.name}.pdf"
+    if source.is_file():
+        found.add("bytes:" + docs.sha256(source))
+    return found
+
+
+def find_equivalents(requirements: list[Requirement], library: str, package: str, package_type: str,
+                     connected: list[PackageRecord] | None = None, links: list[Link] | None = None,
+                     utility: PackageRecord | None = None, series_forbidden: bool = False,
+                     iec: bool = False, exclude_docs: list[str] | None = None) -> EquivalentsResult:
+    """Check each library sheet of the package's type as if it were the package's submittal, alone, and
+    say which one is supported by its own verified findings and declared-link screens (K1 §1).
+    exclude_docs: the incumbent's submittal, its revisions and spec revisions; with the spec itself they
+    are never offered as an equivalent (compared by path, file bytes and page text). run_project derives
+    them from the manifest (discovery.incumbent_docs). Without one document that is not the spec, no
+    candidate is supported: nothing would stop the incumbent being offered as its own equivalent."""
+    inputs = {"requirements": requirements, "library": library, "package": package, "package_type": package_type,
+              "connected": connected, "links": links, "utility": utility, "series_forbidden": series_forbidden,
+              "iec": iec, "exclude_docs": exclude_docs}
+    empty = EquivalentsResult(package=str(package), package_type=package_type if package_type in PARAMS else "other",
+                              library=docs.doc_name(library) if isinstance(library, str) else "",
+                              verdict="no_verified_equivalent", run=RunInfo(tool="find_equivalents"))
+
+    def action() -> EquivalentsResult:
+        result = empty.model_copy(deep=True)
+        if not isinstance(package, str) or not package.strip() or package_type not in PARAMS:
+            raise InputError("package name or type is missing or unknown")
+        reqs = [Requirement.model_validate(r) for r in requirements]
+        if not reqs:
+            raise InputError("no requirements supplied")
+        others = [PackageRecord.model_validate(p) for p in connected or []]
+        names = [p.package for p in others]
+        if len(set(names)) != len(names) or package in names:
+            raise InputError("connected package names must be unique and must not include the package")
+        declared = _links(links or [])
+        folder = discovery.resolve_dir(library)
+        result.library = folder.name
+        entries = discovery.load_library(folder)
+        spec_ids: set[str] = set().union(*(_identity(doc) for doc in dict.fromkeys(r.doc for r in reqs)))
+        named = [_identity(doc) for doc in dict.fromkeys(exclude_docs or [])]
+        excluded = spec_ids.union(*named)
+        incumbent_named = any(not (found & spec_ids) for found in named)  # the spec alone names no incumbent
+        same = sorted((e for e in entries if e.type == package_type), key=lambda e: e.id)
+        result.skipped = [f"{e.id}: different equipment type" for e in entries if e.type != package_type]
+        result.skipped += [f"{e.id}: not evaluated: library limit" for e in same[discovery.MAX_CANDIDATES:]]
+        if not same:
+            result.needs_human.append(f"no verified equivalent: the library holds no {package_type} sheet")
+            return result
+        ids = [r.id for r in reqs]
+        linked = any(package in (link.from_package, link.to_package) for link in declared)
+        runs: list[RunInfo] = []
+        candidates = []
+        for entry in same[:discovery.MAX_CANDIDATES]:
+            try:
+                path = discovery.candidate_pdf(folder, entry)
+            except InputError as exc:
+                name = entry.doc if entry.doc.lower().endswith(".pdf") else f"{entry.doc}.pdf"
+                candidates.append(discovery.unchecked(entry, name, str(exc)))
+                continue
+            try:
+                resolved, pages = _load(str(path))
+                found = _identity(resolved)
+            except Exception as exc:  # one unreadable sheet must not stop the others
+                logging.getLogger(__name__).exception("Contained service error")
+                reason = str(exc) if isinstance(exc, InputError) else "document could not be read"
+                candidates.append(discovery.unchecked(entry, path.name, reason))
+                continue
+            if found & excluded:
+                result.skipped.append(f"{entry.id}: {discovery.NOT_A_CANDIDATE}")
+                continue
+            if "bytes:" + entry.sha256 not in found:
+                candidates.append(discovery.unchecked(entry, resolved, discovery.CHANGED, pages[0]))
+                continue
+            checked = check_submittal(reqs, resolved, package, package_type)
+            runs.append(checked.run)
+            screened = None
+            if linked and checked.package is not None:
+                screened = check_interfaces([checked.package, *others], declared, utility, series_forbidden, iec)
+                runs.append(screened.run)
+                result.needs_human.extend(line for line in discovery.unlinked(screened.results, declared)
+                                          if line not in result.needs_human)
+            candidates.append(discovery.evaluate(entry, checked, screened, ids, package, declared,
+                                                 set(names), pages[0], incumbent_named=incumbent_named))
+        result.candidates = discovery.rank(candidates)
+        if any(c.state == "supported" for c in result.candidates):
+            result.verdict = "equivalent_found"
+        if not result.candidates:
+            result.needs_human.append(f"no verified equivalent: every {package_type} sheet in the library was skipped")
+        result.run.model = next((r.model for r in runs if r.model), None)
+        result.run.input_tokens = sum(r.input_tokens for r in runs)
+        result.run.output_tokens = sum(r.output_tokens for r in runs)
+        result.run.cost_usd = sum(r.cost_usd for r in runs)
+        result.run.cost_known = all(r.cost_known for r in runs)
+        result.run.cache_hits = sum(r.cache_hits for r in runs)
+        return result
+    return _call("find_equivalents", inputs, empty, action)
 
 
 def _key(result: InterfaceResult) -> str:
@@ -666,7 +773,7 @@ class ProjectSummary(TypedDict):
     results: NotRequired[ProjectResults]
 
 
-type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun
+type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | EquivalentsResult
 
 
 def _attempt[T: ToolResult](empty: T, action: Callable[[], T]) -> T:

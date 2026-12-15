@@ -39,6 +39,7 @@ def test_compact_findings_missing_fields_are_validation_errors():
 from interlock.schema import (
     ChangeResult,
     DateRun,
+    EquivalentsResult,
     ExtractResult,
     InterfaceRun,
     LevelResult,
@@ -48,7 +49,7 @@ from interlock.schema import (
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 OUTPUTS = {"extract_requirements": ExtractResult, "check_submittal": SubmittalResult,
-           "build_package": SubmittalResult, "check_interfaces": InterfaceRun,
+           "build_package": SubmittalResult, "check_interfaces": InterfaceRun, "find_equivalents": EquivalentsResult,
            "check_changes": ChangeResult, "level_bids": LevelResult, "date_consequence": DateRun,
            "run_project": dict, "list_documents": dict, "check_documents": dict}
 tmp_path = scratch_path
@@ -108,6 +109,8 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
                 "check_submittal": {"requirements": [], "doc": "../x.pdf", "package": "ours", "package_type": "transformer"},
                 "build_package": {"doc": "../x.pdf", "package": "ours", "package_type": "transformer"},
                 "check_interfaces": {"packages": [], "links": []},
+                "find_equivalents": {"requirements": [], "library": "../lib", "package": "ours",
+                                     "package_type": "transformer"},
                 "check_changes": {"old_doc": "../x.pdf", "new_doc": "../y.pdf"},
                 "level_bids": {"requirements": [], "bids": [], "findings_by_bidder": {}},
                 "date_consequence": {"items": []},
@@ -130,6 +133,8 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
                     assert model.run.log_id
                     if name in {"extract_requirements", "check_submittal", "build_package", "check_changes"}:
                         assert model.error == "document outside allowed folders"
+                    if name == "find_equivalents":
+                        assert model.error == "no requirements supplied" and model.candidates == []
     run_async(check())
 
 
@@ -464,3 +469,28 @@ def test_level_bids_round_trip_with_adjustments(tmp_path):
             assert award is not None
             assert (award.ledger[0].firm, award.ledger[0].known_total, award.ledger[0].unknown_items) == (20, 120, [])
     run_async(check())
+
+
+def test_find_equivalents_over_mcp_returns_the_sample_states(tmp_path, monkeypatch):
+    import test_discovery as sample
+
+    from interlock import docs, submittal
+    monkeypatch.setattr(docs, "DATA", tmp_path / "data")
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", os.pathsep.join([str(tmp_path), str(sample.DEMO)]))
+    monkeypatch.setattr(submittal, "LLM", sample.PrintedReader)
+    arguments = {"requirements": [r.model_dump(mode="json") for r in sample.t1_requirements()],
+                 "library": str(sample.LIBRARY), "package": "t1", "package_type": "transformer",
+                 "connected": [sample.board(tmp_path).model_dump(mode="json")],
+                 "links": [sample.LINK.model_dump(mode="json")], "series_forbidden": True,
+                 "exclude_docs": sample.INCUMBENT}
+
+    async def check():
+        async with session_for("memory", tmp_path) as session:
+            reply = await session.call_tool("find_equivalents", arguments)
+            assert not reply.is_error
+            return EquivalentsResult.model_validate(reply.structured_content)
+
+    result = run_async(check())
+    assert result.error is None and result.verdict == "equivalent_found"
+    assert [(c.id, c.state, c.rank) for c in result.candidates] == [
+        ("sample_t1_alt_a", "supported", 1), ("sample_t1_alt_b", "falls_short", 2)]

@@ -175,14 +175,14 @@ def test_project_reply_names_run(tmp_path, replay):
     assert summary["results"]["run"] == "named-run"
 
 
-def test_mcp_still_exposes_ten_tools():
+def test_mcp_exposes_every_tool():
     async def go():
         async with InMemoryTransport(server.mcp) as streams, ClientSession(*streams) as session:
             await session.initialize()
             return (await session.list_tools()).tools
 
     tools = run_async(go())
-    assert len(tools) == 10
+    assert len(tools) == 11
     assert {tool.name for tool in tools} == set(OUTPUTS)
 
 
