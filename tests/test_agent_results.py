@@ -182,7 +182,7 @@ def test_mcp_exposes_every_tool():
             return (await session.list_tools()).tools
 
     tools = run_async(go())
-    assert len(tools) == 11
+    assert len(tools) == 12
     assert {tool.name for tool in tools} == set(OUTPUTS)
 
 

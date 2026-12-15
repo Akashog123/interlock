@@ -9,6 +9,7 @@ FORBIDDEN = ("interlock.llm", "interlock.providers", "openai", "anthropic", "goo
 
 @pytest.mark.parametrize("module", [
     "leveling", "interfaces", "dates", "units", "recovery", "evidence", "changes", "reverify", "lead_time",
+    "discovery",
 ])
 def test_no_llm_import(module):
     output = subprocess.check_output(

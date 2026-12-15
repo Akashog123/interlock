@@ -516,3 +516,64 @@ class LeadTimeRun(BaseModel):
     date_items: list[DateItem] = Field(default_factory=list)
     run: RunInfo
     error: str | None = None
+
+
+# ---- find_equivalents (K1 §1.3). Tool output only: never sent to a model, so the prompt freeze is untouched.
+
+EquivalentState = Literal["supported", "needs_human", "falls_short"]
+
+
+class LibraryEntry(BaseModel):
+    """One sheet in a candidate library (library.json)."""
+    id: str
+    doc: str = Field(description="A .pdf path relative to the library folder, or a bare id resolved in data/raw.")
+    type: PackageType
+    manufacturer: str = ""
+    model: str = ""
+    sample: bool
+    sha256: str
+
+
+class OpenRow(BaseModel):
+    kind: Literal["finding", "screen"]
+    ref: str = Field(description="Requirement id or 'rule:from->to'.")
+    state: str = Field(description="Verdict or State as produced.")
+    reason: str
+    confidence: float | None = Field(None, description="The finding's or screen's own confidence.")
+    cite: Cite | None = Field(None, description="The candidate's own quote and page.")
+
+
+class EquivalentCandidate(BaseModel):
+    id: str
+    doc: str = Field(description="File name only.")
+    manufacturer: str = ""
+    model: str = ""
+    sample: bool
+    state: EquivalentState
+    rank: int | None = Field(None, description="1 = best.")
+    open_rows: int = Field(description="Full count of open rows.")
+    unchecked_rows: int = Field(0, description="Findings whose reason starts 'not checked:', plus 1 when a package "
+                                               "note starts 'package not checked:'.")
+    rows: list[OpenRow] = Field(default_factory=list, description="Every deviates finding and every non-PASS applicable "
+                                                                   "screen, never truncated; then other open rows up to 25 in total.")
+    gate: str = Field("", description="substitute_gate text, verbatim.")
+    blockers: list[str] = Field(default_factory=list, description="Every other reason it is not supported; "
+                                                                  "supported <=> gate == '' and not blockers.")
+    warnings: list[str] = Field(default_factory=list, description="The check's needs_human lines and the needs of "
+                                                                  "each applicable screen.")
+    package: PackageRecord | None = None
+    screens: list[InterfaceResult] = Field(default_factory=list, description="Applicable screens only.")
+    confidence: float = Field(ge=0, le=1)
+    error: str | None = None
+
+
+class EquivalentsResult(BaseModel):
+    package: str
+    package_type: PackageType
+    library: str = Field(description="Folder name only.")
+    verdict: Literal["equivalent_found", "no_verified_equivalent"]
+    candidates: list[EquivalentCandidate] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list, description="'<id>: <reason>'.")
+    needs_human: list[str] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None

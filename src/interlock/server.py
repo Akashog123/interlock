@@ -21,6 +21,7 @@ from interlock.schema import (
     ChangeResult,
     DateItem,
     DateRun,
+    EquivalentsResult,
     ExtractResult,
     Finding,
     FxRate,
@@ -98,6 +99,27 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
     check_changes.
     """
     return service.check_interfaces(packages, links, utility, series_forbidden, iec, project)
+
+
+@mcp.tool()
+def find_equivalents(requirements: list[Requirement], library: str, package: str, package_type: str,
+                     connected: list[PackageRecord] | None = None, links: list[Link] | None = None,
+                     utility: PackageRecord | None = None, series_forbidden: bool = False, iec: bool = False,
+                     exclude_docs: list[str] | None = None) -> EquivalentsResult:
+    """Look for an equivalent unit in a library of data sheets for one package (e.g. a late transformer).
+
+    Input: the package's requirements (from extract_requirements), library (a folder inside the allowed
+    folders holding library.json), the package name and type, the connected packages' records and the
+    declared links (as for check_interfaces), and exclude_docs (the incumbent's submittal and its
+    revisions; required: without them no sheet is `supported`, so the incumbent is never offered as itself).
+    Each sheet of the same type is checked alone, as check_submittal and check_interfaces would, and
+    is `supported` only when every requirement complies with a verified quote and every screen on a
+    declared link to the package is PASS; `falls_short` names the deviation or INVESTIGATE screen;
+    anything else is `needs_human` with its blockers. SAMPLE sheets are marked sample. A supported sheet
+    is a candidate for an engineer, not an approval. Next: a person reviews the ranked candidates.
+    """
+    return service.find_equivalents(requirements, library, package, package_type, connected, links, utility,
+                                    series_forbidden, iec, exclude_docs)
 
 
 @mcp.tool()
