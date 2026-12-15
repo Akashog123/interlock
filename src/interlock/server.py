@@ -110,8 +110,10 @@ def find_equivalents(requirements: list[Requirement], library: str, package: str
 
     Input: the package's requirements (from extract_requirements), library (a folder inside the allowed
     folders holding library.json), the package name and type, the connected packages' records and the
-    declared links (as for check_interfaces), and exclude_docs (the incumbent's submittal and its
-    revisions; required: without them no sheet is `supported`, so the incumbent is never offered as itself).
+    declared links (as for check_interfaces), and exclude_docs (the package's submittal, the old and new
+    documents of its changes, and the spec and its revisions, as listed in the project manifest; required: without them
+    no sheet is `supported`, so the incumbent is never offered as itself; trusted: naming any document
+    other than the spec or a spec revision lifts the guard).
     Each sheet of the same type is checked alone, as check_submittal and check_interfaces would, and
     is `supported` only when every requirement complies with a verified quote and every screen on a
     declared link to the package is PASS; `falls_short` names the deviation or INVESTIGATE screen;

@@ -104,6 +104,7 @@ from interlock.schema import (
     Coverage,
     DateItem,
     DateRun,
+    EquivalentCandidate,
     EquivalentsResult,
     Evidence,
     ExtractResult,
@@ -237,12 +238,15 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
 
 
 def _identity(doc: str) -> set[str]:
-    """What makes two documents the same one: resolved path, file sha256, sha256 of docs.load page text."""
+    """What makes two documents the same one: resolved path (or bare id), file sha256, and sha256 of the
+    docs.norm page texts, so a re-rendered copy that differs only in whitespace or typography matches.
+    The one identity rule for find_equivalents and the recovery substitute check (_same_document)."""
     resolved, pages = _load(doc)
     path = Path(resolved)
     found = {"path:" + str(path.resolve()) if path.suffix else "id:" + path.name}
     if any(page.strip() for page in pages):  # pages with no text layer say nothing about identity
-        found.add("text:" + hashlib.sha256(json.dumps(pages, ensure_ascii=False).encode("utf-8")).hexdigest())
+        text = json.dumps([docs.norm(page) for page in pages], ensure_ascii=False)
+        found.add("text:" + hashlib.sha256(text.encode("utf-8")).hexdigest())
     source = path if path.suffix else settings_config.data_dir() / "raw" / f"{path.name}.pdf"
     if source.is_file():
         found.add("bytes:" + docs.sha256(source))
@@ -256,9 +260,13 @@ def find_equivalents(requirements: list[Requirement], library: str, package: str
     """Check each library sheet of the package's type as if it were the package's submittal, alone, and
     say which one is supported by its own verified findings and declared-link screens (K1 §1).
     exclude_docs: the incumbent's submittal, its revisions and spec revisions; with the spec itself they
-    are never offered as an equivalent (compared by path, file bytes and page text). run_project derives
-    them from the manifest (discovery.incumbent_docs). Without one document that is not the spec, no
-    candidate is supported: nothing would stop the incumbent being offered as its own equivalent."""
+    are never offered as an equivalent (compared by path, file bytes and page text). A caller with a
+    manifest can derive them with discovery.incumbent_docs (run_project will, K1 §3.8). Without one document that is not the spec, no
+    candidate is supported: nothing would stop the incumbent being offered as its own equivalent.
+    Trust boundary: the list is trusted. Any listed document that is not the spec and does not repeat most
+    of the spec's sentences (discovery.spec_revision) is taken as the incumbent and lifts that guard, even
+    an unrelated one; the caller, not this function, vouches that the incumbent is among them.
+    The library limit counts candidates kept after the identity skip, so excluded copies take no slot."""
     inputs = {"requirements": requirements, "library": library, "package": package, "package_type": package_type,
               "connected": connected, "links": links, "utility": utility, "series_forbidden": series_forbidden,
               "iec": iec, "exclude_docs": exclude_docs}
@@ -281,21 +289,30 @@ def find_equivalents(requirements: list[Requirement], library: str, package: str
         folder = discovery.resolve_dir(library)
         result.library = folder.name
         entries = discovery.load_library(folder)
-        spec_ids: set[str] = set().union(*(_identity(doc) for doc in dict.fromkeys(r.doc for r in reqs)))
-        named = [_identity(doc) for doc in dict.fromkeys(exclude_docs or [])]
-        excluded = spec_ids.union(*named)
-        incumbent_named = any(not (found & spec_ids) for found in named)  # the spec alone names no incumbent
+        specs = list(dict.fromkeys(r.doc for r in reqs))
+        spec_ids: set[str] = set().union(*(_identity(doc) for doc in specs))
+        spec_pages = [_load(doc)[1] for doc in specs]
+        excluded = set(spec_ids)
+        incumbent_named = False
+        for doc in dict.fromkeys(exclude_docs or []):
+            found = _identity(doc)
+            excluded |= found
+            # The spec, or a document repeating most of it (a spec revision), names no incumbent.
+            if not (found & spec_ids) and not any(discovery.spec_revision(_load(doc)[1], s) for s in spec_pages):
+                incumbent_named = True
         same = sorted((e for e in entries if e.type == package_type), key=lambda e: e.id)
         result.skipped = [f"{e.id}: different equipment type" for e in entries if e.type != package_type]
-        result.skipped += [f"{e.id}: not evaluated: library limit" for e in same[discovery.MAX_CANDIDATES:]]
         if not same:
             result.needs_human.append(f"no verified equivalent: the library holds no {package_type} sheet")
             return result
         ids = [r.id for r in reqs]
         linked = any(package in (link.from_package, link.to_package) for link in declared)
         runs: list[RunInfo] = []
-        candidates = []
-        for entry in same[:discovery.MAX_CANDIDATES]:
+        candidates: list[EquivalentCandidate] = []
+        for entry in same:
+            if len(candidates) >= discovery.MAX_CANDIDATES:  # counted after the identity skip below
+                result.skipped.append(f"{entry.id}: not evaluated: library limit")
+                continue
             try:
                 path = discovery.candidate_pdf(folder, entry)
             except InputError as exc:
@@ -653,29 +670,10 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
     return _call("date_consequence", inputs, DateRun(run=RunInfo(tool="date_consequence")), action)
 
 
-def _document_file(doc: str) -> Path:
-    """Resolve a bare document id to the same backing file used by docs.load."""
-    path = Path(resolve_doc(doc))
-    if path.is_absolute():
-        return path
-    pages = docs.DATA / "text" / f"{path.name}.pages.json"
-    return pages if pages.exists() else docs.DATA / "raw" / f"{path.name}.pdf"
-
-
 def _same_document(doc: str, originals: list[str]) -> bool:
-    candidate = _document_file(doc)
-    paths = [_document_file(original) for original in originals]
-    if candidate in paths:
-        return True
-    digest = docs.sha256(candidate)
-    if any(docs.sha256(path) == digest for path in paths):
-        return True
-
-    def page_hash(path: Path) -> bytes:
-        return hashlib.sha256(_json(docs.load(path)).encode("utf-8")).digest()
-
-    pages = page_hash(candidate)
-    return any(page_hash(path) == pages for path in paths)
+    """The substitute is one of the originals by path, file bytes or docs.norm page text (_identity)."""
+    found = _identity(doc)
+    return any(found & _identity(original) for original in originals)
 
 
 def _applicable(results: list[InterfaceResult], links: list[Link], package: str) -> list[InterfaceResult]:

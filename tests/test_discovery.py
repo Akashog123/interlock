@@ -369,9 +369,25 @@ def test_identity_ignores_pages_without_text(tmp_path):
     assert service._identity(str(first)) & service._identity(str(tmp_path / "." / "ours_scan_a.json"))
 
 
-@pytest.mark.parametrize("named", [None, [], [str(SPEC)]])
+def test_one_identity_rule_catches_a_copy_that_differs_only_in_whitespace(tmp_path):
+    """N2: discovery and the recovery substitute check share service._identity, which hashes docs.norm pages."""
+    rev0 = DEMO / "ours_t1_submittal_rev0.pdf"
+    pages = docs.load(rev0)
+    spaced = tmp_path / "ours_rerendered.json"
+    spaced.write_text(json.dumps(["  " + page.replace(" ", "  ").replace("\n", " \n\n") for page in pages]),
+                      encoding="utf-8")
+    assert docs.sha256(spaced) != docs.sha256(rev0) and json.loads(spaced.read_text(encoding="utf-8")) != pages
+    assert service._identity(str(spaced)) & service._identity(str(rev0))
+    assert service._same_document(str(spaced), [str(SPEC), str(rev0)])
+    other = tmp_path / "ours_other.json"
+    other.write_text(json.dumps([pages[0] + " one more line", *pages[1:]]), encoding="utf-8")
+    assert not service._same_document(str(other), [str(SPEC), str(rev0)])
+
+
+@pytest.mark.parametrize("named", [None, [], [str(SPEC)], [str(DEMO / "ours_spec_rev1.pdf")]])
 def test_without_the_incumbent_named_nothing_is_supported(tmp_path, named):
-    """The incumbent's own rev0 passes every check and screen; only naming it keeps it from being offered."""
+    """ours_alt passes every check and screen, so the missing incumbent is the only thing that keeps it from
+    supported; rev0 is not supported either way (named, it is skipped). A spec revision names no incumbent."""
     folder = tmp_path / "lib"
     write_library(folder, [entry(folder, "ours_rev0_copy", DEMO / "ours_t1_submittal_rev0.pdf"),
                            entry(folder, "ours_alt", LIBRARY / "sample_t1_alt_a.pdf")])
@@ -384,6 +400,40 @@ def test_without_the_incumbent_named_nothing_is_supported(tmp_path, named):
     named_result = find(tmp_path, library=folder)
     assert [c.id for c in named_result.candidates] == ["ours_alt"] and named_result.verdict == "equivalent_found"
     assert named_result.skipped == [f"ours_rev0_copy: {discovery.NOT_A_CANDIDATE}"]
+
+
+def test_an_unrelated_named_document_lifts_the_guard_a_known_residual(tmp_path):
+    """S1: exclude_docs is trusted. A passing stand-in poses as the incumbent (a copy of ALT-A in the project
+    folder). Named, its library copy is skipped; when an unrelated document is named instead, the guard
+    lifts and the incumbent's own copy is offered as supported. Pinned here as a known residual."""
+    incumbent = tmp_path / "project" / "ours_incumbent_t1.pdf"
+    incumbent.parent.mkdir()
+    shutil.copyfile(LIBRARY / "sample_t1_alt_a.pdf", incumbent)
+    folder = tmp_path / "lib"
+    write_library(folder, [entry(folder, "ours_copy_of_incumbent", incumbent)])
+    guarded = find(tmp_path, library=folder, exclude_docs=[str(SPEC)])
+    assert [c.state for c in guarded.candidates] == ["needs_human"]
+    assert guarded.candidates[0].blockers == [discovery.NO_INCUMBENT]
+    assert "the list is trusted" in discovery.NO_INCUMBENT
+    named = find(tmp_path, library=folder, exclude_docs=[str(incumbent)])
+    assert named.candidates == [] and named.skipped == [f"ours_copy_of_incumbent: {discovery.NOT_A_CANDIDATE}"]
+    unrelated = find(tmp_path, library=folder, exclude_docs=[str(DEMO / "ours_msb1_submittal.pdf")])
+    assert [(c.id, c.state) for c in unrelated.candidates] == [("ours_copy_of_incumbent", "supported")]
+
+
+def test_a_spec_revision_is_not_taken_as_the_incumbent():
+    """S1 hardening: the whole-spec sentence share separates a spec revision from a submittal, which the
+    package's requirement quotes cannot (the t1 submittals print 35-36 of the 38)."""
+    spec = docs.load(SPEC)
+    assert discovery.spec_revision(docs.load(DEMO / "ours_spec_rev1.pdf"), spec)
+    assert discovery.spec_revision(spec, spec)
+    for name in ("ours_t1_submittal_rev0.pdf", "ours_t1_submittal_rev1_substitution.pdf", "ours_msb1_submittal.pdf",
+                 "ours_bid_a.pdf", "library/sample_t1_alt_a.pdf"):
+        assert not discovery.spec_revision(docs.load(DEMO / name), spec), name
+    sentences = [f"Sentence number {n} of the specification text." for n in range(10)]
+    assert discovery.spec_revision([" ".join(sentences[:5])], [" ".join(sentences)])      # exactly half
+    assert not discovery.spec_revision([" ".join(sentences[:4])], [" ".join(sentences)])  # under half
+    assert not discovery.spec_revision(spec, ["", " "])                                    # spec without text
 
 
 def test_incumbent_documents_come_from_the_manifest(tmp_path):
@@ -595,6 +645,21 @@ def test_other_types_and_the_limit_are_skipped_without_reading(tmp_path, monkeyp
     assert len(seen) == discovery.MAX_CANDIDATES and seen == sorted(seen)
     assert set(result.skipped) == {"ours_ups: different equipment type", "ours_12: not evaluated: library limit",
                                    "ours_13: not evaluated: library limit"}
+
+
+def test_excluded_copies_take_no_library_slot(tmp_path, monkeypatch):
+    """N3: the limit counts candidates kept after the identity skip."""
+    folder = tmp_path / "lib"
+    rows = [entry(folder, f"ours_{n:02d}", DEMO / "ours_t1_submittal_rev0.pdf") for n in range(2)]
+    rows += [entry(folder, f"ours_{n:02d}", LIBRARY / "sample_t1_alt_a.pdf") for n in range(2, 15)]
+    write_library(folder, rows)
+    seen = []
+    monkeypatch.setattr(service, "check_submittal", lambda reqs, doc, *a: seen.append(Path(doc).name) or checked([]))
+    result = find(tmp_path, library=folder)
+    assert seen == [f"ours_{n:02d}.pdf" for n in range(2, 14)] and len(seen) == discovery.MAX_CANDIDATES
+    assert len(result.candidates) == discovery.MAX_CANDIDATES
+    assert result.skipped == [f"ours_00: {discovery.NOT_A_CANDIDATE}", f"ours_01: {discovery.NOT_A_CANDIDATE}",
+                              "ours_14: not evaluated: library limit"]
 
 
 def test_empty_library_for_the_type(tmp_path):

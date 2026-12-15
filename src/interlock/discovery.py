@@ -42,7 +42,9 @@ STATE_ORDER = {"supported": 0, "needs_human": 1, "falls_short": 2}
 CHANGED = "file changed since the library was built"
 NOT_A_CANDIDATE = "document is the incumbent's submittal, a revision of it, or the spec"
 NO_INCUMBENT = ("incumbent not named: exclude_docs must list the incumbent's submittal and its revisions, "
-                "so the incumbent cannot be offered as its own equivalent")
+                "so the incumbent cannot be offered as its own equivalent (the list is trusted: any listed document "
+                "that is not the spec or a spec revision is taken as the incumbent)")
+SPEC_SHARE = 0.5                          # a named document repeating this share of the spec's sentences is a spec revision
 
 
 def _verified(cite: Cite | None) -> bool:
@@ -250,6 +252,17 @@ def incumbent_docs(manifest: dict, package: str) -> list[str]:
         if isinstance(change, dict) and change.get("package") in (None, "", package):
             found += [change.get("old"), change.get("new")]
     return list(dict.fromkeys(doc for doc in found if isinstance(doc, str) and doc.strip()))
+
+
+def spec_revision(pages: list[str], spec_pages: list[str]) -> bool:
+    """A document that repeats at least SPEC_SHARE of the spec's sentences: a spec revision, never the incumbent.
+
+    Measured on the spec's own sentences, not the package's requirement quotes: a submittal prints those
+    (the demo t1 submittals hold 35-36 of 38), while it repeats under half of the whole spec (rev0 27 of 58
+    sentences, spec rev1 57 of 58). A spec with no text layer gives no sentences and never matches."""
+    spec = {docs.norm(s) for _, s in docs.sentences(spec_pages)}
+    own = {docs.norm(s) for _, s in docs.sentences(pages)}
+    return bool(spec) and len(spec & own) >= SPEC_SHARE * len(spec)
 
 
 def unchecked(entry: LibraryEntry, doc: str, reason: str, page1: str = "") -> EquivalentCandidate:
