@@ -37,7 +37,7 @@ const result = buildManifest(bad)
 assert.equal(result.manifest, null)
 assert.deepEqual(result.problems, [
   'Give the project a name.', 'Spec pages must be a range within 1 to 40.', 't1: another package has the same name.',
-  't1: a revised submittal needs the original submittal too.', 't1: required-on-site date is missing.',
+  't1: a revised submittal needs the original submittal too.', 't1: required-on-site date is not a date written YYYY-MM-DD.',
   't1: lead time needs a minimum and a maximum in weeks, minimum first.',
   'Connection 1: a package cannot feed itself.', 'Connection 2: choose two packages.',
 ])
@@ -95,3 +95,45 @@ assert.deepEqual(buildManifest(bidProblems).problems, [
   'C: lead-time page must be within 1 to 2.', 'C: copy the lead-time line from the bid.',
 ])
 console.log('Bid manifest shape and validation match the server.')
+
+// A schedule supplies required-on-site. The dates entry then omits that field and names the stored file.
+const schedule = { file: 'ab12cd34_ours_schedule.csv', name: 'ours_schedule.csv', rows: 2 }
+const fromSchedule = ready()
+fromSchedule.schedule = schedule
+fromSchedule.packages[0] = { ...fromSchedule.packages[0], leadMin: '30', leadMax: '38.5', review: '21' }
+const scheduled = buildManifest(fromSchedule)
+assert.deepEqual(scheduled.problems, [])
+assert.equal(scheduled.manifest!.schedule, 'ab12cd34_ours_schedule.csv')
+assert.deepEqual(scheduled.manifest!.dates, [{
+  item: 't1', package: 't1', lead_time_weeks_min: 30, lead_time_weeks_max: 38.5, review_days: 21,
+}])
+assert.ok(!('required_on_site' in (scheduled.manifest!.dates as Record<string, unknown>[])[0]))
+
+const typedAndSchedule = ready()
+typedAndSchedule.schedule = schedule
+typedAndSchedule.packages[0] = { ...typedAndSchedule.packages[0], site: '2027-09-01', leadMin: '30', leadMax: '38.5' }
+assert.deepEqual(buildManifest(typedAndSchedule).manifest!.dates, [{
+  item: 't1', package: 't1', required_on_site: '2027-09-01', lead_time_weeks_min: 30, lead_time_weeks_max: 38.5,
+}])
+
+const fileOnly = ready()
+fileOnly.schedule = schedule
+const fileManifest = buildManifest(fileOnly)
+assert.deepEqual(fileManifest.problems, [])
+assert.equal(fileManifest.manifest!.schedule, schedule.file)
+assert.ok(!('dates' in fileManifest.manifest!))
+
+const stillMissing = ready()
+stillMissing.packages[0] = { ...stillMissing.packages[0], leadMin: '30', leadMax: '38' }
+assert.ok(buildManifest(stillMissing).problems.includes('t1: required-on-site date is missing.'))
+
+const badSite = ready()
+badSite.schedule = schedule
+badSite.packages[0] = { ...badSite.packages[0], site: '2027-02-30x', leadMin: '30', leadMax: '38' }
+assert.ok(buildManifest(badSite).problems.includes('t1: required-on-site date is not a date written YYYY-MM-DD.'))
+
+const badLead = ready()
+badLead.schedule = schedule
+badLead.packages[0] = { ...badLead.packages[0], leadMin: '9', leadMax: '3' }
+assert.deepEqual(buildManifest(badLead).problems, ['t1: lead time needs a minimum and a maximum in weeks, minimum first.'])
+console.log('Schedule manifest omits required-on-site when the CSV supplies the date.')

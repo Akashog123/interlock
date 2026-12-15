@@ -714,7 +714,96 @@ for (const [step, corrupt] of [
   assert.ok((await getRun('reference')).data.steps[step].error)
 }
 globalThis.fetch = originalFetch
+
+const formulaRun = structuredClone(decoded.data)
+const formulaItem = formulaRun.steps.dates.results[0].item
+formulaRun.steps.schedule = { rows: [
+  { row: 2, activity: '=HYPERLINK("http://evil.example","Click")', need_by: '2027-10-04', item: formulaItem },
+] }
+const formulaHtml = render(Schedule, { run: formulaRun, onRetry() {} })
+assert.ok(formulaHtml.includes("'=HYPERLINK") || formulaHtml.includes('&#39;=HYPERLINK') || formulaHtml.includes('&#x27;=HYPERLINK'), 'a formula activity is shown as text with a leading apostrophe')
+assert.match(formulaHtml, /row 2/)
+assert.doesNotMatch(formulaHtml, /<a [^>]*evil\.example/)
+const heldPlan = structuredClone(decoded.data)
+heldPlan.steps.dates.recovery = {
+  state: 'needs_human', picks: ['t1: substitute offer 2'], total_premium: 18500, currency: 'USD',
+  lines: ['t1: expedite offer 1: not eligible, late'], open_items: ['Supplier: confirm the substitute'], confidence: 0.4,
+}
+const heldHtml = render(Schedule, { run: heldPlan, onRetry() {} })
+assert.match(heldHtml, /<h2>Recovery plan<\/h2>/)
+assert.match(heldHtml, /Needs a person/)
+assert.doesNotMatch(heldHtml, /<h2>Needs a person<\/h2>/)
+assert.match(heldHtml, /Clear these lines before an offer is used\./)
+assert.match(heldHtml, /Offer the plan would use once cleared/)
+assert.match(heldHtml, /Premium \(not confirmed\)/)
+const firmPlan = structuredClone(decoded.data)
+firmPlan.steps.dates.recovery = {
+  state: 'firm', picks: ['t1: air_freight offer 3'], total_premium: 9200, currency: 'USD',
+  lines: ['t1: expedite offer 1: not eligible, quote missing'], open_items: [], confidence: 0.9,
+}
+const firmHtml = render(Schedule, { run: firmPlan, onRetry() {} })
+assert.match(firmHtml, /<h2>Recovery plan<\/h2>/)
+assert.match(firmHtml, /Firm: every chosen offer has a quoted price\./)
+assert.match(firmHtml, /Chosen offers/)
+assert.doesNotMatch(firmHtml, /Held for a person/)
+assert.doesNotMatch(firmHtml, /Clear these lines before an offer is used/)
+assert.doesNotMatch(firmHtml, /Premium \(not confirmed\)/)
+const quietFirm = structuredClone(decoded.data)
+quietFirm.steps.dates.recovery = {
+  state: 'firm', picks: [], total_premium: null, currency: null,
+  lines: ['no item needs recovery: every item is on track'], open_items: [], confidence: 0.95,
+}
+const quietFirmHtml = render(Schedule, { run: quietFirm, onRetry() {} })
+assert.doesNotMatch(quietFirmHtml, /Firm: every chosen offer has a quoted price\./)
+assert.match(quietFirmHtml, /Every item is on time/)
+const evidencePayload = structuredClone(decoded.data)
+evidencePayload.steps.recovery_sub_2_check = structuredClone(evidencePayload.steps.submittal_ours_t1_submittal_rev0)
+const strayScreen = structuredClone(evidencePayload.steps.interfaces.results[0])
+strayScreen.rule = 'generator_ats'
+strayScreen.from_package = 'gen'
+strayScreen.to_package = 'ats'
+strayScreen.state = 'INVESTIGATE'
+strayScreen.inputs = []
+evidencePayload.steps.recovery_sub_2_interfaces = structuredClone(evidencePayload.steps.interfaces)
+evidencePayload.steps.recovery_sub_2_interfaces.results.push(structuredClone(strayScreen))
+evidencePayload.steps.recovery_joint_interfaces = structuredClone(evidencePayload.steps.interfaces)
+evidencePayload.steps.recovery_joint_interfaces.results.push(structuredClone(strayScreen))
+evidencePayload.steps.recovery_sub_7_check = { error: 'check_submittal failed: document unreadable', run: { tool: 'check_submittal' } }
+evidencePayload.steps.recovery_sub_9_check = { nope: true }
+evidencePayload.steps.dates.recovery = heldPlan.steps.dates.recovery
+evidencePayload.summary = { ...evidencePayload.summary, steps: [...(evidencePayload.summary.steps ?? []), { step: 'recovery_sub_2_check', error: 'should not count' }, { step: 'recovery_sub_4_check', skipped: "substitute document is the incumbent's submittal or the spec" }] }
+globalThis.fetch = async () => Response.json(evidencePayload)
+const evidenceLoaded = await getRun('reference')
+globalThis.fetch = originalFetch
+assert.ok(evidenceLoaded.data)
+assert.equal(evidenceLoaded.data.steps.recovery_sub_2_check.doc, evidencePayload.steps.recovery_sub_2_check.doc)
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_2_check), /This step could not be read/)
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_9_check), /This step could not be read/)
+assert.equal(evidenceLoaded.data.steps.recovery_sub_7_check.error, 'check_submittal failed: document unreadable')
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_7_check), /This step could not be read/)
+const { errorCount: countErrors, toolSteps: listedTools, packageRecords: listedPackages, runIssues: listedIssues, reviewItems: listedReviews } = await import('../src/domain/derive.ts')
+assert.equal(countErrors(evidenceLoaded.data.summary, evidenceLoaded.data.steps), countErrors(decoded.data.summary, decoded.data.steps))
+assert.ok(!listedTools(evidenceLoaded.data.steps).some(([key]) => key.startsWith('recovery_')))
+assert.equal(listedPackages(evidenceLoaded.data).length, listedPackages(decoded.data).length)
+assert.ok(!listedIssues(evidenceLoaded.data).some(row => row.step.startsWith('recovery_')))
+assert.ok(!listedReviews(evidenceLoaded.data).some(item => item.reason.includes('document unreadable')))
+const evidenceHtml = render(Schedule, { run: evidenceLoaded.data, onRetry() {} })
+assert.match(evidenceHtml, /Offer 2 substitute check: ours_t1_submittal_rev0\.pdf/)
+assert.match(evidenceHtml, /Offer 2 substitute check skipped: should not count/)
+assert.match(evidenceHtml, /Offer 4 substitute check skipped: substitute document is the incumbent(?:'|&#39;|&#x27;)s submittal or the spec/)
+assert.match(evidenceHtml, /Offer 2 interface check: 4 screens on t1, 1 not PASS/)
+assert.doesNotMatch(evidenceHtml, /Offer 2 interface check: 5 screens/)
+assert.match(evidenceHtml, /Joint interface check: 4 screens, 1 not PASS/)
+assert.doesNotMatch(evidenceHtml, /Joint interface check: 5 screens/)
+assert.match(evidenceHtml, /Offer 7 substitute check failed: check_submittal failed: document unreadable/)
+assert.doesNotMatch(evidenceHtml, /This step could not be read/)
+const evidenceRuns = render(Runs, { run: evidenceLoaded.data, onRetry() {}, onOpened() {} })
+assert.doesNotMatch(evidenceRuns, /recovery_sub_/)
+assert.doesNotMatch(evidenceRuns, /substitute check skipped/)
+assert.doesNotMatch(evidenceRuns, /substitute check failed/)
+assert.doesNotMatch(evidenceRuns, /This step could not be read/)
 console.log('Render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
+console.log('Render checks passed: escaped formula activity, held and firm recovery cards, and a recovery_sub step that is not unreadable.')
 
 // CF3: every decision carries a person's name.
 {
