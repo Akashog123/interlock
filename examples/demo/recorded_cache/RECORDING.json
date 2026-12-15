@@ -5,8 +5,8 @@
  "date": "2026-12-07",
  "cost_usd": 0.151786,
  "seconds": 174.28133499994874,
- "answers": 26,
- "calls": 26,
+ "answers": 34,
+ "calls": 38,
  "updates": [
   {
    "date": "2026-12-15",
@@ -14,6 +14,13 @@
    "cost_usd": 0.022979,
    "note": "The 6 package-ratings answers were re-recorded live after the package name left the request (A2b); the other 20 are the 2026-12-07 answers, replayed because their requests did not change.",
    "commit": "c9fb233"
+  },
+  {
+   "date": "2026-12-16",
+   "answers": 12,
+   "cost_usd": 0.059754,
+   "note": "D1 fill: MSB-1 gained the ground-fault line (its 4 requests re-asked) and the SAMPLE sheets ALT-A and ALT-B were checked for the first time (equivalents step and the t1 substitute offer); the other 22 answers are replayed unchanged.",
+   "commit": "83a3b59"
   }
  ]
 }
