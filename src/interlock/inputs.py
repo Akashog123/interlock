@@ -8,7 +8,15 @@ from typing import Any
 
 from interlock import docs, evidence, submittal, units
 from interlock.paths import InputError, resolve_doc
-from interlock.schema import PARAMS, Cite, LeadTime, Link, PackageRecord, Requirement
+from interlock.schema import (
+    CURRENCIES,
+    PARAMS,
+    Cite,
+    LeadTime,
+    Link,
+    PackageRecord,
+    Requirement,
+)
 
 
 def load(doc: str | Path) -> tuple[str, list[str]]:
@@ -32,9 +40,6 @@ def verify_cite(cite: Cite, value: str | None = None, unit: str | None = None) -
     return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
 
 
-# Currencies accepted by the award rule. A price basis such as USD/lot is not a currency.
-CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK",
-              "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 _CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR", "US$": "USD", "CA$": "CAD", "AU$": "AUD",
                      "NZ$": "NZD", "HK$": "HKD", "SG$": "SGD", "MX$": "MXN", "CN¥": "CNY", "JP¥": "JPY"}
 _LETTER_CURRENCIES = "|".join(re.escape(token) for token in sorted(
