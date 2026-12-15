@@ -24,9 +24,10 @@ export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () =
               <StatusBadge value={row.state} /><span>{row.item}</span><Confidence value={row.confidence} />
             </div>
             <h2>{row.action || 'not computed'}</h2>
-            <div className="grid grid-cols-2 gap-4 min-[1000px]:grid-cols-5">
-              {/* A range, like spare days: at risk means the long-lead date has passed and only the short one is left. */}
-              <Fact label="Submit by">{row.submit_by ? `${row.submit_by} to ${row.order_by_latest}` : 'not computed'}</Fact>
+            <div className="grid grid-cols-2 gap-4 min-[1000px]:grid-cols-6">
+              {/* submit_by = order_by_earliest (long lead). order_by_latest is the short-lead submit date the at-risk action names. */}
+              <Fact label="Submit by (long lead)">{row.submit_by ?? 'not computed'}</Fact>
+              <Fact label="Submit by (short lead)">{row.order_by_latest}</Fact>
               <Fact label="Approve by">{row.approve_by || 'not computed'}</Fact>
               <Fact label="Required on site">{requiredOnSite(row)}</Fact>
               <Fact label="Spare days">{spareDays(row).replace(' spare days', '')}</Fact>
