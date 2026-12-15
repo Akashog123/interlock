@@ -5,5 +5,9 @@
  "date": "2026-12-07",
  "cost_usd": 0.151786,
  "seconds": 174.28133499994874,
- "answers": 26
+ "answers": 26,
+ "updated": "2026-12-15",
+ "updated_answers": 6,
+ "update_cost_usd": 0.022979,
+ "update_note": "The 6 package-ratings answers were re-recorded live after the package name left the request (A2b); the other 20 are the 2026-12-07 answers, replayed because their requests did not change."
 }
