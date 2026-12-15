@@ -65,10 +65,33 @@ def _capture(tmp_path):
     return {f"{site}:{i}": call for site, batch in calls.items() for i, call in enumerate(batch)}
 
 
+def test_package_requests_ignore_name():
+    first, second = Recorder(), Recorder()
+    for kind in PARAMS:
+        submittal._build_package("d", ["p1"], "NAME_A", kind, first, True)
+        submittal._build_package("d", ["p1"], "NAME_B", kind, second, True)
+    assert len(first.calls) == len(PARAMS)
+    assert first.calls == second.calls
+
+
+def test_only_package_requests_moved(tmp_path):
+    # Pre-R1 guard: delete with the Gate 1 re-pin, when test_prompt_freeze covers every part again.
+    calls = _capture(tmp_path)
+    pin = json.loads(PIN.read_text(encoding="utf-8"))
+    parts = {name: _digest(call) for name, call in calls.items()}
+    unexpected = sorted(k for k in parts.keys() | pin["parts"].keys()
+                        if not k.startswith("package:") and parts.get(k) != pin["parts"].get(k))
+    assert not unexpected, f"Changed model requests outside package:*: {unexpected}"
+
+
 def test_prompt_freeze(tmp_path):
     calls = _capture(tmp_path)
     pin = json.loads(PIN.read_text(encoding="utf-8"))
     parts = {name: _digest(call) for name, call in calls.items()}
     moved = sorted(k for k in parts.keys() | pin["parts"].keys() if parts.get(k) != pin["parts"].get(k))
-    assert not moved, f"Changed model requests: {moved} (pydantic {pydantic.VERSION}; pinned under {pin['pydantic']})"
+    # Only package:* is expected to move before the Gate 1 recording and re-pin.
+    assert not moved, (
+        f"Changed model requests: {moved} (only package:* expected before R1; "
+        f"pydantic {pydantic.VERSION}; pinned under {pin['pydantic']})"
+    )
     assert _digest(list(calls.values())) == pin["sha256"]

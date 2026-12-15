@@ -1031,7 +1031,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
     collected: dict[str, list[Candidate]] = {name: [] for name in params}
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
         pending = [pool.submit(copy_context().run, _ask, model, "package", {
-            "package": package_name, "package_type": package_type,
+            "package_type": package_type,
             "parameters": params, "pages": group,
         }, Ratings) for group in _page_groups(pages, section)]
         for future in pending:
