@@ -226,6 +226,8 @@ async def start_run(request: Request) -> JSONResponse:
             raise service.InputError("request must be an object")
         name, manifest = str(body.get("name", "")), str(body.get("manifest", ""))
         folder = _run_dir(name)
+        if paths.refused(manifest):  # before the repository join below can rewrite "F:x.json" or resolve() runs
+            raise service.InputError("document outside allowed folders")
         if manifest.endswith(".json") and not Path(manifest).is_absolute():
             manifest = str(ROOT / manifest)  # "examples/demo/project.json" means the repository's copy
         manifest_path = Path(service.resolve_doc(manifest)) if manifest.endswith(".json") else None
@@ -631,9 +633,13 @@ async def api_not_found(_: Request) -> JSONResponse:
 async def spa(request: Request) -> Response:
     """The built UI; any non-API path returns index.html so client routes reload."""
     rel = request.path_params.get("path", "")
-    target = (DIST / rel).resolve()
-    if rel and target.is_file() and target.is_relative_to(DIST.resolve()):
-        return FileResponse(target)
+    # R9: the path comes from the URL, so a page the user visits can ask for /%5C%5Chost%5Cshare. Refuse it on
+    # its spelling and require a lexical child of DIST before resolve() or is_file() can open an SMB connection.
+    joined = DIST / rel
+    if rel and not paths.refused(rel) and joined.is_relative_to(DIST):
+        target = joined.resolve()
+        if target.is_relative_to(DIST.resolve()) and target.is_file():
+            return FileResponse(target)
     index = DIST / "index.html"
     if index.exists():
         return FileResponse(index)

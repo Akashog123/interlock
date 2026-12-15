@@ -15,7 +15,7 @@ from pathlib import Path, PureWindowsPath
 from pydantic import ValidationError
 
 from interlock import config, docs, recovery
-from interlock.paths import PACKAGE_NAME, InputError, input_roots, inside
+from interlock.paths import PACKAGE_NAME, InputError, input_roots, inside, refused
 from interlock.paths import folder as manifest_folder
 from interlock.schema import (
     CONFIDENCE,
@@ -71,12 +71,9 @@ def resolve_dir(path: str | Path) -> Path:
     Same rule and texts as paths.resolve_dir (K1 §3.5, A3b); this copy goes when A3b lands on this branch."""
     if not isinstance(path, (str, Path)) or not str(path).strip():
         raise InputError("folder not found")
-    # A UNC or device path is refused before anything opens it (resolving one on Windows contacts the host).
-    if docs.foreign_absolute(path) or PureWindowsPath(str(path)).drive.startswith(("\\\\", "//")):
+    if refused(path):  # UNC, device or drive-relative: refused before anything opens it
         raise _outside()
     candidate = docs.doc_path(path)
-    if candidate.drive and not candidate.is_absolute():  # "C:lib" is relative to another drive's folder
-        raise _outside()
     current = manifest_folder.get()
     try:
         resolved = (candidate if candidate.is_absolute() else (current or Path.cwd()) / candidate).resolve()
