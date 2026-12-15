@@ -736,6 +736,9 @@ assert.doesNotMatch(heldHtml, /<h2>Needs a person<\/h2>/)
 assert.match(heldHtml, /Clear these lines before an offer is used\./)
 assert.match(heldHtml, /Offer the plan would use once cleared/)
 assert.match(heldHtml, /Premium \(not confirmed\)/)
+assert.match(heldHtml, /Why an offer was not used/)
+assert.match(heldHtml, /not eligible, late/)
+assert.match(heldHtml, /with the substitute/)
 const firmPlan = structuredClone(decoded.data)
 firmPlan.steps.dates.recovery = {
   state: 'firm', picks: ['t1: air_freight offer 3'], total_premium: 9200, currency: 'USD',
@@ -748,6 +751,9 @@ assert.match(firmHtml, /Chosen offers/)
 assert.doesNotMatch(firmHtml, /Held for a person/)
 assert.doesNotMatch(firmHtml, /Clear these lines before an offer is used/)
 assert.doesNotMatch(firmHtml, /Premium \(not confirmed\)/)
+assert.match(firmHtml, /Why an offer was not used/)
+assert.match(firmHtml, /not eligible, quote missing/)
+assert.match(firmHtml, /with the air freight/)
 const quietFirm = structuredClone(decoded.data)
 quietFirm.steps.dates.recovery = {
   state: 'firm', picks: [], total_premium: null, currency: null,
@@ -756,6 +762,24 @@ quietFirm.steps.dates.recovery = {
 const quietFirmHtml = render(Schedule, { run: quietFirm, onRetry() {} })
 assert.doesNotMatch(quietFirmHtml, /Firm: every chosen offer has a quoted price\./)
 assert.match(quietFirmHtml, /Every item is on time/)
+assert.doesNotMatch(quietFirmHtml, /Why an offer was not used/)
+const clearance = structuredClone(decoded.data)
+clearance.steps.dates.recovery = {
+  state: 'needs_human', picks: ['t1: expedite offer 2'], total_premium: 24000, currency: 'USD',
+  lines: [
+    'Supplier: confirm the 34-week expedite for t1 at USD 24,000 (ours_t1_expedite.pdf p1), valid until 2026-12-31',
+    't1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE',
+  ],
+  open_items: ['Engineer: clear R014, fault duty screen t1->msb1 on t1 before paying for the expedite: the dates assume 1 resubmittal round'],
+  confidence: 0.95,
+}
+const clearanceHtml = render(Schedule, { run: clearance, onRetry() {} })
+assert.match(clearanceHtml, /confirm the 30-week lead time/)
+assert.match(clearanceHtml, /with the expedite/)
+assert.match(clearanceHtml, /confirm the 34-week expedite/)
+assert.doesNotMatch(clearanceHtml, /confirm the 30-week lead time\.[^<]*with the expedite/)
+assert.match(clearanceHtml, /not eligible, fault_duty/)
+assert.match(clearanceHtml, /Engineer: clear R014, fault duty screen t1-(?:>|&gt;)msb1/)
 const evidencePayload = structuredClone(decoded.data)
 evidencePayload.steps.recovery_sub_2_check = structuredClone(evidencePayload.steps.submittal_ours_t1_submittal_rev0)
 const strayScreen = structuredClone(evidencePayload.steps.interfaces.results[0])

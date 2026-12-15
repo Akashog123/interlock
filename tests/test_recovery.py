@@ -263,6 +263,70 @@ def test_service_validity_quote_must_print_the_date(tmp_path, monkeypatch):
     assert not any("validity date not quoted" in line for line in honest.recovery.lines)
 
 
+def test_expedite_on_open_findings_keeps_the_pick_and_asks_the_engineer():
+    items = [item().model_copy(update={"open_findings": ["R014", "R015"]})]
+    offers = [offer({"premium": 10000})]
+    results = dates.date_consequence(items, TODAY)
+    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True))
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    assert plan.state == "needs_human" and plan.confidence == CONFIDENCE["award_needs_human"]
+    assert plan.picks == ["T1: expedite offer 1"] and plan.total_premium == 10000
+    assert plan.open_items == [
+        "Engineer: clear R014, R015 on T1 before paying for the expedite: the dates assume 1 resubmittal round"]
+    assert ("T1: premium USD 10,000 vs liquidated damages USD 500/day × 35 days avoided = USD 17,500 "
+            "(contract p9)") in plan.lines
+
+
+def test_open_findings_use_plural_rounds():
+    items = [item().model_copy(update={"open_findings": ["R1"], "resubmittal_cycles": 2})]
+    offers = [offer({"premium": 4000, "kind": "air_freight"})]
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)
+    assert plan.state == "needs_human"
+    assert plan.picks == ["T1: air_freight offer 1"] and plan.total_premium == 4000
+    assert plan.open_items == [
+        "Engineer: clear R1 on T1 before paying for the air freight: the dates assume 2 resubmittal rounds"]
+
+
+def test_open_findings_with_zero_resubmittal_rounds_omit_the_dates_clause():
+    items = [item().model_copy(update={"open_findings": ["R1"], "resubmittal_cycles": 0})]
+    offers = [offer({"premium": 4000})]
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)
+    assert plan.state == "needs_human" and plan.picks == ["T1: expedite offer 1"]
+    assert plan.open_items == ["Engineer: clear R1 on T1 before paying for the expedite"]
+
+
+def test_quoted_expedite_without_open_findings_stays_firm():
+    items, offers, _, _ = scenario({"offers": [{"premium": 10000}]})
+    assert items[0].open_findings == []
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)
+    assert plan.state == "firm" and plan.picks == ["T1: expedite offer 1"] and plan.open_items == []
+    assert plan.confidence == CONFIDENCE["recovery_firm"]
+
+
+def test_substitute_pick_on_open_findings_keeps_only_the_confirm_item():
+    case = next(c for c in CASES if c["name"].startswith("substitute that complies and passes"))
+    items, offers, findings, screens = scenario(case)
+    items = [row.model_copy(update={"open_findings": ["R014", "R015"], "resubmittal_cycles": 2}) for row in items]
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens)
+    assert plan.picks == ["T1: substitute offer 2"] and plan.state == "needs_human"
+    assert plan.open_items == [(
+        "Supplier: confirm the substitute for T1 complies (R7, fault_duty:T1->MSB1): those verdicts "
+        "were supplied with the offer, not decided here")]
+
+
+def test_engineer_line_is_only_on_the_expedite_beside_a_substitute():
+    items = [item("T1").model_copy(update={"open_findings": ["R014"]}),
+             item("G1").model_copy(update={"open_findings": ["R9"]})]
+    offers = [offer({"kind": "substitute", "premium": 5000, "findings": ["R7"],
+                     "screens": ["fault_duty:T1->MSB1"]}),
+              offer({"item": "G1", "premium": 3000})]
+    findings, screens = [finding("R7", "complies", 0.95)], [screen("fault_duty:T1->MSB1", "PASS")]
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens)
+    assert plan.picks == ["T1: substitute offer 1", "G1: expedite offer 2"]
+    assert [text for text in plan.open_items if text.startswith("Engineer: clear ")] == [
+        "Engineer: clear R9 on G1 before paying for the expedite: the dates assume 1 resubmittal round"]
+
+
 def test_substitute_pick_names_the_supplied_verdicts():
     case = next(c for c in CASES if c["name"].startswith("substitute that complies and passes"))
     items, offers, findings, screens = scenario(case)

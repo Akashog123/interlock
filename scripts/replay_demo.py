@@ -3,8 +3,8 @@
 The model identity used for the recording (provider, model, effort) is read from
 examples/demo/recorded_cache/RECORDING.json, because recorded answers are keyed on it.
 Requests contain no machine paths, so the recording replays in any checkout or container.
-A replay that needed an answer the recording does not have fails: re-record with
-scripts/record_demo.py after changing prompts or extraction.
+A replay that needed an answer the recording does not have fails: fill the recording with
+scripts/record_demo.py (only the missing answers go live) after changing prompts, extraction or documents.
 """
 from __future__ import annotations
 
@@ -26,6 +26,19 @@ def recording_settings(cache: str | Path, metadata: dict) -> dict[str, str]:
             "INTERLOCK_PROVIDER": metadata["provider"], "INTERLOCK_MODEL": metadata["model"],
             "INTERLOCK_EFFORT": metadata["effort"],
             "INTERLOCK_REASONING_EFFORT": metadata.get("reasoning_effort") or ""}
+
+
+def banner(meta: dict) -> str:
+    """Name the model, the first recording and every later fill (K1 R10: never a single date)."""
+    updates = meta.get("updates") or []
+    fills = ", with later fills listed in RECORDING.json" if updates else ""
+    cost = meta.get("cost_usd")
+    spent = f"cost USD {cost:.3f}" if cost is not None else "had an unknown cost"  # null: cost_known was false
+    lines = [(f"Recording: {meta['provider']} / {meta['model']} (effort {meta['effort']}), recorded {meta['date']}"
+              f"{fills}; the first recording {spent} in {meta['seconds']:.0f} s.")]
+    lines += [f"  fill {u['date']}: {u['answers']} answers, "
+              + (f"USD {u['cost_usd']:.3f}." if u.get("cost_usd") is not None else "cost unknown.") for u in updates]
+    return "\n".join(lines)
 
 
 def main() -> int:
@@ -50,8 +63,7 @@ def main() -> int:
         print(f"{meta_path.name} is missing in {CACHE}; re-record with scripts/record_demo.py.", flush=True)
         return 2
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    print(f"Recording: {meta['provider']} / {meta['model']} (effort {meta['effort']}), {meta['date']}; "
-          f"live run cost USD {meta['cost_usd']:.3f} in {meta['seconds']:.0f} s.", flush=True)
+    print(banner(meta), flush=True)
     env = {**os.environ, **recording_settings(CACHE, meta),
            # The installed CLI needs the repository-only grader for the per-run scorecard.
            "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
@@ -72,7 +84,7 @@ def main() -> int:
                 stale.append(f.name)
         if stale:
             print("The recording is stale: these steps needed answers it does not have: "
-                  + ", ".join(stale) + ". Re-record with scripts/record_demo.py.", flush=True)
+                  + ", ".join(stale) + ". Fill the recording with scripts/record_demo.py.", flush=True)
             return 3
         return subprocess.run(
             [sys.executable, "eval/scorecard.py", "--gold", "eval/gold/ours_demo",

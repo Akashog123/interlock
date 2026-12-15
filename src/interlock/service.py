@@ -652,7 +652,9 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                                  _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
             # Name each failing finding and screen on a plan a person must review. A firm plan carries no
             # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
-            if evidence and plan.state == "needs_human":
+            # A plan held only so open findings clear before a paid pick is the same case: the loss stays in the lines.
+            owed = [text for text in plan.open_items if not text.startswith(recovery.CLEARANCE)]
+            if evidence and plan.state == "needs_human" and owed:
                 for n, offer in enumerate(offers, 1):
                     if offer.kind != "substitute" or n not in evidence:
                         continue
@@ -1062,10 +1064,15 @@ def _validate_project_manifest(config: dict, uploaded_docs: list[object] | None 
         _manifest_adjustments(bid, f"bid {index}")
 
 
+LOCAL_DISCOVERY = "discovery needs a local manifest"
+
+
 def validate_manifest(config: object) -> None:
     """Validate a UI manifest, whose document fields have been checked against the project's uploads."""
     if not isinstance(config, dict):
         raise InputError("manifest must be an object")
+    if "equivalents" in config:  # K1 §3.8: until a library can live inside a project's uploads
+        raise InputError(LOCAL_DISCOVERY)
     _validate_project_manifest(config, uploaded_docs=manifest_docs(config))
 
 
@@ -1093,6 +1100,21 @@ def _claim_folder(dest: Path) -> Path:
             claim.unlink(missing_ok=True)  # left by a crashed run
     raise InputError(f"another run is writing to this output folder; wait for it or choose another folder "
                      f"(a crashed run's claim, {RUN_CLAIM}, expires after {RUN_CLAIM_STALE_SECONDS // 3600} h)")
+
+
+def _library_within(library: str, root: Path) -> Path:
+    """The equivalents library: a folder strictly beneath the manifest's folder after links are resolved.
+    manifest.library_path has already refused drives, roots, UNC and parent steps on the spelling."""
+    base = root.resolve()
+    try:
+        folder = (base / library).resolve()
+    except (OSError, ValueError):
+        raise InputError("folder not found") from None
+    if folder == base or not folder.is_relative_to(base):
+        raise InputError("folder outside allowed folders")
+    if not folder.is_dir():
+        raise InputError("folder not found")
+    return folder
 
 
 class _Project:
@@ -1439,6 +1461,28 @@ class _Project:
         if self.combined is not None:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")
             self.summary["paths"].append(str(self.dest / "changes.json"))
+
+    def equivalents(self) -> None:
+        """Discovery (K1 §3.8): check each library sheet as if it were the package's submittal, against the
+        other current packages. Reads project state and writes none; saved as equivalents.json."""
+        if "equivalents" not in self.config:
+            return
+        assert self.manifest is not None
+        name, library = self.config["equivalents"]["package"], self.config["equivalents"]["library"]
+        if not self.requirements.get(name):
+            self.skip("equivalents", "find_equivalents", f"no requirements for package {name}")
+            return
+        try:
+            folder = _library_within(library, self.manifest.parent)
+        except InputError as exc:
+            self.skip("equivalents", "find_equivalents", str(exc))
+            return
+        self.save("equivalents", find_equivalents(
+            self.requirements[name], str(folder), name, self.definitions[name]["type"],
+            connected=[p for p in self.packages if p.package != name], links=self.links,
+            series_forbidden=self.config.get("series_forbidden", False), iec=self.config.get("iec", False),
+            # Relative to the manifest folder: resolved by the paths.folder context run_project holds.
+            exclude_docs=discovery.incumbent_docs(self.config, name)))
 
     def spec_revision_gaps(self, name: str, doc: str, revision: ChangeResult) -> list[str]:
         """Turn substantive spec edits into review items for bids checked against the original issue."""
@@ -1859,6 +1903,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allow
         project.packages_step()
         project.interfaces()
         project.changes()
+        project.equivalents()
         project.bids()
         project.dates()
     except Exception as exc:

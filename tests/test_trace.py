@@ -42,7 +42,9 @@ def test_demo_run_trace_links_every_model_call_to_its_tool_call(tmp_path, replay
     models = [r for r in records if r["kind"] == "model"]
     assert {r["tool"] for r in tools.values()} >= {"extract_requirements", "check_submittal", "check_interfaces",
                                                    "check_changes", "level_bids", "date_consequence"}
-    assert len(models) == replay["answers"] and all(r["cached"] for r in models)
+    # "calls" counts model invocations in an offline replay (record_demo.py); "answers" counts unique files,
+    # and the substitute check re-reads a document the equivalents step already read (K1 3.8).
+    assert len(models) == replay["calls"] and all(r["cached"] for r in models)
     assert all(r["call_id"] in tools for r in models), "a model call lost its tool call (worker thread?)"
     # Each saved output points at its tool record.
     extract = json.loads((tmp_path / "out" / "extract.json").read_text(encoding="utf-8"))

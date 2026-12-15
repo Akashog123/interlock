@@ -33,6 +33,7 @@ from interlock.schema import (
 
 # ponytail: brute force over one offer per late item; above this many combinations a person compares.
 MAX_COMBINATIONS = 4096
+CLEARANCE = "Engineer: clear "
 OfferEvidence = dict[int, tuple[list[Finding], list[InterfaceResult]]]
 
 
@@ -217,6 +218,22 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
     open_items += [f"{offer.party.capitalize()}: please confirm a firm price for the "
                    f"{offer.kind.replace('_', ' ')} for {offer.item}; the plan uses a buyer estimate"
                    for offer in estimates]
+    # A quoted pick's dates hold only if open findings clear in the rounds date_consequence assumed
+    # (dates.py: resubmittal_cycles while findings are open). A substitute already has its confirm item.
+    for _, offer, _ in chosen:
+        if offer.kind == "substitute":
+            continue
+        dated = schedule[offer.item]
+        if not dated.open_findings:
+            continue
+        rounds = dated.resubmittal_cycles
+        line = (f"{CLEARANCE}{dates._finding_ids(dated.open_findings)} on {offer.item} before paying for the "
+                f"{offer.kind.replace('_', ' ')}")
+        if rounds == 0:
+            open_items.append(line)
+            continue
+        noun = "round" if rounds == 1 else "rounds"
+        open_items.append(f"{line}: the dates assume {rounds} resubmittal {noun}")
     firm = not open_items
     return RecoveryPlan(
         state="firm" if firm else "needs_human", picks=[_label(offer, number) for number, offer, _ in chosen],

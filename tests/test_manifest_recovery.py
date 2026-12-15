@@ -141,7 +141,16 @@ def run(folder, monkeypatch, config, case):
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_manifest_recovery_cases(tmp_path, monkeypatch, case):
-    case = {**case, "requirements": list(case.get("findings", {}))}
+    # cases.json:58 "substitute with nothing checked" and :61 "substitute names a finding that was not
+    # supplied" name no incumbent findings. With no requirements the submittal is skipped, and that
+    # unfinished check is an open finding on the paid pick. Give the incumbent those ids as complying;
+    # the substitute still does not satisfy them, which is what the case is about.
+    requirements = list(case.get("findings", {}))
+    if not requirements:
+        requirements = [rid for offer in case["offers"] for rid in offer.get("findings", [])]
+    if not requirements and any(offer.get("kind") == "substitute" for offer in case["offers"]):
+        requirements = ["R0"]
+    case = {**case, "requirements": requirements}
     config = make_config(tmp_path, case)
     if config["offers"][0]["item"] == "X9":
         # The planner ignores unknown items. A manifest must declare even this unused item.
@@ -155,6 +164,28 @@ def test_manifest_recovery_cases(tmp_path, monkeypatch, case):
     expected = case["expect"]
     assert (plan["state"], plan["picks"], plan["total_premium"]) == (
         expected["state"], expected["picks"], expected["total"]), plan
+    if case["name"] == "substitute with nothing checked":
+        assert any("not eligible" in line and "R0 was not checked" in line for line in plan["lines"]), plan["lines"]
+    if case["name"] == "substitute names a finding that was not supplied":
+        assert any("not eligible" in line and "R9 was not checked" in line for line in plan["lines"]), plan["lines"]
+
+
+def test_clearance_does_not_hide_a_failing_substitute_screen(tmp_path, monkeypatch):
+    """Held by an Engineer clearance line and a buyer estimate, the substitute screen stays visible."""
+    case = {"items": [{"item": "T1"}, {"item": "G1"}],
+            "offers": [{"item": "G1", "premium": 10000, "basis": "estimate"},
+                       {"kind": "substitute", "premium": 5000, "findings": ["R7"], "screens": [KEY]}],
+            "findings": {"R7": ("complies", 0.95)}, "screens": {KEY: "INVESTIGATE"},
+            "requirements": ["R7"]}
+    config = make_config(tmp_path, case)
+    # G1 is declared and never checked, so the paid expedite carries the Engineer line.
+    config["packages"].append({"name": "G1", "type": "generator", "spec_section": "Generator",
+                                "submittal": page(tmp_path, "current_G1", RATING)})
+    plan = run(tmp_path, monkeypatch, config, case)
+    assert any(text.startswith("Engineer: clear ") and " on G1 before paying for the expedite" in text
+               for text in plan["open_items"]), plan["open_items"]
+    assert any("buyer estimate" in text for text in plan["open_items"]), plan["open_items"]
+    assert any(f"{KEY} is INVESTIGATE" in text for text in plan["open_items"]), plan["open_items"]
 
 
 @pytest.mark.parametrize("verdict", ["deviates", "missing", "complies"])

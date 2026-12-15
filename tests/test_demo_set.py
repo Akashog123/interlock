@@ -5,13 +5,17 @@ import json
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pymupdf
 import pytest
 
 from examples import make_demo
-from interlock import changes, docs, evidence, interfaces, leveling, units
+from interlock import changes, docs, evidence, interfaces, leveling, service, units
+from interlock.manifest import manifest_ld, manifest_offer
+from interlock.paths import folder as manifest_folder
 from interlock.schema import (
     PARAMS,
     Bid,
@@ -43,6 +47,16 @@ def demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, d
     return folder, gold, {path.stem: docs.load(path) for path in folder.glob("*.pdf")}
 
 
+@contextmanager
+def docs_folder(path: Path) -> Iterator[None]:
+    """Run a check with the manifest folder set, as run_project does."""
+    token = manifest_folder.set(path)
+    try:
+        yield
+    finally:
+        manifest_folder.reset(token)
+
+
 def checked(raw: dict, pages: dict[str, list[str]], value: str | None = None,
             unit: str | None = None) -> Cite:
     """Require the saved page to be right; a corrected citation is a label error."""
@@ -71,7 +85,15 @@ def test_files_text_layers_and_reproducibility(demo: tuple, tmp_path: Path) -> N
             else:
                 assert make_demo.HEADER in text
                 assert f"Page {number} of {len(texts)}" in text
-    before = {path: path.read_bytes() for base in (folder, gold) for path in base.iterdir()}
+    # Every generated file, the offer letters in offers/ and the PO excerpt in contract/ included
+    # (rglob: iterdir would yield the folders themselves).
+    before = {path: path.read_bytes() for base in (folder, gold) for path in base.rglob("*") if path.is_file()}
+    side = (make_demo.OFFER_DOC, make_demo.EXPEDITE_DOC, make_demo.PO_DOC)
+    assert {p.relative_to(folder).as_posix() for p in before if p.is_relative_to(folder)} == {
+        *(f"{doc}.pdf" for doc in pages), "project.json", *side}
+    for doc in side:  # one page each, marked as a SAMPLE like every other demo document
+        [text] = docs.load(folder / doc)
+        assert make_demo.HEADER in text and "Page 1 of 1" in text
     make_demo.generate(tmp_path)
     assert all(path.read_bytes() == content for path, content in before.items())
     for path, content in before.items():
@@ -141,7 +163,7 @@ def test_spec_edge_cases_and_complete_findings(demo: tuple) -> None:
 def test_interface_hand_cases_with_pdf_evidence(demo: tuple, revision: str) -> None:
     _, gold, pages = demo
     cases = [case for case in jsonl(gold / "interfaces.jsonl") if case["id"].startswith(revision)]
-    assert len(cases) == 3
+    assert len(cases) == 4
     for case in cases:
         packages = []
         for name, raw in case["inputs"].items():
@@ -167,6 +189,9 @@ def test_interface_hand_cases_with_pdf_evidence(demo: tuple, revision: str) -> N
             assert ("6.25" if revision == "rev0" else "5.75 x 0.925 = 5.3188") in output.calc
         if case["rule"] == "secondary_protection":
             assert "3608.4" in output.calc and "4510.5" in output.calc
+        if case["rule"] == "ground_fault":
+            # 4000 A main, 480 V, 277 V to ground: protection is required, and MSB-1 states it (K1 4.2(1)).
+            assert output.calc.endswith("ground-fault protection provided") and not output.needs
         assert not any(word in output.model_dump_json().lower() for word in ("unsafe", "fails", "violation", "non-compliant"))
 
 
@@ -227,6 +252,44 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
                                   "lead_time_quote": "Lead time: 30 to 38 weeks", "review_page": 1,
                                   "review_quote": "Review cycle: 21 days"}]
     assert manifest["as_of"] == "2026-12-01"
+    # K1 §3.1 keys (D1). The schedule CSV is B5's committed file: it must need t1 on the date typed above.
+    assert manifest["schedule"] == "ours_schedule.csv"
+    assert (ROOT / "examples/demo/ours_schedule.csv").read_text(encoding="utf-8").splitlines() == [
+        "activity,need_by,item", "Energise main switchboard MSB-1,2027-09-20,t1"]
+    assert manifest["equivalents"] == {"package": "t1", "library": "library"}
+    offer, expedite = manifest["offers"]  # the substitute stays offer 1 (step recovery_sub_1_*)
+    assert (ROOT / "examples/demo" / offer["substitute_doc"]).is_file()  # B5's committed SAMPLE sheet
+    assert (offer["item"], offer["kind"], offer["doc"]) == ("t1", "substitute", make_demo.OFFER_DOC)
+    # Not the incumbent's submittal, a revision of it, or the spec (K1 R6.3).
+    assert offer["substitute_doc"] == "library/sample_t1_alt_b.pdf" and offer["substitute_doc"] not in paths
+    assert (expedite["item"], expedite["kind"], expedite["party"], expedite["doc"]) == (
+        "t1", "expedite", "supplier", make_demo.EXPEDITE_DOC)
+    assert not {"substitute_doc", "substitute_findings", "substitute_screens"} & expedite.keys()  # K1 R6.5
+    # A quoted premium needs no buyer approval: a forged quote must drop the offer, not fall back to an estimate.
+    assert "approved_by" not in expedite and "approved_on" not in expedite
+    for row, name in ((offer, "ours_t1_substitute"), (expedite, "ours_t1_expedite")):
+        letter = {name: docs.load(folder / row["doc"])}
+        for key, value in (("lead_time", row["lead_time_weeks_min"]), ("lead_time", row["lead_time_weeks_max"]),
+                           ("premium", row["premium"])):
+            checked({"doc": name, "page": row[f"{key}_page"], "quote": row[f"{key}_quote"]}, letter, str(value))
+        checked({"doc": name, "page": row["valid_page"], "quote": row["valid_quote"]}, letter)
+    assert "15 January 2027" in offer["valid_quote"] and offer["valid_until"] == "2027-01-15"
+    assert "31 December 2026" in expedite["valid_quote"] and expedite["valid_until"] == "2026-12-31"
+    # The damages rate is the purchase-order excerpt's, no longer restated in the substitute letter.
+    ld = manifest["ld_per_day"]
+    assert ld["doc"] == make_demo.PO_DOC and ld["value"] == 2500 and ld["currency"] == "USD"
+    assert ld["quote"] == make_demo.LD_QUOTE
+    assert "damages" not in " ".join(docs.load(folder / offer["doc"])).lower()
+    checked({"doc": "ours_po_excerpt", "page": ld["page"], "quote": ld["quote"]},
+            {"ours_po_excerpt": docs.load(folder / ld["doc"])})
+    with docs_folder(folder):  # the checks run_project applies, with the manifest's relative paths
+        for row in (offer, expedite):
+            again = service._check_offer(manifest_offer(row))
+            assert again.lead_time_cite.verified and again.premium_cite and again.premium_cite.verified
+            assert again.valid_cite and again.valid_cite.verified
+        damages = service._check_ld(manifest_ld(ld))
+    assert damages and damages.cite and damages.cite.verified
+    assert make_demo.GFP_LINE in pages["ours_msb1_submittal"][0]
     for bid in manifest["bids"]["bids"]:
         checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))
         # Each bid's lead time is printed on its page: both week numbers are in the quote.
