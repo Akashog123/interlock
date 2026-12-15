@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from openai import APITimeoutError, RateLimitError
@@ -632,6 +633,19 @@ def test_no_model_configuration_is_a_structured_error(monkeypatch: pytest.Monkey
     assert result.coverage.unaccounted
 
 
+def test_offline_miss_is_a_structured_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    fake = FakeClient()
+    model = llm.LLM(client=fake)
+    path = document("Provide copper windings and suitable insulation for the specified service.")
+    with patch.object(model, "json", wraps=model.json) as request:
+        result = extract.extract_requirements(path, llm=model)
+    assert result.error == llm.OFFLINE_MISS
+    assert not fake.calls
+    assert result.coverage.unaccounted
+    request.assert_called_once()  # A missing recording cannot be recovered by retrying.
+
+
 def test_no_key_replays_extraction_cache() -> None:
     path = document("Capacity Rating: 500 kVA for the installation described in this specification.")
     first = extract.extract_requirements(path, llm=llm.LLM(client=FakeClient(requirement_response(proposed("Capacity Rating: 500 kVA")))))
@@ -685,7 +699,7 @@ def test_recorded_real_document(monkeypatch: pytest.MonkeyPatch) -> None:
     if not cached.exists():
         pytest.skip("recorded document text is not present")
     result = extract.extract_requirements("ebmud_rfq_2406", 85, 93)
-    if result.error == llm.NO_MODEL:
+    if result.error == llm.OFFLINE_MISS:
         pytest.skip("recorded model responses are not present for this prompt and model")
     print(f"units={result.coverage.units}, accounted={result.coverage.accounted}, "
           f"requirements={len(result.requirements)}, rejected={result.coverage.rejected_quotes}, "

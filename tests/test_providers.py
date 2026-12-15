@@ -15,6 +15,7 @@ import openai
 import pytest
 from google import genai
 from google.genai import errors
+from openai import Timeout
 from pydantic import BaseModel, ValidationError
 
 from interlock import llm
@@ -316,9 +317,12 @@ def test_native_client_settings_and_key_precedence(
     monkeypatch.setattr(target, name, construct)
     assert llm.LLM().json("system", "user", Proposal) == (Proposal(value=7), None)
     key = "test-secret" if primary else provider.upper() + "_API_KEY-secret"
-    expected = {"api_key": key, "base_url": "http://localhost:8000/v1", "max_retries": 0}
+    expected = {"api_key": key, "base_url": "http://localhost:8000/v1",
+                "max_retries": 0, "timeout": Timeout(llm.CLIENT_TIMEOUT_SECONDS, connect=5.0)}
     if provider == "gemini":
-        expected = {"api_key": key, "http_options": {"retry_options": {"attempts": 1}}}
+        expected = {"api_key": key, "http_options": {
+            "retry_options": {"attempts": 1}, "timeout": llm.CLIENT_TIMEOUT_SECONDS * 1000,
+        }}
     assert options == [expected]
     assert key not in Path("logs/llm.jsonl").read_text(encoding="utf-8")
 

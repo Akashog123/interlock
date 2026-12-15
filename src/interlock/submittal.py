@@ -20,6 +20,7 @@ from interlock.llm import LLM
 from interlock.plain import plain as _plain
 from interlock.schema import (
     CONFIDENCE,
+    HANDOFF_CONFIDENCE,
     NEEDS_HUMAN_BELOW,
     PARAMS,
     Cite,
@@ -36,11 +37,6 @@ PROMPTS = Path(__file__).with_name("prompts")
 MODEL_FIELDS = {"id", "quote", "parameter", "kind", "operator", "value", "value_max", "unit", "standard"}
 # Comparison policy: equality allows 0.5% relative difference (printed rounding).
 EQUALITY_TOLERANCE = 0.005
-# Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so its
-# confidence is how often a careful reader also could not decide (label "unclear"). Measured on
-# the labelled sets after the silence rule: 13% (13 of 98 hand-offs, two practice runs and the
-# blind set, each 11-17%). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
-HANDOFF_CONFIDENCE = 0.15
 # Evidence policy: generic procurement wording does not identify a requirement.
 _STOP_WORDS = {"shall", "must", "provide", "provided", "furnish", "furnished", "required", "include",
                "including", "supplier", "contractor", "equipment", "unit", "units", "with", "that",
@@ -1035,7 +1031,7 @@ def _build_package(doc: str, pages: list[str], package_name: str, package_type: 
     collected: dict[str, list[Candidate]] = {name: [] for name in params}
     with ThreadPoolExecutor(max_workers=getattr(model, "concurrency", 1)) as pool:
         pending = [pool.submit(copy_context().run, _ask, model, "package", {
-            "package": package_name, "package_type": package_type,
+            "package_type": package_type,
             "parameters": params, "pages": group,
         }, Ratings) for group in _page_groups(pages, section)]
         for future in pending:

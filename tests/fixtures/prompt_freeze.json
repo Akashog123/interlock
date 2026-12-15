@@ -1,0 +1,24 @@
+{
+  "pinned_at": "provisional-A2a",
+  "pinned_parent": "0bf2ac36d9da5dcf8b1f123021c81e261c57e8b3",
+  "pydantic": "2.14.3",
+  "sha256": "6d090d85c69fdbb3fe53025c91dea7024954351190681eddfafffe675bc07933",
+  "parts": {
+    "package:0": "cc4c394ec540fa7955fc7fd63148bda58bba6744b7431a6a21e69fd3af2cb90c",
+    "package:1": "134ba4400969f55b2c91f978244cd26d32828aaa14d92f78146a2d946228e2ed",
+    "package:2": "315fa02ed47c8b5ca0d27143ef741fce08592ab74d465526733c36dad26b0e10",
+    "package:3": "dae55ba91a06bb4225d34b92db3c124055f9701deeaa2d27158ee66c5b286e33",
+    "package:4": "bcfbcc40c86f26e61c93b7814529b6ccddf221ac5d65af6b77560a4bce99c3e6",
+    "package:5": "65f65bee38e321002ff1de299cea10d5d693be2dd4be8cc697b6678778b67bde",
+    "package:6": "dcc752c7c74b8253de6e709ec93792723d870311fdc1b82077bdbddcafabe7ca",
+    "package:7": "bbff9ab7782b38c1176c471ef444661be57fb3a634b01bee690ab556a355a1c3",
+    "package:8": "dc40f1b4a03bc7850032a301c4ee955a0b581733d0845cc73ccbc9741cd8d4c3",
+    "package:9": "e4ffb534fbcd5ae3a89eab1ad19545ef63f13f05ea68cd1c47b1c9306a201fb0",
+    "package:10": "0c93609b6d33fba6f09395896f7c7c64a863c16afd73a53622fdc9d7a66ad114",
+    "locate:0": "bb8bd05d3b65438c4101403e14c14859e3c5510e88d651e920f5e7e8dbf12086",
+    "locate:1": "71dd967a9ffb552de5a97020eb58d8dcb211e332b485933b9a48ffdca50fc3b4",
+    "judge:0": "e82cf5383f87702092922ed07ce47db1293413a7e5e688defcc05fb390274df2",
+    "judge:1": "4adc8a64d7d9eae9650f6cd003b783e4e126ef9e1062ddf9adcfc27963ec598d",
+    "extract:0": "dd6058fe3f389ae84cef71679b19406ec0a727e6c288c5ed8f207283b2232595"
+  }
+}

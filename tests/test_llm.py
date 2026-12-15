@@ -15,6 +15,7 @@ from openai import (
     BadRequestError,
     InternalServerError,
     RateLimitError,
+    Timeout,
     UnprocessableEntityError,
 )
 from pydantic import BaseModel, Field
@@ -263,10 +264,14 @@ def test_missing_configuration_returns_exact_plain_error(missing: str, monkeypat
     assert not Path("logs").exists()
 
 
+def test_offline_miss_prefix_for_replay_demo() -> None:
+    assert llm.OFFLINE_MISS.startswith("offline cache miss")
+
+
 def test_offline_miss_never_calls_configured_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
     fake = FakeClient()
-    assert llm.LLM(client=fake).json("system", "user", Proposal) == (None, llm.NO_MODEL)
+    assert llm.LLM(client=fake).json("system", "user", Proposal) == (None, llm.OFFLINE_MISS)
     assert not fake.calls
     assert not Path("logs").exists()
 
@@ -302,7 +307,8 @@ def test_dotenv_environment_and_constructor_precedence(monkeypatch: pytest.Monke
     assert model.model == "test-model"
     assert model.cache_dir == Path("file-cache")
     assert model.json("system", "user", Proposal) == (Proposal(value=7), None)
-    assert options == [{"api_key": "file-secret", "base_url": "http://localhost:9000/v1", "max_retries": 0}]
+    assert options == [{"api_key": "file-secret", "base_url": "http://localhost:9000/v1",
+                        "max_retries": 0, "timeout": Timeout(llm.CLIENT_TIMEOUT_SECONDS, connect=5.0)}]
     assert model.run_info("screen").cost_usd == pytest.approx(0.00045)
     explicit = llm.LLM(client=fake, model="explicit-model", cache_dir=Path("explicit-cache"))
     assert explicit.model == "explicit-model" and explicit.cache_dir == Path("explicit-cache")
@@ -424,7 +430,7 @@ def test_corrupt_cache_is_a_miss(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(fake.calls) == 2 and model.cache_hits == 0
     path.write_text('{"text":"{}"}', encoding="utf-8")
     monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
-    assert llm.LLM().json("system", "user", Proposal) == (None, llm.NO_MODEL)
+    assert llm.LLM().json("system", "user", Proposal) == (None, llm.OFFLINE_MISS)
 
 
 @pytest.mark.parametrize("blocked", ["cache", "dotenv"])
