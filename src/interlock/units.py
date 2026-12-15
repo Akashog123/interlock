@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import NamedTuple, TypedDict
+from typing import Literal, NamedTuple, TypedDict
 
 from interlock.docs import norm
 
@@ -23,6 +23,9 @@ class QuantityExtra(TypedDict, total=False):
     phases: float | None
     wires: float | None
     maximum: bool
+    ceiling: Literal["prefix", "postfix"]
+    also_prefix: bool
+    tolerance_span: bool
 
 
 @dataclass
@@ -110,12 +113,24 @@ _DENOMINATORS = {"ton", "square", "sq", "cubic", "linear", "lb", "lbs", "pound",
 NUMBER = r"(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)"  # no exponent; _prepare writes 1.5E6 as a plain decimal
 # Supplier ceiling qualifiers bind only to the immediately following number.
 CEILING_PREFIX = r"(?:\b(?:up\s+to|maximum|not\s+exceeding)\b|\bmax\.|<=|≤)\s*"
+# The same words after the unit ("250 VAC maximum", "600 V max.") are also a ceiling.
+# The word has to be the next token. A comma is a clause break, so it does not count.
+# "max." and a bare "max" are exclusive: "max. to 480" must not backtrack into "max".
+# A range after the word is not a ceiling.
+_POSTFIX_CEILING = re.compile(
+    rf"[ \t]+(?:maximum\b|max(?:\.|\b(?!\.)))(?![ \t]*(?:to\b|-)[ \t]*[+-]?{NUMBER})",
+    re.IGNORECASE,
+)
+# A space in the prepared quote that stands where a line break was. Not a real space.
+_LINE_BREAK = "\u241e"
 _NUMBER_WORDS = {word: str(n) for n, word in enumerate(
     ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"))}
 _UNIT = "(?:" + "|".join(
     re.escape(u).replace(r"\ ", r"\s+")
     for u in sorted((_UNITS.keys() | _ALIASES.keys()) - {"s"}, key=len, reverse=True)
 ) + r")(?![a-z])"
+# A number or unit after the ceiling word, before the clause ends, is a different quantity.
+_FOLLOWING_MEASURE = re.compile(rf"(?<![\w.,])(?:{NUMBER}|{_UNIT})", re.IGNORECASE)
 _TOKEN = re.compile(
     rf"(?<![\w.,])(?P<pm>±|\+/-)?\s*(?P<a>[+-]?{NUMBER})"
     # A hyphen joins number and unit only when the following token is a recognised unit.
@@ -242,9 +257,22 @@ def _quantity(match: re.Match, text: str, wires: bool) -> Quantity:
             return q
         a = converted * factor
     b = _number(match["b"]) * factor if match["b"] else None
+    # "±a to b" names a tolerance span. "±1% to IEC 60076-1" does not: the token
+    # only takes a number after "to". A plain "±x" has no second number.
+    span = bool(match["pm"] and b is not None and match["sep"] and "to" in match["sep"].lower())
     if b is not None and not math.isfinite(b):
         q.reason = "number is ambiguous or not finite"
+    elif span:
+        # Not a value and not an adjustable range. The symmetric band is the same
+        # token gate2 reads, so a requirement taken from this form is not a new value.
+        # Comparison skips anything flagged tolerance_span.
+        q.extra["tolerance_span"] = True
+        q.low, q.high = -abs(a), abs(a)
+        if q.dim == "percent":
+            q.extra["tolerance_pct"] = (q.low, q.high)
+        q.reason = "tolerance has no nominal value"
     elif match["pm"]:
+        # "±5%" is the band around nothing: −5 to 5.
         q.low, q.high = -abs(a), abs(a)
         if q.dim == "percent":
             q.extra["tolerance_pct"] = (q.low, q.high)
@@ -350,56 +378,155 @@ def _plain_exponent(match: re.Match[str]) -> str:
     return plain or "0"
 
 
-def _prepare(text: str) -> str:
-    """Normalise one quote so the token scan and the occurrence spans share a string."""
-    source = _SCI.sub(_plain_exponent, norm(text, lower=False))
+def _apply_sub(source: str, breaks: set[int], pattern: re.Pattern[str] | str,
+               repl: Callable[[re.Match[str]], str] | str, flags: int = 0) -> tuple[str, set[int]]:
+    """Apply one substitution and keep line-break indexes pointed at the same spaces."""
+    regex = pattern if isinstance(pattern, re.Pattern) else re.compile(pattern, flags)
+    parts: list[str] = []
+    moved: set[int] = set()
+    out_at = 0
+    last = 0
+    for match in regex.finditer(source):
+        gap = source[last:match.start()]
+        parts.append(gap)
+        for index in range(last, match.start()):
+            if index in breaks:
+                moved.add(out_at + index - last)
+        out_at += len(gap)
+        replacement = repl(match) if callable(repl) else match.expand(repl)
+        if replacement == match.group(0):
+            for index in range(match.start(), match.end()):
+                if index in breaks:
+                    moved.add(out_at + index - match.start())
+        parts.append(replacement)
+        out_at += len(replacement)
+        last = match.end()
+    tail = source[last:]
+    parts.append(tail)
+    for index in range(last, len(source)):
+        if index in breaks:
+            moved.add(out_at + index - last)
+    return "".join(parts), moved
+
+
+def _prepare_tracked(text: str) -> tuple[str, set[int]]:
+    """Normalise one quote. The set holds spaces that were line breaks."""
+    if _LINE_BREAK in text:
+        # The marker is also a legal character: track no breaks rather than read it as one (gate2 parity).
+        source, breaks = norm(text, lower=False), set[int]()
+    else:
+        marked = norm(text, lower=False, break_mark=_LINE_BREAK)
+        breaks = {index for index, char in enumerate(marked) if char == _LINE_BREAK}
+        source = marked.replace(_LINE_BREAK, " ")
+    source, breaks = _apply_sub(source, breaks, _SCI, _plain_exponent)
     # Mixed fractions such as "2-1/2" or "2 1/2" (proper fraction only) become decimals.
-    source = re.sub(r"\b(\d+)[- ](\d+)/(\d+)\b",
-                    lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0],
-                    source)
+    source, breaks = _apply_sub(
+        source, breaks, r"\b(\d+)[- ](\d+)/(\d+)\b",
+        lambda m: f"{int(m[1]) + int(m[2]) / int(m[3]):g}" if 0 < int(m[2]) < int(m[3]) else m[0])
     # Only a proper fraction directly before % has this meaning (tolerances stay unresolved).
-    source = re.sub(r"\b(plus\s+or\s+minus\s+)?(\d+)/(2|3|4|8)(?=\s*%)",
-                    lambda m: str(int(m[2]) / int(m[3])) if not m[1] and 0 < int(m[2]) < int(m[3]) else m[0],
-                    source, flags=re.IGNORECASE)
-    source = re.sub(rf"\b(plus\s+or\s+)?minus\s+(?={NUMBER})",
-                    lambda m: m[0] if m[1] else "-", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks, r"\b(plus\s+or\s+minus\s+)?(\d+)/(2|3|4|8)(?=\s*%)",
+        lambda m: str(int(m[2]) / int(m[3])) if not m[1] and 0 < int(m[2]) < int(m[3]) else m[0],
+        re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks, rf"\b(plus\s+or\s+)?minus\s+(?={NUMBER})",
+        lambda m: m[0] if m[1] else "-", re.IGNORECASE)
     # Word counts of objects stay words; only recognised units admit number words.
-    source = re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\s+(?={_UNIT})",
-                    lambda m: _NUMBER_WORDS[m[1].lower()] + " ", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks, rf"\b({'|'.join(_NUMBER_WORDS)})\s+(?={_UNIT})",
+        lambda m: _NUMBER_WORDS[m[1].lower()] + " ", re.IGNORECASE)
     # Shop fractions before a unit ("1/2-inch", "3/8-in"); binary denominators only, so "277/480 V"
     # keeps its wye meaning. A hyphen-attached "in" is inches ("1-in high"); a bare "in" is not.
-    source = re.sub(r"(?<![\d/.])(\d+)/(2|4|8|16|32|64)\b(?=\s*-?\s*[a-z\"])",
-                    lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], source,
-                    flags=re.IGNORECASE)
-    source = re.sub(r"(\d)-in\b", r"\1 inch", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks, r"(?<![\d/.])(\d+)/(2|4|8|16|32|64)\b(?=\s*-?\s*[a-z\"])",
+        lambda m: f"{int(m[1]) / int(m[2]):g}" if int(m[1]) < int(m[2]) else m[0], re.IGNORECASE)
+    source, breaks = _apply_sub(source, breaks, r"(\d)-in\b", r"\1 inch", re.IGNORECASE)
     # An inch mark right after a number ('6.0" x 18.0"'; norm turns a curly mark straight), unless the
     # number closes a quotation ('see "Table 3"'): an odd count of quote marks not after a digit opens one.
-    source = re.sub(r'(?<=\d)"(?![\w"])',
-                    lambda m: m[0] if len(re.findall(r'(?<!\d)"', source[:m.start()])) % 2 else " inch", source)
+    source, breaks = _apply_sub(
+        source, breaks, r'(?<=\d)"(?![\w"])',
+        lambda m: m[0] if len(re.findall(r'(?<!\d)"', source[:m.start()])) % 2 else " inch")
     # "65,000 rms symmetrical amperes": the qualifier sits between number and unit. Symmetrical rms
     # is how short-circuit ratings are stated, so it is dropped. "Asymmetrical" is a different
     # quantity and is left in place, so it does not parse and goes to a person.
-    source = re.sub(r"(\d)\s+(?:rms\s+)?(?:symmetrical|sym\.?)?\s*(?:rms\s+)?(?=(?:amperes|ampere|amps|amp|kaic|ka|a)\b)",
-                    r"\1 ", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks,
+        r"(\d)\s+(?:rms\s+)?(?:symmetrical|sym\.?)?\s*(?:rms\s+)?(?=(?:amperes|ampere|amps|amp|kaic|ka|a)\b)",
+        r"\1 ", re.IGNORECASE)
     # Single-letter s is time only in an explicit range, avoiding prose and current qualifiers.
-    source = re.sub(rf"({NUMBER}[ \t]*(?:to|-)[ \t]*{NUMBER})[ \t]+s\b",
-                    r"\1 seconds", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks, rf"({NUMBER}[ \t]*(?:to|-)[ \t]*{NUMBER})[ \t]+s\b", r"\1 seconds", re.IGNORECASE)
     # Dual frequency ratings share a unit on one line; other alternatives remain catalogue choices.
-    source = re.sub(rf"(?<![\w.,])({NUMBER})[ \t]*(?:Hz[ \t]*)?(?:or|&)[ \t]*({NUMBER})[ \t]*Hz\b",
-                    r"\1/\2 Hz", source, flags=re.IGNORECASE)
+    source, breaks = _apply_sub(
+        source, breaks,
+        rf"(?<![\w.,])({NUMBER})[ \t]*(?:Hz[ \t]*)?(?:or|&)[ \t]*({NUMBER})[ \t]*Hz\b",
+        r"\1/\2 Hz", re.IGNORECASE)
     # "12/15/2026 A" is a date, so it stays closed. "480/3/60" has no unit, so it stays
     # closed too. "380/400/415 V" is each voltage. "2000/5 A" has one slash and is closed
     # with the slash rule below.
-    source = _MULTI_SLASH.sub(_slash_list, source)
+    source, breaks = _apply_sub(source, breaks, _MULTI_SLASH, _slash_list)
     # "between 380 and 415 V" is the same printed range as "380 to 415 V".
-    source = _BETWEEN.sub(r"\1 to \2", source)
+    source, breaks = _apply_sub(source, breaks, _BETWEEN, r"\1 to \2")
     # "±0.5 to ±5.0" is the same span as "±0.5 to 5.0". The second sign is not another tolerance.
-    source = re.sub(r"\bto\s*±\s*", "to ", source)
-    return source
+    source, breaks = _apply_sub(source, breaks, r"\bto\s*±\s*", "to ")
+    return source, breaks
 
 
-def _hits_prepared(source: str, base: int = 0) -> list[_Hit]:
+def _prepare(text: str) -> str:
+    """Normalise one quote so the token scan and the occurrence spans share a string."""
+    return _prepare_tracked(text)[0]
+
+
+def _clause_tail(text: str, breaks: set[int], offset: int) -> str:
+    """Text after a ceiling word, through the end of its clause.
+
+    A period before a digit is a decimal point. A comma, semicolon, any other
+    period, or a former line break ends the clause. A comma before the ceiling
+    word never reaches here: the word has to be the next token.
+    """
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "." and index + 1 < len(text) and text[index + 1].isdigit():
+            index += 1
+            continue
+        if char in ".;,":
+            return text[:index]
+        if char == " " and offset + index in breaks:
+            return text[:index]
+        index += 1
+    return text
+
+
+def _postfix_ceiling(after: str, breaks: set[int], offset: int) -> bool:
+    """True when a ceiling word binds to the quantity that just ended at `offset`.
+
+    The word has to follow on the same line, with only spaces between. A number or a
+    unit later in that clause is another quantity, so the word does not describe this one.
+    """
+    matched = _POSTFIX_CEILING.match(after)
+    if matched is None:
+        return False
+    for index, char in enumerate(matched.group(0)):
+        if char == " " and offset + index in breaks:
+            return False
+    tail = _clause_tail(after[matched.end():], breaks, offset + matched.end())
+    return _FOLLOWING_MEASURE.search(tail) is None
+
+
+def _rescan(source: str, breaks: set[int], start: int, end: int, base: int) -> list[_Hit]:
+    """Parse one slice again. Keep line breaks when the slice text does not change."""
+    piece = source[start:end]
+    prepared, piece_breaks = _prepare_tracked(piece)
+    if prepared == piece:
+        piece_breaks = {index - start for index in breaks if start <= index < end}
+    return _hits_prepared(prepared, base + start, piece_breaks)
+
+
+def _hits_prepared(source: str, base: int = 0, breaks: set[int] | None = None) -> list[_Hit]:
     """Token scan over one already prepared string. `base` keeps spans inside the parent quote."""
+    if breaks is None:
+        breaks = set()
     hits: list[_Hit] = []
     previous, previous_end = None, 0
     for match in _TOKEN.finditer(source):
@@ -410,13 +537,22 @@ def _hits_prepared(source: str, base: int = 0) -> list[_Hit]:
             and (match["u2"] or match["u1"] or "").lower() == "w"
         )
         q = _quantity(match, source, wires)
-        if q.value is not None and re.search(CEILING_PREFIX + r"$", source[:match.start()], re.IGNORECASE):
+        prefix = re.search(CEILING_PREFIX + r"$", source[:match.start()], re.IGNORECASE) is not None
+        postfix = _postfix_ceiling(source[match.end():], breaks, match.end())
+        if q.value is not None and (prefix or postfix):
             q.extra["maximum"] = True
+            # A quantity wearing both words counts as postfix. The prefix is kept
+            # so the gate2 ceiling path still sees it.
+            if prefix and postfix:
+                q.extra["ceiling"] = "postfix"
+                q.extra["also_prefix"] = True
+            else:
+                q.extra["ceiling"] = "prefix" if prefix else "postfix"
         if q.reason == "range units have different dimensions" and match["sep"] and {
                 (_unit(match["u1"]) or (0, "", ""))[2], (_unit(match["u2"]) or (0, "", ""))[2]} == {"voltage", "voltage_dc"}:
             # "24 VDC to 120 VAC" names two values (a relay's input and output), not a range.
-            added = (_hits_prepared(_prepare(source[match.start():match.start("sep")]), base + match.start())
-                     + _hits_prepared(_prepare(source[match.start("b"):match.end()]), base + match.start("b")))
+            added = (_rescan(source, breaks, match.start(), match.start("sep"), base)
+                     + _rescan(source, breaks, match.start("b"), match.end(), base))
             hits += added
             previous, previous_end = (added[-1].quantity if added else q), match.end()
             continue
@@ -424,8 +560,8 @@ def _hits_prepared(source: str, base: int = 0) -> list[_Hit]:
                 and norm(match["u1"]) == norm(match["u2"]) and "y" not in match["sep"].lower()):
             # "8.3 kV/14.4 kV": each number carries the same printed unit, so these are two stated
             # voltages. A mixed pair ("4.16 kV/480 V", primary/secondary) stays unresolved.
-            added = (_hits_prepared(_prepare(source[match.start():match.start("sep")]), base + match.start())
-                     + _hits_prepared(_prepare(source[match.start("b"):match.end()]), base + match.start("b")))
+            added = (_rescan(source, breaks, match.start(), match.start("sep"), base)
+                     + _rescan(source, breaks, match.start("b"), match.end(), base))
             hits += added
             previous, previous_end = (added[-1].quantity if added else q), match.end()
             continue
@@ -440,8 +576,8 @@ def _hits_prepared(source: str, base: int = 0) -> list[_Hit]:
 
 def parse(text: str) -> list[Quantity]:
     """Return quantities in order, explaining missing or unsupported input."""
-    source = _prepare(text)
-    found = _hits_prepared(source)
+    source, breaks = _prepare_tracked(text)
+    found = _hits_prepared(source, breaks=breaks)
     return [hit.quantity for hit in found] or [Quantity(text=text, reason=source or "input is empty")]
 
 
@@ -740,7 +876,8 @@ def occurrences(text: str) -> tuple[Occurrence, ...]:
     Page search does not use this list.
     """
     found: list[Occurrence] = []
-    for hit in _hits_prepared(_prepare(text)):
+    source, breaks = _prepare_tracked(text)
+    for hit in _hits_prepared(source, breaks=breaks):
         found.extend(_from_hit(hit))
     return tuple(found)
 

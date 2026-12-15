@@ -435,6 +435,7 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
         return None
     quantity = quantities[0]
     if (req.operator in {"<=", ">="} and quantity.dim == "percent" and quantity.high is not None
+            and not quantity.extra.get("tolerance_span")
             and quantity.reason == "tolerance has no nominal value" and quantity.low == -quantity.high):
         # "Voltage regulation +/- 0.5%" against "2% maximum": the size of a symmetric tolerance is the
         # value compared. An "=" requirement still needs a nominal and goes to a person.
@@ -452,6 +453,7 @@ def _numeric_set(req: Requirement, doc: str, pages: list[str], candidate: Candid
         cite = _checked(candidate.model_copy(update={"value": f"{endpoint:g}", "unit": "Hz"}), doc, pages, ocr=True)
         return required in ratings, "rated for " + " and ".join(f"{v:g}" for v in ratings) + " Hz", cite
     if (req.operator == "range" and quantity.low is not None and quantity.high is not None
+            and not quantity.extra.get("tolerance_span")
             and quantity.reason == "range has no nominal value"):
         assert quantity.unit is not None
         low = units.convert(quantity.low, quantity.unit, target)
@@ -534,6 +536,126 @@ def _other_current_label(req: Requirement, cite: Evidence, page: str) -> str | N
     return None
 
 
+def _tolerance_span(quote: str) -> units.Quantity | None:
+    """The first ± … to <number> quantity in a quote, accepted or rejected."""
+    for quantity in units.parse(quote):
+        if quantity.extra.get("tolerance_span"):
+            return quantity
+    return None
+
+
+def _span_handoff(req: Requirement, doc: str, pages: list[str], candidate: Candidate,
+                  span: units.Quantity) -> Finding:
+    """A tolerance span is not a comparable value. Hand it off before any comparison."""
+    reason = f"the document states a tolerance span ({span.text}); confirm"
+    cite = None
+    for numeric in (True, False):
+        try:
+            cite = _checked(candidate, doc, pages, numeric=numeric, ocr=True)
+            break
+        except ValueError:
+            continue
+    finding = _human(req, doc, reason)
+    return finding if cite is None else finding.model_copy(update={"evidence": cite})
+
+
+def _postfix_ceiling_quantity(cite: Evidence) -> units.Quantity | None:
+    """A postfix ceiling whose converted value matches the cited number.
+
+    Matching uses the same relative tolerance as evidence verification.
+    A quantity that also carries a prefix counts as postfix.
+    """
+    if cite.value is None or not cite.unit:
+        return None
+    try:
+        number = _scalar(cite.value, cite.unit, cite.unit)
+    except ValueError:
+        return None
+    for quantity in units.parse(cite.quote):
+        if quantity.extra.get("ceiling") != "postfix" or quantity.value is None or quantity.unit is None:
+            continue
+        converted = units.convert(quantity.value, quantity.unit, cite.unit)
+        if converted is not None and math.isclose(converted, number, rel_tol=1e-6, abs_tol=0):
+            return quantity
+    return None
+
+
+def _maximum_handoff(req: Requirement, doc: str, cite: Evidence) -> Finding:
+    actual = _scalar(cite.value, cite.unit, req.unit or cite.unit or "")
+    return _human(req, doc, f"the document states a maximum (up to {actual:g}), not the value; confirm").model_copy(
+        update={"evidence": cite})
+
+
+def _finish_numeric(req: Requirement, doc: str, pages: list[str],
+                    found: list[Located],
+                    checked: list[tuple[float, Evidence]],
+                    sets: list[tuple[bool, str, Evidence]],
+                    exceptions: bool, *, include_postfix: bool) -> Finding:
+    """The numeric verdict. `include_postfix` is false for the prefix-only reading."""
+    if exceptions:
+        exception = next(item for item in found if item.in_exceptions_list)
+        cite = _checked(exception, doc, pages, ocr=True)
+        return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
+                       confidence=CONFIDENCE["code_exact"], evidence=cite,
+                       reason="listed in the supplier's exceptions", decided_by="model")
+    if sets:
+        outcomes = {verdict for verdict, _, _ in sets} | {
+            _compare(req, number)[0] for number, _ in checked}
+        if (checked and req.operator == "range") or len(outcomes) > 1:
+            return _human(req, doc, "different candidate ratings need confirmation")
+        complies, reason, cite = sets[0]
+        return Finding(requirement_id=req.id, doc=doc, verdict="complies" if complies else "deviates",
+                       confidence=CONFIDENCE["code_exact"], evidence=cite, reason=reason, decided_by="code")
+    alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
+    different = len({number for number, _ in checked}) > 1
+    maxima = [_is_maximum(cite, include_postfix=include_postfix) for _, cite in checked]
+    if any(maxima) and (not all(maxima) or req.operator != "<="):
+        actual, cite = checked[0]
+        if not all(maxima) or req.operator not in {"=", ">="} or units.parse(f"1 {req.unit}")[0].dim not in {"voltage", "voltage_dc"}:
+            return _human(req, doc, f"the document states a maximum (up to {actual:g}), not the value; confirm").model_copy(
+                update={"evidence": cite})
+        required = _scalar(req.value, req.unit, req.unit or "")
+        if len({required <= number for number, _ in checked}) > 1:
+            return _human(req, doc, f"different candidate values give different answers: {alternatives}")
+        conflict = _unreported_conflict(req, doc, pages, checked, actual)
+        if conflict:
+            return _human(req, doc, conflict).model_copy(update={"evidence": cite})
+        within = required <= actual
+        if within and include_postfix and any(
+                "postfix" in _ceiling_kinds(row, include_postfix=True) for _, row in checked):
+            # A quote cut after "max" still parses as a ceiling. Code does not call that a comply.
+            return _human(req, doc, f"the document states a maximum (up to {actual:g}), not the value; confirm").model_copy(
+                update={"evidence": cite})
+        return Finding(requirement_id=req.id, doc=doc, verdict="complies" if within else "deviates",
+                       confidence=CONFIDENCE["code_exact"], evidence=cite, decided_by="code",
+                       reason=f"equipment rated up to {actual:g}; {required:g} is "
+                       + ("within its rating" if within else "above its rating"))
+    verdicts = {number: _compare(req, number) for number, _ in checked}
+    if len({complies for complies, _ in verdicts.values()}) > 1:
+        # 5.75 % and 8 % against "6 % maximum": which one is supplied decides the answer.
+        return _human(req, doc, f"different candidate values give different answers: {alternatives}")
+    # Every candidate gives the same answer; cite the one closest to the limit.
+    actual, cite = (min if req.operator == ">=" else max if req.operator == "<=" else lambda c, key: c[0])(
+        checked, key=lambda pair: pair[0])
+    complies, comparison = verdicts[actual]
+    required = _scalar(req.value, req.unit, req.unit or "")
+    reason = f"document states {actual:g} {req.unit}; required {comparison} {required:g} {req.unit}"
+    if different:
+        reason += f"; candidates: {alternatives}; all give the same answer, the one closest to the limit is cited"
+    assert cite.unit is not None and req.unit is not None
+    converted = docs.norm(cite.unit) != docs.norm(req.unit)
+    if actual != _scalar(cite.value, cite.unit, req.unit):
+        converted = True
+        reason += "; ground conductor not counted: 3-phase 4-wire means three phase conductors and a neutral"
+    conflict = _unreported_conflict(req, doc, pages, checked, actual)
+    if conflict:
+        return _human(req, doc, conflict).model_copy(update={"evidence": cite})
+    return Finding(requirement_id=req.id, doc=doc,
+                   verdict="complies" if complies else "deviates",
+                   confidence=CONFIDENCE["code_converted" if converted else "code_exact"],
+                   evidence=cite, reason=reason, decided_by="code")
+
+
 def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located]) -> Finding:
     """Reject ambiguity before applying the requirement's operator in code."""
     found = [item for item in items if item.found or item.in_exceptions_list or item.candidates]
@@ -541,6 +663,7 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
         return _missing(req, doc)
     checked = []
     sets = []
+    postfix_cites: list[Evidence] = []
     exceptions = any(item.in_exceptions_list for item in found)
     try:
         if not req.unit:
@@ -550,8 +673,13 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
             if not candidates:
                 raise ValueError("found value has no candidate evidence")
             for candidate in candidates:
+                span = _tolerance_span(candidate.quote)
+                if span is not None:
+                    return _span_handoff(req, doc, pages, candidate, span)
                 compared = None if exceptions else _numeric_set(req, doc, pages, candidate)
                 cite = compared[2] if compared is not None else _checked(candidate, doc, pages, ocr=True)
+                if _postfix_ceiling_quantity(cite) is not None:
+                    postfix_cites.append(cite)
                 if not exceptions and (label := _other_current_label(req, cite, pages[cite.page - 1])):
                     return _human(req, doc, f"the cited value is labelled {label}; confirm the rated current").model_copy(
                         update={"evidence": cite})
@@ -563,63 +691,25 @@ def _numeric(req: Requirement, doc: str, pages: list[str], items: list[Located])
                     # "25 to 65 kA, depending on configuration": the model would choose which end is compared.
                     _not_a_range_end(printed, req.unit or "", cite.quote)
                 checked.append((_wire_count(req, cite.quote, printed), cite))
-        if exceptions:
-            exception = next(item for item in found if item.in_exceptions_list)
-            cite = _checked(exception, doc, pages, ocr=True)
-            return Finding(requirement_id=req.id, doc=doc, verdict="deviates",
-                           confidence=CONFIDENCE["code_exact"], evidence=cite,
-                           reason="listed in the supplier's exceptions", decided_by="model")
-        if sets:
-            outcomes = {verdict for verdict, _, _ in sets} | {
-                _compare(req, number)[0] for number, _ in checked}
-            if (checked and req.operator == "range") or len(outcomes) > 1:
-                return _human(req, doc, "different candidate ratings need confirmation")
-            complies, reason, cite = sets[0]
-            return Finding(requirement_id=req.id, doc=doc, verdict="complies" if complies else "deviates",
-                           confidence=CONFIDENCE["code_exact"], evidence=cite, reason=reason, decided_by="code")
-        alternatives = "; ".join(f"{cite.value} {cite.unit} (page {cite.page})" for _, cite in checked)
-        different = len({number for number, _ in checked}) > 1
-        maxima = [_is_maximum(cite) for _, cite in checked]
-        if any(maxima) and (not all(maxima) or req.operator != "<="):
-            actual, cite = checked[0]
-            if not all(maxima) or req.operator not in {"=", ">="} or units.parse(f"1 {req.unit}")[0].dim not in {"voltage", "voltage_dc"}:
-                return _human(req, doc, f"the document states a maximum (up to {actual:g}), not the value; confirm").model_copy(
-                    update={"evidence": cite})
-            required = _scalar(req.value, req.unit, req.unit)
-            if len({required <= number for number, _ in checked}) > 1:
-                return _human(req, doc, f"different candidate values give different answers: {alternatives}")
-            conflict = _unreported_conflict(req, doc, pages, checked, actual)
-            if conflict:
-                return _human(req, doc, conflict).model_copy(update={"evidence": cite})
-            within = required <= actual
-            return Finding(requirement_id=req.id, doc=doc, verdict="complies" if within else "deviates",
-                           confidence=CONFIDENCE["code_exact"], evidence=cite, decided_by="code",
-                           reason=f"equipment rated up to {actual:g}; {required:g} is "
-                           + ("within its rating" if within else "above its rating"))
-        verdicts = {number: _compare(req, number) for number, _ in checked}
-        if len({complies for complies, _ in verdicts.values()}) > 1:
-            # 5.75 % and 8 % against "6 % maximum": which one is supplied decides the answer.
-            return _human(req, doc, f"different candidate values give different answers: {alternatives}")
-        # Every candidate gives the same answer; cite the one closest to the limit.
-        actual, cite = (min if req.operator == ">=" else max if req.operator == "<=" else lambda c, key: c[0])(
-            checked, key=lambda pair: pair[0])
-        complies, comparison = verdicts[actual]
-        required = _scalar(req.value, req.unit, req.unit or "")
-        reason = f"document states {actual:g} {req.unit}; required {comparison} {required:g} {req.unit}"
-        if different:
-            reason += f"; candidates: {alternatives}; all give the same answer, the one closest to the limit is cited"
-        assert cite.unit is not None and req.unit is not None
-        converted = docs.norm(cite.unit) != docs.norm(req.unit)
-        if actual != _scalar(cite.value, cite.unit, req.unit):
-            converted = True
-            reason += "; ground conductor not counted: 3-phase 4-wire means three phase conductors and a neutral"
-        conflict = _unreported_conflict(req, doc, pages, checked, actual)
-        if conflict:
-            return _human(req, doc, conflict).model_copy(update={"evidence": cite})
-        return Finding(requirement_id=req.id, doc=doc,
-                       verdict="complies" if complies else "deviates",
-                       confidence=CONFIDENCE["code_converted" if converted else "code_exact"],
-                       evidence=cite, reason=reason, decided_by="code")
+        if postfix_cites and not exceptions:
+            # The prefix-only reading is the gate2 verdict. A postfix may change it
+            # only by handing the row to a person. When both readings agree, that
+            # verdict stands: a ceiling above the requirement still deviates, and a
+            # limit the plain reading already meets still complies.
+            gate = _finish_numeric(req, doc, pages, found, checked, sets, exceptions, include_postfix=False)
+            if gate.verdict == "needs_human":
+                return gate
+            full = _finish_numeric(req, doc, pages, found, checked, sets, exceptions, include_postfix=True)
+            cites = [cite for _, cite in checked] + [cite for _, _, cite in sets]
+            kinds: set[str] = set()
+            for cite in cites:
+                kinds |= _ceiling_kinds(cite, include_postfix=True)
+            both_kinds = "prefix" in kinds and "postfix" in kinds
+            set_cleared = bool(sets) and gate.verdict == "complies"
+            if both_kinds or set_cleared or gate.verdict != full.verdict:
+                return _maximum_handoff(req, doc, postfix_cites[0])
+            return full if gate.verdict == "deviates" else gate
+        return _finish_numeric(req, doc, pages, found, checked, sets, exceptions, include_postfix=True)
     except ValueError as exc:
         return _human(req, doc, str(exc))
 
@@ -972,13 +1062,44 @@ def _with_page_scan(name: str, values: list[PackageValue], doc: str, pages: list
     return values or scanned[:1]
 
 
-def _is_maximum(cite: Evidence) -> bool:
-    """Read the ceiling from the verified quote, even when the model proposes a bare number."""
+def _cited_ceilings(cite: Evidence, *, include_postfix: bool = True) -> list[units.Quantity]:
+    """Ceiling quantities in the verified quote whose value is the cited number.
+
+    A prefix matches with exact equality, which is the gate2 test. A postfix matches
+    with the same relative tolerance evidence verification uses. A quantity that is
+    both is a prefix for this test when postfixes are ignored, and a postfix otherwise.
+    """
     if cite.value is None or not cite.unit:
-        return False
+        return []
     number = _scalar(cite.value, cite.unit, cite.unit)
-    return any(q.extra.get("maximum") and q.value is not None and q.unit is not None
-               and units.convert(q.value, q.unit, cite.unit) == number for q in units.parse(cite.quote))
+    found = []
+    for quantity in units.parse(cite.quote):
+        if not quantity.extra.get("maximum") or quantity.value is None or quantity.unit is None:
+            continue
+        kind = quantity.extra.get("ceiling")
+        also_prefix = bool(quantity.extra.get("also_prefix"))
+        if kind == "postfix" and not include_postfix and not also_prefix:
+            continue
+        converted = units.convert(quantity.value, quantity.unit, cite.unit)
+        if converted is None:
+            continue
+        if kind == "postfix" and not also_prefix:
+            if include_postfix and math.isclose(converted, number, rel_tol=1e-6, abs_tol=0):
+                found.append(quantity)
+        elif converted == number:
+            found.append(quantity)
+    return found
+
+
+def _is_maximum(cite: Evidence, *, include_postfix: bool = True) -> bool:
+    """Read the ceiling from the verified quote, even when the model proposes a bare number."""
+    return bool(_cited_ceilings(cite, include_postfix=include_postfix))
+
+
+def _ceiling_kinds(cite: Evidence, *, include_postfix: bool = True) -> set[str]:
+    """Prefix or postfix, for the same value-matched quantities as `_is_maximum`."""
+    return {str(q.extra["ceiling"]) for q in _cited_ceilings(cite, include_postfix=include_postfix)
+            if "ceiling" in q.extra}
 
 
 def rating_value(name: str, candidate: Candidate, target: str, doc: str,
@@ -993,7 +1114,9 @@ def rating_value(name: str, candidate: Candidate, target: str, doc: str,
         value = f"{number:g}" if name == "secondary_v" and "/" in (candidate.value or "") else candidate.value
         unit = target if value != candidate.value else candidate.unit
         cite = _checked(candidate.model_copy(update={"value": value, "unit": unit}), doc, pages, True, section)
-        if _is_maximum(cite):
+        # Prefix ceilings only, as before B6: an optional interface input rejected here falls back to a weaker
+        # check (voltage_tol_pct, impedance_min_pct), so rejecting "3% max" could clear an INVESTIGATE.
+        if _is_maximum(cite, include_postfix=False):
             raise ValueError("maximum rating; system value is not stated; confirm the parameter")
         if name == "secondary_ln_v":
             neutral = {q.extra["line_neutral_v"] for q in units.parse(candidate.quote)

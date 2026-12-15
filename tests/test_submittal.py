@@ -1564,6 +1564,286 @@ def test_ceiling_comparison_and_bare_evidence(monkeypatch, prefix, unit, require
     assert submittal.evidence.check_cite(finding.evidence, [quote + PADDING], "600", unit).ok
 
 
+@pytest.mark.parametrize("quote,value,unit,expected,reason", [
+    ("Rating: 250 VAC maximum", "250", "VAC", "deviates", "above its rating"),
+    ("Rating: 600 V max.", "600", "V", "needs_human", "states a maximum"),
+    ("Rating: maximum 250 VAC", "250", "VAC", "deviates", "above its rating"),
+    ("Rating: maximum 600 VAC", "600", "VAC", "complies", "within its rating"),
+])
+def test_postfix_and_prefix_ceilings(monkeypatch, quote, value, unit, expected, reason) -> None:
+    req = requirement(value="480", unit="V", operator="=", parameter="voltage")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == expected and finding.decided_by == "code"
+    assert reason in finding.reason
+    assert finding.evidence.value == value
+
+
+def _against_480(monkeypatch, quote: str, value: str, unit: str, *, page: str | None = None,
+                 operator: str = "=") -> submittal.Finding:
+    """One verified numeric quote against a voltage requirement. Same path as screen()."""
+    req = requirement(value="480", unit="V", operator=operator, parameter="voltage")
+    return screen(monkeypatch, [(page if page is not None else quote) + PADDING], req,
+                  FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("Rated voltage 600 V max continuous current 5 A", "Rated voltage 600 V max"),
+    ("Voltage 600 V\nMaximum current 5 A", "Voltage 600 V Maximum"),
+    ("Voltage 600 V\nMax. ambient 40 C", "Voltage 600 V Max."),
+    ("Voltage 600 V\nmax", "Voltage 600 V max"),
+    ("Input 600 V max output 120 V", "Input 600 V max"),
+    ("Voltage: 600 V max, current 5 A", "Voltage: 600 V max"),
+    ("| Voltage | 600 V\nMaximum | 40 C |", "Voltage | 600 V Maximum"),
+    ("Voltage 600 V maximum 5 A", "Voltage 600 V maximum"),
+])
+def test_truncated_postfix_quote_needs_a_person(monkeypatch, page, quote) -> None:
+    """A model quote cut after the ceiling word is never a code 'complies'."""
+    finding = _against_480(monkeypatch, quote, "600", "V", page=page)
+    assert finding.verdict == "needs_human"
+    assert "states a maximum" in finding.reason
+
+
+@pytest.mark.parametrize("quote", [
+    "Rated voltage 600 V Max Ambient",
+    "Rated voltage 600 V Max Temp",
+    "Rated voltage 600 V max load",
+])
+def test_postfix_ceiling_with_a_following_word_does_not_comply(monkeypatch, quote) -> None:
+    finding = _against_480(monkeypatch, quote, "600", "V")
+    assert finding.verdict != "complies"
+
+
+@pytest.mark.parametrize("quote,value,unit", [
+    ("NEMA 250 \u2013 Enclosures for Electrical Equipment (1000 Volts Maximum)", "1000", "Volts"),
+    ("NEMA 250, Enclosures for Electrical Equipment (1000 Volts Maximum).", "1000", "Volts"),
+    ("Complies with UL 1008 (600 V maximum)", "600", "V"),
+])
+def test_standard_title_ceiling_does_not_comply(monkeypatch, quote, value, unit) -> None:
+    assert _against_480(monkeypatch, quote, value, unit).verdict != "complies"
+
+
+@pytest.mark.parametrize("quote,value,unit", [
+    ("Dielectric withstand: 2200 V max", "2200", "V"),
+    ("Clamping voltage: 1200 V max", "1200", "V"),
+    ("Let-through voltage 1000 V maximum", "1000", "V"),
+    ("Hipot test 2500 VAC max", "2500", "VAC"),
+    ("Surge rating 6000 V max", "6000", "V"),
+])
+def test_other_voltage_ceilings_do_not_comply(monkeypatch, quote, value, unit) -> None:
+    assert _against_480(monkeypatch, quote, value, unit).verdict != "complies"
+
+
+def test_nominal_and_postfix_ceiling_on_one_line_does_not_comply(monkeypatch) -> None:
+    quote = "Voltage: 208 V nominal, 600 V max"
+    assert _against_480(monkeypatch, quote, "600", "V").verdict != "complies"
+
+
+@pytest.mark.parametrize("break_char", ["\f", "\v", "\x85", "\u2028"])
+def test_exotic_break_before_a_ceiling_word_does_not_comply(monkeypatch, break_char) -> None:
+    quote = f"Voltage 600 V{break_char}max"
+    assert _against_480(monkeypatch, quote, "600", "V").verdict != "complies"
+
+
+@pytest.mark.parametrize("quote", ["600 V maximum .5 A", "600 V maximum current .5 A"])
+def test_leading_decimal_after_a_ceiling_word_does_not_comply(monkeypatch, quote) -> None:
+    finding = _against_480(monkeypatch, quote, "600", "V")
+    assert finding.verdict == "deviates" and finding.decided_by == "code"
+    assert "within its rating" not in finding.reason
+
+
+def test_prefix_ceiling_matches_gate2(monkeypatch) -> None:
+    """gate2 ceiling branch: required 480 is within a prefix 'maximum 600 V', so code complies."""
+    finding = _against_480(monkeypatch, "maximum 600 V", "600", "V")
+    assert finding.verdict == "complies" and finding.decided_by == "code"
+    assert finding.reason == "equipment rated up to 600; 480 is within its rating"
+    assert finding.evidence.value == "600"
+
+
+def test_postfix_above_the_requirement_still_deviates(monkeypatch) -> None:
+    finding = _against_480(monkeypatch, "Rating: 250 VAC maximum", "250", "VAC")
+    assert finding.verdict == "deviates" and "above its rating" in finding.reason
+
+
+def test_less_or_equal_postfix_keeps_the_gate2_verdict(monkeypatch) -> None:
+    """A postfix <= that the plain reading already decides stays that verdict."""
+    quote = "Rating: 600 V max"
+    req = requirement(value="600", unit="V", operator="<=", parameter="voltage")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="600", unit="V", quote=quote)])).findings[0]
+    assert finding.verdict == "complies" and "document states 600" in finding.reason
+    above = requirement(value="480", unit="V", operator="<=", parameter="voltage")
+    finding = screen(monkeypatch, [quote + PADDING], above,
+                     FakeLLM(numeric=[located(value="600", unit="V", quote=quote)])).findings[0]
+    assert finding.verdict == "deviates" and "document states 600" in finding.reason
+
+
+def test_r065_mixed_ceiling_stays_with_a_person(monkeypatch) -> None:
+    """cummins_otpc_s1270 G068: the 250 VAC line is a ceiling and the 600 VAC line is not."""
+    low = "Rated at 10 amps Continuous and 250 VAC maximum."
+    high = ("All relays provide two normally closed isolated and two normally open contacts "
+            "rated 10 amps at 600 VAC.")
+    req = requirement(value="480", unit="V", operator="=", parameter="voltage")
+    finding = screen(monkeypatch, [low + PADDING, high + PADDING], req, FakeLLM(numeric=[located(
+        value="250", unit="VAC", quote=low, page=1,
+        candidates=[{"page": 2, "quote": high, "value": "600", "unit": "VAC"}],
+    )])).findings[0]
+    assert finding.verdict == "needs_human"
+    assert "states a maximum" in finding.reason
+
+
+@pytest.mark.parametrize("quote", [
+    "Voltage: 600 V, current 5 A",
+    "Voltage: 600 V, maximum current 5 A",
+    "Voltage: 600 V, maximum 5 A",
+    "Voltage: 600 V\nMaximum current 5 A",
+    "Voltage: 600 V max. to 480 V",
+    "Voltage: 600 V max. - 480 V",
+])
+def test_misbound_ceiling_does_not_comply(monkeypatch, quote) -> None:
+    """A ceiling word on a different quantity must not clear 600 V against = 480 V."""
+    req = requirement(value="480", unit="V", operator="=", parameter="voltage")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="600", unit="V", quote=quote)])).findings[0]
+    assert finding.verdict == "deviates" and finding.decided_by == "code"
+    assert "within its rating" not in finding.reason
+    assert finding.evidence.value == "600"
+
+
+@pytest.mark.parametrize("quote,value,unit,required,operator,expected,reason", [
+    ("Rating: 250 VAC minimum", "250", "VAC", "250", "=", "complies", "document states"),
+    ("Rating: 480 V nominal", "480", "V", "480", "=", "complies", "document states"),
+    ("Short-circuit rating: 25 to 65 kA, depending on configuration.", "65", "kA", "50", ">=",
+     "needs_human", "printed as a range"),
+])
+def test_minimum_nominal_and_range_are_not_ceilings(monkeypatch, quote, value, unit, required, operator,
+                                                   expected, reason) -> None:
+    req = requirement(value=required, unit=unit, operator=operator, parameter="rating")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value=value, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == expected and reason in finding.reason
+    assert "rated up to" not in finding.reason and "states a maximum" not in finding.reason
+
+
+@pytest.mark.parametrize("quote,low,high,unit,proposed", [
+    ("Field selectable \u00b10.5 to 5.0 Hz.", "0.5", "5", "Hz", "-0.5"),
+    ("Regulation \u00b15% to \u00b120%.", "5", "20", "%", "-5"),
+    ("Tolerance +/- 10 to 15 percent.", "10", "15", "%", "-10"),
+])
+def test_tolerance_span_needs_a_person(monkeypatch, quote, low, high, unit, proposed) -> None:
+    """±a to b is not an adjustable range that can comply on its own."""
+    req = requirement(operator="range", value=low, value_max=high, unit=unit, parameter="frequency")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value=proposed, unit=unit, quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and finding.decided_by == "code"
+    assert "tolerance span" in finding.reason
+
+
+def test_review_truncated_maximum_hands_off(monkeypatch) -> None:
+    """A cropped quote that still says maximum is not a code comply."""
+    page = "Voltage: 600 V\nMaximum current 8 A"
+    quote = "Voltage: 600 V Maximum current"
+    finding = _against_480(monkeypatch, quote, "600", "V", page=page)
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+    flat = "Voltage: 600 V Maximum current: see schedule"
+    finding = _against_480(monkeypatch, flat, "600", "V")
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+
+
+def test_review_comma_after_maximum_hands_off_a_higher_rating(monkeypatch) -> None:
+    finding = _against_480(monkeypatch, "600 V maximum, 10 A continuous", "600", "V")
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+    low = _against_480(monkeypatch, "Rated 250 VAC maximum, 10 A continuous", "250", "VAC")
+    assert low.verdict == "deviates" and "above its rating" in low.reason
+
+
+def test_temperature_maximum_at_the_limit_still_complies(monkeypatch) -> None:
+    """Demo R011: 65 degrees C maximum against <= 65 is the plain reading."""
+    quote = "Temperature Rise: 65 degrees C maximum"
+    req = requirement(value="65", unit="degrees C", operator="<=", parameter="temperature_rise_c")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="65", unit="degrees C", quote=quote)])).findings[0]
+    assert finding.verdict == "complies" and finding.decided_by == "code"
+    assert "document states 65" in finding.reason
+
+
+def test_review_float_postfix_hands_off(monkeypatch) -> None:
+    """Maximum 1001 V; 1.001 kV max. Conversion must not drop the postfix."""
+    finding = _against_480(monkeypatch, "Maximum 1001 V; 1.001 kV max", "1001", "V")
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+
+
+def test_review_frequency_set_and_postfix_hands_off(monkeypatch) -> None:
+    """50/60 Hz beside 60 Hz max, in either order, is not a code comply."""
+    first, second = "Rated 50/60 Hz", "Rated 60 Hz max"
+    req = requirement(value="60", unit="Hz", operator="=", parameter="frequency")
+    pages = [first + PADDING, second + PADDING]
+    orders = (
+        located(value="50/60", unit="Hz", quote=first, page=1,
+                candidates=[{"page": 2, "quote": second, "value": "60", "unit": "Hz"}]),
+        located(value="60", unit="Hz", quote=second, page=2,
+                candidates=[{"page": 1, "quote": first, "value": "50/60", "unit": "Hz"}]),
+    )
+    for item in orders:
+        finding = screen(monkeypatch, pages, req, FakeLLM(numeric=[item])).findings[0]
+        assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+
+
+def test_review_rejected_span_does_not_comply_on_the_far_end(monkeypatch) -> None:
+    quote = "Regulation \u00b11% to 100% load"
+    req = requirement(value="90", unit="%", operator=">=", parameter="regulation")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="100", unit="%", quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and "tolerance span" in finding.reason
+
+
+def test_review_bandwidth_span_does_not_cover_a_range(monkeypatch) -> None:
+    quote = "Bandwidth \u00b10.1 to 10 Hz"
+    req = requirement(operator="range", value="0.5", value_max="5", unit="Hz", parameter="frequency")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="0.1", unit="Hz", quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and "tolerance span" in finding.reason
+
+
+def test_review_mixed_ceilings_with_less_or_equal_hand_off(monkeypatch) -> None:
+    quote = "Voltage: maximum 600 V; 600 V max"
+    req = requirement(value="600", unit="V", operator="<=", parameter="voltage")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="600", unit="V", quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+
+
+def test_review_postfix_inside_equality_tolerance_hands_off(monkeypatch) -> None:
+    """479 V max is inside the 0.5% equality band of 480 V. That is not a deviation to clear."""
+    finding = _against_480(monkeypatch, "479 V max", "479", "V")
+    assert finding.verdict == "needs_human" and "states a maximum" in finding.reason
+
+
+def test_review_signed_span_hands_off(monkeypatch) -> None:
+    quote = "Offset \u00b1-5 to -1 V"
+    req = requirement(value="0", unit="V", operator="<=", parameter="offset")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="-1", unit="V", quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and "tolerance span" in finding.reason
+
+
+def test_g044_frequency_pickup_span_needs_a_person(monkeypatch) -> None:
+    quote = "Pickup: \u00b15% to \u00b120% of nominal frequency"
+    req = requirement(value="95", unit="%", operator="<=", parameter="frequency_pickup")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="5", unit="%", quote=quote)])).findings[0]
+    assert finding.verdict == "needs_human" and "tolerance span" in finding.reason
+
+
+def test_standard_reference_after_a_tolerance_keeps_the_plain_band(monkeypatch) -> None:
+    """±1% to IEC 60076-1 is not a span. The plain ±1% reading stands."""
+    quote = "Accuracy \u00b11% to IEC 60076-1"
+    req = requirement(value="2", unit="%", operator="<=", parameter="accuracy")
+    finding = screen(monkeypatch, [quote + PADDING], req,
+                     FakeLLM(numeric=[located(value="1", unit="%", quote=quote)])).findings[0]
+    assert finding.verdict == "complies" and "tolerance span" not in finding.reason
+
+
 def test_ceiling_package_is_not_system_voltage(monkeypatch) -> None:
     quote = "1,600 - 5,000 A, Up to 600 VAC, 50/60 Hz"
     model = FakeLLM(ratings=[{"name": "voltage_v", **candidate("Up to 600", "VAC", quote)}])
@@ -1824,3 +2104,30 @@ def test_a_requirement_stored_in_inches_is_compared(monkeypatch) -> None:
     finding = screen(monkeypatch, [quote + PADDING], req,
                      FakeLLM(numeric=[located(**candidate("8", "inches", quote))])).findings[0]
     assert finding.verdict == "complies", finding.reason
+
+
+@pytest.mark.parametrize("quote,value,expected", [
+    # U+241E is B6's internal line-break marker and also a legal character: read it as gate2 does.
+    ("Maximum\u241e600 V", "600", "deviates"),
+    ("Rating 600\u241eV", "600", "needs_human"),
+])
+def test_the_line_break_marker_in_the_input_reads_as_before(monkeypatch, quote, value, expected):
+    assert _against_480(monkeypatch, quote, value, "V").verdict == expected
+
+
+@pytest.mark.parametrize("quote,value", [("Impedance 4.0 % max", "4.0"), ("Voltage tolerance: 3% max", "3")])
+def test_a_postfix_ceiling_is_still_a_package_rating(quote, value):
+    # Rejecting it would let an optional interface input (impedance_min_pct, voltage_tol_pct) fall back to a
+    # weaker check and clear an INVESTIGATE, so package ratings keep the pre-B6 prefix-only rule.
+    from interlock.submittal import Candidate, _rating_value
+    pages = [quote + "\nGeneral equipment information and installation instructions for this unit."]
+    assert _rating_value("impedance_pct", Candidate(page=1, quote=quote, value=value, unit="%"), "%", "ours.pdf",
+                         pages).value == float(value)
+
+
+def test_a_prefix_ceiling_is_still_rejected_as_a_package_rating():
+    from interlock.submittal import Candidate, _rating_value
+    quote = "Impedance up to 4.0 %"
+    pages = [quote + "\nGeneral equipment information and installation instructions for this unit."]
+    with pytest.raises(ValueError, match="maximum rating"):
+        _rating_value("impedance_pct", Candidate(page=1, quote=quote, value="4.0", unit="%"), "%", "ours.pdf", pages)

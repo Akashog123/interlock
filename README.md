@@ -277,6 +277,8 @@ A dangerous error is a requirement the labels say is not met that Interlock mark
 
 The transformer set was the first blind set; it has been scored more than once, so it is now a second practice set. **On real specs, recall and precision are below target.** Most of the remaining misses are a property stated in other words ("Paper Element Air Filter" for a dry-type air cleaner). A second look at those lines found 8 of 27, but the property rule correctly would not accept a one-word match, so we kept dangerous errors at 0 and did not ship it.
 
+Found on a practice set (ats_osu), fixed as a general parsing rule, re-scored on all six labelled sets (`eval/evidence/b6_regression/`); not evidence of unseen accuracy.
+
 **Live, through the UI, as a judge would run it.** We ran the EBMUD RFQ 2406 transformer and switchboard specs (pp. 85–103) against a public Xenerpower 1,500 kVA data sheet on the New project page. The whole project cost USD 0.258 and took 237 s. It accounted for 401 of 401 text units, returned 312 requirements (63 numeric) and referred 19 to a person with reasons. It also rejected 7 model quotes that were not on their page. That run found two gaps in our code, both fixed with tests the same day, and left fault duty indeterminate. Re-run on the same recorded answers, fault duty came out at 1,804.2 A ÷ 5.175% = 34.9 kA against the RFQ's 65 kA minimum, a PASS, with 369 of 369 quotes re-found. With the final code and fresh model answers (7 Dec, USD 0.33, 272 s): 440 requirements from the same 401 text units, 508 of 508 quotes re-found, and the same 34.9 kA PASS.
 
 **Beyond electrical.** The document agents do not depend on equipment type. Only the interface rules know about transformers.

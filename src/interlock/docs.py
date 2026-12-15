@@ -46,13 +46,33 @@ def dehyphen(s: str) -> str:
     return re.sub(r"(\w)-[ \t]*\n\s*([a-z])", r"\1\2", s)
 
 
-def norm(s: str, *, lower: bool = True) -> str:
-    """Unify typography and whitespace; optionally keep case for printed SI prefixes."""
+def _collapse_space(text: str, break_mark: str | None) -> str:
+    """Collapse whitespace the way `norm` always has.
+
+    A line break is one space. When `break_mark` is set, that space is the mark so a
+    caller can see the line boundary. The default path is the plain collapse.
+    """
+    if break_mark is None:
+        return re.sub(r"\s+", " ", text).strip()
+
+    def repl(match: re.Match[str]) -> str:
+        # CR, LF, form feed, vertical tab, NEL, line separator, paragraph separator.
+        return break_mark if re.search(r"[\r\n\f\v\x85\u2028\u2029]", match.group(0)) else " "
+
+    return re.sub(r"\s+", repl, text).strip(" \t\f\v" + break_mark)
+
+
+def norm(s: str, *, lower: bool = True, break_mark: str | None = None) -> str:
+    """Unify typography and whitespace; optionally keep case for printed SI prefixes.
+
+    Other callers leave `break_mark` unset. Set it only to tell a former line break
+    from an ordinary space; the words of the result stay the same.
+    """
     s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = s.replace(" ", " ").replace("ﬁ", "fi").replace("ﬂ", "fl")
     s = re.sub(r"[‐-―−]", "-", s)
     s = dehyphen(s)
-    s = re.sub(r"\s+", " ", s).strip()
+    s = _collapse_space(s, break_mark)
     return s.lower() if lower else s
 
 
