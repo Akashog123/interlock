@@ -97,7 +97,7 @@ TIME_UNIT = {"weeks": r"weeks?|wks?\.?", "days": r"(?:calendar\s+)?days?"}
 OTHER_TIME = r"(?:months?|mos?\.?|years?|yrs?\.?|hours?|hrs?\.?|(?:working|business)\s+days?)"
 
 
-SPAN = r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:-|to|through)\s*(\d+(?:\.\d+)?))?\s*"
+SPAN = r"(?<![\d.])(\d+(?:\.\d+)?)(?:\s*(?:-|to|through)\s*(\d+(?:\.\d+)?))?(?:\s*-\s*|\s*)"
 
 
 def number_cite(cite: Cite, numbers: list[float], unit: str = "weeks") -> Cite:

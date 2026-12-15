@@ -71,6 +71,7 @@ def resolve_doc(doc: str | Path) -> str:
 
 
 MAX_SIDE_FILE = 1_000_000  # bytes, CSV and JSON side inputs (a 500-row schedule is about 40 kB)
+MAX_UPLOAD = 100 * 1024 * 1024  # bytes, one PDF; a 500-page scanned spec is about 60 MB
 
 
 def _side_path(path: str | Path, missing: str) -> Path:

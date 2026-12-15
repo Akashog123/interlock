@@ -29,9 +29,10 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -41,7 +42,9 @@ from interlock import (
     dates,
     docs,
     interfaces,
+    lead_time,
     leveling,
+    paths,
     recovery,
     review,
     submittal,
@@ -63,6 +66,7 @@ from interlock.inputs import packages as _packages
 from interlock.inputs import price_cite as _price_cite
 from interlock.inputs import quoted as _quoted
 from interlock.inputs import requirements as _requirements
+from interlock.inputs import verify_cite
 from interlock.llm import LLM
 from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
 from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
@@ -105,6 +109,8 @@ from interlock.schema import (
     FxRate,
     InterfaceResult,
     InterfaceRun,
+    LeadTimeRow,
+    LeadTimeRun,
     LevelResult,
     Link,
     PackageRecord,
@@ -492,11 +498,22 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                 item.cite = _number_cite(item.cite, [item.lead_time_weeks_min, item.lead_time_weeks_max])
             if item.review_cite:
                 item.review_cite = _number_cite(item.review_cite, [item.review_days], "days")
+        # R8: one index for cited items and offers. A table-page cite keeps the date math but counts as uncited.
+        index = _lead_index() if offers or any(item.cite for item in checked) else None
+        # §2.5: lead-time folder absent (no rows, no digests) -> no R8 effect at all.
+        published = [_published_lead(index, item.cite) if index and index.active and item.cite else None
+                     for item in checked]
+        for item, why in zip(checked, published, strict=True):
+            if why and item.cite:
+                item.cite = _unverified(item.cite)
         when = today or date.today()
         try:
             results = dates.date_consequence(checked, when)
         except ValueError:
             raise InputError("invalid lead-time range or order-by date") from None
+        for result, why in zip(results, published, strict=True):
+            if why:
+                result.drivers.append(why)
         plan = None
         if offers is not None:
             evidence = None if offer_evidence is None else {
@@ -504,7 +521,8 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                     [_check_screen(InterfaceResult.model_validate(s)) for s in results_for_offer])
                 for n, (rows, results_for_offer) in offer_evidence.items()
             }
-            plan = recovery.plan(checked, results, when, [_check_offer(RecoveryOffer.model_validate(o)) for o in offers],
+            plan = recovery.plan(checked, results, when,
+                                 [_check_offer(RecoveryOffer.model_validate(o), index) for o in offers],
                                  [_check_finding(Finding.model_validate(f)) for f in findings or []],
                                  [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
                                  _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
@@ -522,6 +540,8 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                         if row.state != "PASS" and _key(row) in offer.substitute_screens:
                             reason = f"{offer.item}: substitute offer {n}: {_key(row)} is {row.state}"
                             plan.open_items.append(reason)
+            if offers and index and not index.usable and plan.state != "firm":
+                plan.open_items.append(_INDEX_ERROR)
         return DateRun(results=results, run=RunInfo(tool="date_consequence"), recovery=plan)
     return _call("date_consequence", inputs, DateRun(run=RunInfo(tool="date_consequence")), action)
 
@@ -561,13 +581,13 @@ def _unverified(cite: Cite) -> Cite:
     return cite.model_copy(update={"verified": False})
 
 
-def _check_offer(offer: RecoveryOffer) -> RecoveryOffer:
+def _check_offer(offer: RecoveryOffer, index: _LeadIndex | None = None) -> RecoveryOffer:
     """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount."""
     offer = offer.model_copy(deep=True)
     try:
-        offer.lead_time_cite = _number_cite(offer.lead_time_cite,
-                                            [offer.lead_time_weeks_min, offer.lead_time_weeks_max])
-    except InputError:
+        offer.lead_time_cite = _supplier_cite(index or _lead_index(), offer.lead_time_cite,
+                                              offer.lead_time_weeks_min, offer.lead_time_weeks_max)
+    except (ValueError, OSError, RuntimeError):
         offer.lead_time_cite = _unverified(offer.lead_time_cite)
     if offer.premium_cite is not None:
         try:
@@ -618,6 +638,184 @@ def _check_ld(ld: PackageValue | None) -> PackageValue | None:
     except InputError:
         ld.cite = _unverified(ld.cite)
     return ld
+
+
+_INDEX_ERROR = "lead-time sources could not be indexed"
+
+
+@dataclass
+class _LeadIndex:
+    root: Path
+    rows: list[LeadTimeRow]
+    files: dict[Path, str]
+    digests: set[str]
+    usable: bool = True
+    # R8 page evidence from every indexed PDF: sha256(docs.norm(page)) and the docs.norm page texts.
+    pages: set[str] = field(default_factory=set)
+    texts: list[str] = field(default_factory=list)
+
+    @property
+    def active(self) -> bool:
+        """False only when the folder is absent (§2.5): no rows and no digests means no R8 effect."""
+        return not self.usable or bool(self.rows or self.digests)
+
+
+def _page_print(text: str) -> str:
+    return hashlib.sha256(docs.norm(text).encode("utf-8")).hexdigest()
+
+
+def _lead_index() -> _LeadIndex:
+    folder = settings_config.data_dir() / "leadtime"
+    try:
+        try:
+            folder.lstat()
+        except FileNotFoundError:
+            return _LeadIndex(folder.resolve(), [], {}, set())
+        root = folder.resolve(strict=True)
+        path = resolve_file(root / "table.csv", (".csv",), MAX_SIDE_FILE, within=root)
+        rows = lead_time.parse_table(path.read_text(encoding="utf-8"))
+        files = {}
+        texts: list[str] = []
+        pending = [root]
+        while pending:
+            for entry in pending.pop().iterdir():
+                if entry.suffix.lower() == ".pdf":
+                    pdf = resolve_file(entry, (".pdf",), paths.MAX_UPLOAD, within=root)
+                    files[entry] = docs.sha256(pdf)
+                    # R8: every page, read once per build, so a copy that holds no row quote still matches.
+                    texts.extend(docs.norm(page) for page in docs.load(pdf))
+                elif entry.is_dir() and not entry.is_symlink() and not entry.is_junction():
+                    pending.append(entry)
+        texts = [t for t in texts if t]  # an empty page carries no quote and must not match every empty page
+        pages = {hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts}
+        return _LeadIndex(root, rows, files, {r.sha256 for r in rows} | set(files.values()), pages=pages, texts=texts)
+    except (ValueError, OSError, RuntimeError):
+        return _LeadIndex(folder, [], {}, set(), usable=False)
+
+
+_PUBLISHED = "published lead time cannot serve as a supplier quote"
+
+
+def _table_page(index: _LeadIndex, cite: Cite) -> bool:
+    """R8 "table page": any page of a PDF in the digest index or inside data/leadtime, a page that
+    carries a table row's quote, or a page whose normalized text is a page of an indexed PDF (a renamed,
+    re-saved, padded or retyped copy). A quote of 20 or more normalized characters printed on any indexed
+    page is published wherever it is cited. The cite has passed number_cite."""
+    if not index.active:
+        return False
+    q = docs.norm(cite.quote)
+    if len(q) >= 20 and any(q in t for t in index.texts):
+        return True
+    doc = resolve_doc(cite.doc)
+    pdf = docs._pdf_for(doc)
+    if pdf is not None:
+        path = pdf.resolve(strict=True)
+        if path.stat().st_size > paths.MAX_UPLOAD:
+            raise InputError("lead-time quote document is too large to check against published sources")
+        if path.is_relative_to(index.root) or docs.sha256(path) in index.digests:
+            return True
+    elif Path(doc).is_relative_to(index.root):
+        return True
+    page = _load(doc)[1][cite.page - 1]
+    return _page_print(page) in index.pages or any(docs.on_page(r.cite.quote, page) for r in index.rows)
+
+
+def _published_lead(index: _LeadIndex, cite: Cite) -> str | None:
+    """Why a verified DateItem lead-time cite cannot count as a quote (R8), or None when it can."""
+    if not index.usable:
+        return _INDEX_ERROR
+    try:
+        if not _table_page(index, cite):
+            return None
+    except (ValueError, OSError, RuntimeError):
+        return "lead time quote could not be checked against published sources"
+    return f"lead time is a published estimate ({Path(cite.doc).name} p. {cite.page}), not a supplier quote"
+
+
+def _supplier_cite(index: _LeadIndex, cite: Cite, low: float, high: float) -> Cite:
+    if not index.usable:
+        raise InputError(_INDEX_ERROR)
+    if not 0 <= low <= high < float("inf"):
+        raise InputError("invalid supplier lead-time range")
+    # A table row's quote is published, whatever file carries it (cheap text check first).
+    q = docs.norm(cite.quote)
+    if any((t := docs.norm(r.cite.quote)) in q or (len(q) >= 20 and q in t) for r in index.rows):
+        raise InputError(_PUBLISHED)
+    checked = _number_cite(cite, [low, high])
+    if _table_page(index, checked):
+        raise InputError(_PUBLISHED)
+    return checked
+
+
+def _verified_rows(index: _LeadIndex, notes: list[str]) -> list[LeadTimeRow]:
+    if not index.usable:
+        notes.append(_INDEX_ERROR)
+        return []
+    if not index.files:
+        notes.append("source not on this machine")
+    verified = []
+    for row in index.rows:
+        path = index.root / row.cite.doc
+        if path not in index.files:
+            if index.files:
+                notes.append(f"{row.row_id}: source not on this machine")
+            continue
+        if index.files[path] != row.sha256:
+            notes.append(f"{row.row_id}: source digest mismatch")
+            continue
+        try:
+            doc = str(path.resolve(strict=True))
+            cite = _number_cite(row.cite.model_copy(update={"doc": doc}), [row.weeks_min, row.weeks_max])
+            if cite.page != row.cite.page:
+                raise InputError("wrong lead-time page")
+            if row.band_cite:
+                band = verify_cite(row.band_cite.model_copy(update={"doc": doc}))
+                if band.page != row.band_cite.page:
+                    raise InputError("wrong voltage evidence page")
+                row.band_cite = band
+            row.cite, row.sha256_ok = cite, True
+            verified.append(row)
+        except (ValueError, OSError, RuntimeError):
+            notes.append(f"{row.row_id}: source quote not verified")
+    return verified
+
+
+def estimate_lead_time(package: PackageRecord, quote: LeadTime | None = None,
+                       supply: Literal["stock", "custom", "unknown"] = "unknown",
+                       required_on_site: date | None = None, review_days: int = 0,
+                       today: date | None = None) -> LeadTimeRun:
+    inputs = {"package": package, "quote": quote, "supply": supply, "required_on_site": required_on_site,
+              "review_days": review_days, "today": today}
+
+    def action() -> LeadTimeRun:
+        index = _lead_index()
+        notes: list[str] = []
+        record = PackageRecord.model_validate(package).model_copy(deep=True)
+        for name in ("primary_v", "voltage_v", "kva", "dry_type"):
+            value = record.values.get(name)
+            # _packages does not enforce the canonical unit; a driver in another unit is unknown.
+            if value and name in PARAMS[record.type] and value.unit != PARAMS[record.type][name]:
+                record.values[name] = None
+                notes.append(f"{name}: confirm the rating in the required unit")
+        checked, = _packages([record])
+        firm = None
+        if quote and index.usable:
+            try:
+                if not quote.cite:
+                    raise InputError("supplier quote has no citation")
+                cite = _supplier_cite(index, quote.cite, quote.weeks_min, quote.weeks_max)
+                firm = quote.model_copy(update={"cite": cite})
+            except InputError as exc:
+                notes.append(str(exc))
+            except (OSError, ValueError, RuntimeError):
+                notes.append("supplier quote not verified")
+        # A firm quote skips row matching, so table notes would only be noise on it.
+        rows = _verified_rows(index, notes) if firm is None else []
+        est = lead_time.estimate(checked, rows, today or date.today(), firm, supply, notes)
+        item = lead_time.to_date_item(est, required_on_site, review_days) if required_on_site else None
+        return LeadTimeRun(estimates=[est], date_items=[item] if item else [], run=RunInfo(tool="estimate_lead_time"))
+
+    return _call("estimate_lead_time", inputs, LeadTimeRun(run=RunInfo(tool="estimate_lead_time")), action)
 
 
 def _save_proof(dest: Path, summary: ProjectSummary, name: str, report: dict) -> None:
@@ -728,7 +926,7 @@ class ProjectSummary(TypedDict):
     results: NotRequired[ProjectResults]
 
 
-type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun
+type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | LeadTimeRun
 
 
 def _attempt[T: ToolResult](empty: T, action: Callable[[], T]) -> T:

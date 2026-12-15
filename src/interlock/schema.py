@@ -466,3 +466,53 @@ class DateRun(BaseModel):
     recovery: RecoveryPlan | None = Field(None, exclude_if=lambda v: v is None)
     run: RunInfo
     error: str | None = None
+
+
+class LeadTimeRow(BaseModel):
+    row_id: str
+    family: Literal["transformer", "switchgear", "switchboard"]
+    kva_min: float | None
+    kva_max: float | None
+    kv_min: float
+    kv_max: float
+    construction: Literal["liquid", "dry", "any", "na"]
+    supply: Literal["stock", "custom", "any"]
+    weeks_min: float = Field(ge=0)
+    weeks_max: float = Field(ge=0)
+    clock: ClockBasis
+    source: str
+    source_date: date
+    cite: Cite
+    band_cite: Cite | None = None
+    sha256: str
+    sha256_ok: bool = False
+
+
+class LeadTimeSource(BaseModel):
+    row_id: str
+    source: str
+    source_date: date
+    clock: ClockBasis
+    pdf: str
+    cite: Cite
+    sha256_ok: bool
+
+
+class LeadTimeEstimate(BaseModel):
+    item: str
+    basis: Literal["firm", "estimate", "unknown"]
+    weeks_min: float | None = None
+    weeks_max: float | None = None
+    clock: ClockBasis = "unknown"
+    quote: LeadTime | None = None
+    drivers: list[str] = Field(default_factory=list)
+    sources: list[LeadTimeSource] = Field(default_factory=list)
+    needs: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+
+
+class LeadTimeRun(BaseModel):
+    estimates: list[LeadTimeEstimate] = Field(default_factory=list)
+    date_items: list[DateItem] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None

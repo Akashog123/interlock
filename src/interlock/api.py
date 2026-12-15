@@ -55,7 +55,7 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
 from interlock import config as settings_config
-from interlock import docs, review, server, service
+from interlock import docs, paths, review, server, service
 from interlock.llm import LLM
 from interlock.manifest import ScheduleError, parse_schedule
 from interlock.manifest import manifest_docs as _manifest_docs
@@ -75,7 +75,7 @@ from interlock.runs import used_by_a_run as _used_by_a_run
 ROOT = settings_config.repo_root()
 DIST = settings_config.ui_dist()
 HIGHLIGHT = (0.114, 0.373, 0.749)  # #1d5fbf, the sheet's one chart hue
-MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
+MAX_UPLOAD = paths.MAX_UPLOAD  # bound here so tests can lower the upload limit alone
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
 MAX_PREVIEW_PIXELS = 16_000_000  # Limit: about 64 MB of RGB per page preview

@@ -41,6 +41,7 @@ from interlock.schema import (
     DateRun,
     ExtractResult,
     InterfaceRun,
+    LeadTimeRun,
     LevelResult,
     SubmittalResult,
 )
@@ -50,7 +51,7 @@ PYTHON = sys.executable
 OUTPUTS = {"extract_requirements": ExtractResult, "check_submittal": SubmittalResult,
            "build_package": SubmittalResult, "check_interfaces": InterfaceRun,
            "check_changes": ChangeResult, "level_bids": LevelResult, "date_consequence": DateRun,
-           "run_project": dict, "list_documents": dict, "check_documents": dict}
+           "estimate_lead_time": LeadTimeRun, "run_project": dict, "list_documents": dict, "check_documents": dict}
 tmp_path = scratch_path
 
 
@@ -111,6 +112,7 @@ def test_all_tools_have_schema_and_structured_outputs(tmp_path, transport):
                 "check_changes": {"old_doc": "../x.pdf", "new_doc": "../y.pdf"},
                 "level_bids": {"requirements": [], "bids": [], "findings_by_bidder": {}},
                 "date_consequence": {"items": []},
+                "estimate_lead_time": {"package": {"package": "unit", "type": "switchgear", "doc": "../x.pdf"}},
                 "run_project": {"manifest_path": "ours_missing_manifest.json", "out_dir": str(tmp_path / "out")},
                 "list_documents": {"folder": "../.."},
                 "check_documents": {"spec": "../x.pdf", "packages": []},
