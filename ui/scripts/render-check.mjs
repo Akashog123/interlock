@@ -834,6 +834,72 @@ assert.doesNotMatch(evidenceRuns, /This step could not be read/)
 console.log('Render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
 console.log('Render checks passed: escaped formula activity, held and firm recovery cards, and a recovery_sub step that is not unreadable.')
 
+// Equivalents keeps the find_equivalents shape: ALT-A supported, ALT-B short on fault duty. Fields copied from a real equivalents.json.
+const equivalentScreen = (rule, state, result, limit, margin) => ({
+  rule, from_package: 't1', to_package: 'msb1', state, inputs: [], calc: '',
+  result, limit, margin_pct: margin, assumptions: [], needs: [], action: '', confidence: state === 'INVESTIGATE' ? 0.8 : 0.9,
+})
+const equivalentCandidate = (id, model, state, rank, gate, warnings, screens, openRows) => ({
+  id, doc: `${id}.pdf`, manufacturer: 'SAMPLE', model, sample: true, state, rank,
+  open_rows: openRows, unchecked_rows: 0,
+  rows: state === 'falls_short' ? [{ kind: 'screen', ref: 'fault_duty:t1->msb1', state: 'INVESTIGATE', reason: 'Isc above the PASS line', confidence: 0.8, cite: null }] : [],
+  gate, blockers: state === 'falls_short' ? ['applicable screens not all PASS with nothing needed: fault_duty:t1->msb1'] : [],
+  warnings,
+  package: { package: 't1', type: 'transformer', doc: `${id}.pdf`, supplier_doc: true, values: { impedance_min_pct: state === 'supported' ? { value: 6.475, unit: '%', confidence: 0.9, cite: { doc: `${id}.pdf`, page: 1, quote: 'Guaranteed minimum impedance 6.475 percent', verified: true } } : null } },
+  screens, confidence: state === 'falls_short' ? 0.8 : 0.7, error: null,
+})
+const equivalentsPayload = structuredClone(decoded.data)
+equivalentsPayload.steps.equivalents = {
+  package: 't1', package_type: 'transformer', library: 'library', verdict: 'equivalent_found',
+  candidates: [
+    equivalentCandidate('sample_t1_alt_a', 'ALT-A', 'supported', 1, '', [], [
+      equivalentScreen('fault_duty', 'PASS', 55.7, 65, 14.3),
+      equivalentScreen('voltage_match', 'PASS', null, null, null),
+    ], 0),
+    equivalentCandidate('sample_t1_alt_b', 'ALT-B', 'falls_short', 2, 'fault_duty:t1->msb1 is INVESTIGATE', ['impedance_min_pct: not found; confirm the parameter'], [
+      equivalentScreen('fault_duty', 'INVESTIGATE', 67.8, 65, -4.4),
+    ], 1),
+  ],
+  skipped: [], needs_human: [],
+  run: { tool: 'find_equivalents', model: 'gpt-6.1-terra', input_tokens: 0, output_tokens: 0, cost_usd: 0, cost_known: true, seconds: 0.38, cache_hits: 8, log_id: 'e2fa3cd226b74a9792744c5174fe1ba8' },
+  error: null,
+}
+equivalentsPayload.steps.recovery_sub_2_check = structuredClone(equivalentsPayload.steps.submittal_ours_t1_submittal_rev0)
+globalThis.fetch = async () => Response.json(equivalentsPayload)
+const equivalentsLoaded = await getRun('reference')
+globalThis.fetch = originalFetch
+assert.ok(equivalentsLoaded.data)
+assert.equal(equivalentsLoaded.data.steps.equivalents.verdict, 'equivalent_found')
+assert.equal(equivalentsLoaded.data.steps.equivalents.candidates[0].state, 'supported')
+assert.equal(equivalentsLoaded.data.steps.equivalents.candidates[1].gate, 'fault_duty:t1->msb1 is INVESTIGATE')
+assert.doesNotMatch(JSON.stringify(equivalentsLoaded.data.steps.equivalents), /This step could not be read/)
+assert.equal(equivalentsLoaded.data.steps.recovery_sub_2_check.doc, equivalentsPayload.steps.recovery_sub_2_check.doc)
+assert.doesNotMatch(JSON.stringify(equivalentsLoaded.data.steps.recovery_sub_2_check), /This step could not be read/)
+const equivalentsRun = equivalentsLoaded.data
+equivalentsRun.steps.dates.recovery = {
+  state: 'firm', picks: [], total_premium: null, currency: null,
+  lines: ['no item needs recovery: every item is on track'], open_items: [], confidence: 0.95,
+}
+const equivalentsHtml = render(Schedule, { run: equivalentsRun, onRetry() {} })
+assert.ok(equivalentsHtml.indexOf('<h2>Recovery plan</h2>') < equivalentsHtml.indexOf('<h2>Equivalents in the library</h2>'), 'Equivalents sits directly below the recovery card')
+assert.match(equivalentsHtml, /ALT-A/)
+assert.match(equivalentsHtml, /supported/)
+assert.match(equivalentsHtml, /fault_duty PASS 55\.7 \/ 65 kA/)
+assert.match(equivalentsHtml, /ALT-B/)
+assert.match(equivalentsHtml, /falls_short/)
+assert.match(equivalentsHtml, /fault_duty:t1-(?:>|&gt;)msb1 is INVESTIGATE/)
+assert.match(equivalentsHtml, /Sample sheet/)
+assert.match(equivalentsHtml, /A supported sheet is a candidate for an engineer, not an approval\./)
+const { runIssues: equivalentsIssues } = await import('../src/domain/derive.ts')
+assert.ok(!equivalentsIssues(equivalentsRun).some(row => row.step === 'equivalents'))
+const equivalentsRuns = render(Runs, { run: equivalentsRun, onRetry() {}, onOpened() {} })
+assert.doesNotMatch(equivalentsRuns, /This step could not be read/)
+assert.doesNotMatch(equivalentsRuns, />equivalents</)
+const withoutEquivalents = structuredClone(equivalentsRun)
+delete withoutEquivalents.steps.equivalents
+assert.doesNotMatch(render(Schedule, { run: withoutEquivalents, onRetry() {} }), /Equivalents in the library/)
+console.log('Render checks passed: equivalents card for ALT-A supported and ALT-B falls_short, and no card when the step is absent.')
+
 // CF3: every decision carries a person's name.
 {
   const { setReviewer, reviewerLabel } = await import('../src/state/reviewer.ts')

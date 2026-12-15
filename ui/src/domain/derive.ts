@@ -34,11 +34,13 @@ export const signed = (value: number | null | undefined) => value == null ? '—
 export const interfaceKey = (row: InterfaceResult) => `${row.rule}:${row.from_package}->${row.to_package}`
 export const stepError = (step: Step | undefined) => step && 'error' in step ? step.error : null
 const isTool = (key: string) => key !== 'reverify' && key !== 'scorecard'
-/** Proof files describe the run; they are not additional tool calls or diagnostics. */
-const reviewTool = (key: string) => isTool(key) && !recoveryStepKey(key)
+/** Proof files describe the run; they are not additional tool calls or diagnostics.
+ * Equivalents is library evidence on Schedule. It is not a review error, and its package field is a name. */
+const reviewTool = (key: string) => isTool(key) && !recoveryStepKey(key) && key !== 'equivalents'
 export function toolSteps(steps: RunData['steps']): [string, ToolStep][] {
   // schedule.json is rows joined onto dates, not a tool call. A failed read still surfaces as an error.
   // Substitute checks stay off the review queue. Their cost is counted separately in pricedSteps.
+  // Equivalents stays off this queue too, so a library sheet is not an error and not a project package.
   return Object.entries(steps).filter(([key, step]) => reviewTool(key) && !(key === 'schedule' && !stepError(step))) as [string, ToolStep][]
 }
 /** Review tools plus substitute checks, so a live recovery call is part of cost and replay. */
@@ -492,7 +494,7 @@ export function recoveryEvidence(run: RunData): string[] {
   const offerOf = (key: string) => /^recovery_sub_(\d+)_/.exec(key)?.[1]
   const checkedPackage = (offer: string) => {
     const step = run.steps[`recovery_sub_${offer}_check`]
-    if (!step || Array.isArray(step) || stepError(step) || !('package' in step) || !step.package) return ''
+    if (!step || Array.isArray(step) || stepError(step) || !('package' in step) || !step.package || typeof step.package !== 'object') return ''
     return step.package.package
   }
   const keys = new Set(Object.keys(run.steps).filter(recoveryStepKey))
