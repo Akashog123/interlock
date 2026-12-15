@@ -36,11 +36,37 @@ def test_missing_finding_routes_to_supplier_with_requirement_quote():
     assert item["release_consequence"] == "blocks submittal approval for gen"
 
 
-def test_dates_route_to_buyer_with_submit_by():
-    steps = {"dates": {"results": [{"item": "gen", "state": "at_risk", "submit_by": "2026-03-01", "action": "Order now"}]}}
+@pytest.mark.parametrize(("state", "release"), [
+    ("at_risk", "submit by 2026-03-15"),
+    ("past_order_by", "order-by date passed (2026-03-15)"),
+])
+def test_dates_route_to_buyer_with_latest_date(state, release):
+    steps = {"dates": {"results": [{"item": "gen", "state": state, "submit_by": "2026-03-01",
+                                     "order_by_latest": "2026-03-15"}]}}
     item = review.review_items(steps)[0]
     assert item["owner"] == "buyer"
-    assert item["release_consequence"] == "order-by 2026-03-01"
+    assert item["release_consequence"] == release
+
+
+@pytest.mark.parametrize("state", ["at_risk", "past_order_by"])
+def test_dates_older_recording_submit_by(state):
+    steps = {"dates": {"results": [{"item": "gen", "state": state, "submit_by": "2026-03-01"}]}}
+    assert review.review_items(steps)[0]["release_consequence"] == "order-by 2026-03-01"
+
+
+def test_recovery_review_keys_owners_and_priority():
+    texts = ["Supplier: price", "Engineer: check", "Buyer: approve", "T1: missing"]
+    plan = {"state": "needs_human", "open_items": texts}
+    steps = {"dates": {"recovery": plan}}
+    rows = review.review_items(steps)
+    assert [r["owner"] for r in rows] == ["supplier", "engineer", "buyer", "buyer"]
+    assert rows[0]["key"] == "recovery:Supplier%3A%20price"
+    for row, text in zip(rows, texts, strict=True):
+        assert row["tool"] == row["where"] == "Recovery"
+        assert row["item"] == f"Recovery: {text}" and row["reason"] == text
+        assert review._priority(row) == 2
+    plan["state"] = "firm"
+    assert not review.review_items(steps)
 
 
 def test_owner_fields_do_not_change_keys():

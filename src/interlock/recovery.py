@@ -8,6 +8,7 @@ and an unpriced offer that would work blocks a firm plan: it could be the cheape
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from itertools import product
@@ -32,6 +33,7 @@ from interlock.schema import (
 
 # ponytail: brute force over one offer per late item; above this many combinations a person compares.
 MAX_COMBINATIONS = 4096
+OfferEvidence = dict[int, tuple[list[Finding], list[InterfaceResult]]]
 
 
 def _verified[T: Cite](cite: T | None) -> TypeGuard[T]:
@@ -56,10 +58,15 @@ def _screen_key(screen: InterfaceResult) -> str:
 
 
 def _substitute(offer: RecoveryOffer, findings: list[Finding], screens: list[InterfaceResult]) -> str:
+    return substitute_gate(offer.substitute_findings, offer.substitute_screens, findings, screens)
+
+
+def substitute_gate(finding_ids: list[str], screen_keys: list[str],
+                    findings: list[Finding], screens: list[InterfaceResult]) -> str:
     """Why a substitute may not be used, or "" when every named finding complies and every named screen passes."""
-    if not offer.substitute_findings and not offer.substitute_screens:
+    if not finding_ids and not screen_keys:
         return "no compliance findings or interface screens given for the substitute"
-    for rid in offer.substitute_findings:
+    for rid in finding_ids:
         matches = [f for f in findings if f.requirement_id == rid]
         if not matches:
             return f"{rid} was not checked"
@@ -69,7 +76,7 @@ def _substitute(offer: RecoveryOffer, findings: list[Finding], screens: list[Int
             if f.confidence < NEEDS_HUMAN_BELOW or not _verified(f.evidence):
                 return f"{rid} complies below the hand-off threshold or without verified evidence"
     by_key = {_screen_key(s): s for s in screens}
-    for key in offer.substitute_screens:
+    for key in screen_keys:
         if key not in by_key:
             return f"{key} was not screened"
         if by_key[key].state != "PASS":
@@ -129,7 +136,8 @@ def _pick_line(offer: RecoveryOffer, basis: str) -> str:
 
 def plan(items: list[DateItem], results: list[DateResult], today: date, offers: list[RecoveryOffer],
          findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
-         ld_per_day: PackageValue | None = None) -> RecoveryPlan:
+         ld_per_day: PackageValue | None = None, evidence: OfferEvidence | None = None,
+         joint: Callable[[list[int]], str] | None = None) -> RecoveryPlan:
     """The lowest counted-premium set of offers, at most one per late item, that brings every late item back
     on time. On-track items are never bought out."""
     findings, screens = findings or [], screens or []
@@ -148,7 +156,8 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
             lines.append(f"{label}: not used, {offer.item} is "
                          + ("on track" if offer.item in schedule else "not in the schedule"))
             continue
-        why = _ineligible(offer, schedule[offer.item], today, findings, screens)
+        own_f, own_s = (findings, screens) if evidence is None else evidence.get(number, ([], []))
+        why = _ineligible(offer, schedule[offer.item], today, own_f, own_s)
         if why:
             lines.append(f"{label}: not eligible, {why}")
             continue
@@ -183,6 +192,9 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
         if best is None or key < best:
             best, chosen = key, combo
     assert best is not None
+    substitutes = [n for n, offer, _ in chosen if offer.kind == "substitute"]
+    if joint is not None and len(substitutes) >= 2 and (reason := joint(substitutes)):
+        return held(reason)
     currency = currencies.pop()
     lines = [_pick_line(offer, basis) for _, offer, basis in chosen] + lines
     if ld_per_day is not None and _verified(ld_per_day.cite) and isfinite(ld_per_day.value) \

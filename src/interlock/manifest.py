@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import date
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -11,7 +12,16 @@ from pydantic import ValidationError
 from interlock import docs
 from interlock.paths import PACKAGE_NAME, InputError, resolve_doc
 from interlock.plain import plain
-from interlock.schema import PARAMS, Requirement
+from interlock.schema import (
+    PARAMS,
+    Cite,
+    FxRate,
+    PackageValue,
+    RecoveryOffer,
+    Requirement,
+)
+
+MAX_SUBSTITUTES = 5
 
 
 def route_requirements(requirements: list[Requirement], sections: dict[str, str]
@@ -45,6 +55,27 @@ def route_requirements(requirements: list[Requirement], sections: dict[str, str]
     return routed, unrouted
 
 
+def _citation(row: dict, prefix: str = "") -> Cite:
+    return Cite(doc=row["doc"], page=row[prefix + "page"], quote=row[prefix + "quote"])
+
+
+def manifest_offer(row: dict) -> RecoveryOffer:
+    values = {key: row[key] for key in RecoveryOffer.model_fields if key in row}
+    for prefix in ("lead_time", "premium", "valid"):
+        if prefix + "_page" in row:
+            values[prefix + "_cite"] = _citation(row, prefix + "_")
+    return RecoveryOffer.model_validate(values)
+
+
+def manifest_rate(row: dict) -> FxRate:
+    values = {key: row[key] for key in FxRate.model_fields if key in row}
+    return FxRate.model_validate(values | {"source": _citation(row) if "doc" in row else None})
+
+
+def manifest_ld(row: dict) -> PackageValue:
+    return PackageValue(value=row["value"], unit=row["currency"], cite=_citation(row))
+
+
 def manifest_fields(config: dict) -> None:
     """Name malformed manifest fields before orchestration dereferences them."""
     def fields(value: object, where: str, required: dict, optional: dict | None = None) -> None:
@@ -56,12 +87,26 @@ def manifest_fields(config: dict) -> None:
                     verb = "is missing" if where == "manifest" else "has no"
                     raise InputError(f"{where} {verb} '{name}'")
                 continue
-            if type(value[name]) is not kind:
+            if kind is float:
+                if type(value[name]) not in (int, float):
+                    raise InputError(f"{where} '{name}' must be a number")
+                try:
+                    finite = math.isfinite(value[name])
+                except OverflowError:
+                    finite = False
+                if not finite:
+                    raise InputError(f"{where} '{name}' must be finite")
+                if name in ("premium", "lead_time_weeks_max") and value[name] < 0:
+                    raise InputError(f"{where} '{name}' must be non-negative")
+            elif type(value[name]) is not kind:
                 description = {dict: "an object", list: "a list", str: "text", int: "an integer", bool: "true or false"}
                 raise InputError(f"{where} '{name}' must be {description[kind]}")
+            elif name in ("currency", "from_ccy", "to_ccy", "base_currency") and not value[name].strip():
+                raise InputError(f"{where} '{name}' must not be blank")
 
     fields(config, "manifest", {"spec": dict}, {"project": str, "packages": list, "links": list,
-           "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool})
+           "changes": list, "bids": dict, "dates": list, "series_forbidden": bool, "iec": bool,
+           "offers": list, "ld_per_day": dict, "fx_rates": list, "decision_date": str, "base_currency": str})
     fields(config["spec"], "spec", {"doc": str}, {"first_page": int, "last_page": int})
     if "as_of" in config:
         try:
@@ -77,6 +122,70 @@ def manifest_fields(config: dict) -> None:
         if entry["type"] not in PARAMS:
             raise InputError(f"{where} has unknown type '{entry['type']}'")
         names.add(entry["name"])
+    schedule = {}
+    for entry in config.get("dates", []):
+        if isinstance(entry, dict) and isinstance(entry.get("item"), str):
+            item = entry["item"]
+            if item in schedule:
+                raise InputError(f"duplicate dates item '{item}'")
+            schedule[item] = entry.get("package", item)
+
+    def exact(row: dict, where: str, required: dict, optional: dict) -> None:
+        fields(row, where, required, optional)
+        if extra := sorted(set(row) - required.keys() - optional.keys()):
+            raise InputError(f"{where} has unknown field '{extra[0]}'")
+
+    source = {"doc": str, "page": int, "quote": str}
+    approval = {"approved_by": str, "approved_on": str}
+    try:
+        if "decision_date" in config:
+            try:
+                date.fromisoformat(config["decision_date"])
+            except ValueError:
+                raise InputError("manifest 'decision_date' must be a date written YYYY-MM-DD") from None
+        substitutes = 0
+        for number, row in enumerate(config.get("offers", []), 1):
+            where = f"offer {number}"
+            exact(row, where, {"item": str, "kind": str, "party": str, "doc": str,
+                               "lead_time_weeks_min": float, "lead_time_weeks_max": float,
+                               "lead_time_page": int, "lead_time_quote": str},
+                  approval | {"premium": float, "currency": str, "premium_page": int, "premium_quote": str,
+                              "valid_until": str, "valid_page": int, "valid_quote": str, "substitute_doc": str,
+                              "substitute_findings": list, "substitute_screens": list})
+            for prefix in ("premium", "valid"):
+                if (prefix + "_page" in row) != (prefix + "_quote" in row):
+                    raise InputError(f"{where} needs both '{prefix}_page' and '{prefix}_quote'")
+            if row["item"] not in schedule:
+                raise InputError(f"{where} item '{row['item']}' is not in the schedule")
+            if row["kind"] == "substitute":
+                substitutes += 1
+                if substitutes > MAX_SUBSTITUTES:
+                    raise InputError(f"manifest allows at most {MAX_SUBSTITUTES} substitutes")
+                if not row.get("substitute_doc", "").strip():
+                    raise InputError(f"{where} has no 'substitute_doc'")
+                package = schedule[row["item"]]
+                if not isinstance(package, str) or package not in names:
+                    raise InputError(f"{where} names unknown package '{package}'")
+            else:
+                for field in ("substitute_doc", "substitute_findings", "substitute_screens"):
+                    if field in row:
+                        raise InputError(f"{where} '{field}' requires kind 'substitute'")
+            manifest_offer(row)
+        if "ld_per_day" in config:
+            where = "ld_per_day"
+            exact(config[where], where, source | {"value": float, "currency": str}, {})
+            if config[where]["value"] <= 0:
+                raise InputError("ld_per_day 'value' must be positive")
+            manifest_ld(config[where])
+        for number, row in enumerate(config.get("fx_rates", []), 1):
+            where = f"fx rate {number}"
+            exact(row, where, {"from_ccy": str, "to_ccy": str, "rate": float, "rate_date": str},
+                  source | approval | {"source_url": str})
+            if source.keys() & row.keys() and not source.keys() <= row.keys():
+                raise InputError(f"{where} needs 'doc', 'page' and 'quote' together")
+            manifest_rate(row)
+    except ValidationError as exc:
+        raise InputError(f"{where}: {project_reason(exc)}") from None
     for index, entry in enumerate(config.get("links", [])):
         fields(entry, f"link {index + 1}", {"from": str, "to": str})
         for name in (entry["from"], entry["to"]):
@@ -153,6 +262,16 @@ def manifest_docs(manifest: dict) -> list[object]:
     for entry in dates if isinstance(dates, list) else []:
         if isinstance(entry, dict):
             found += [entry[key] for key in ("lead_time_doc", "review_doc") if key in entry]
+    for key in ("offers", "fx_rates"):
+        rows = manifest.get(key)
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict):
+                if "doc" in row:
+                    found.append(row["doc"])
+                if key == "offers" and row.get("kind") == "substitute" and "substitute_doc" in row:
+                    found.append(row["substitute_doc"])
+    if isinstance(ld := manifest.get("ld_per_day"), dict):
+        found.append(ld.get("doc"))
     return found
 
 
