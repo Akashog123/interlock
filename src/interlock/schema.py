@@ -51,6 +51,14 @@ CONFIDENCE = {
     "recovery_estimate": 0.75,  # recovery plan that rests on an approved buyer estimate
 }
 NEEDS_HUMAN_BELOW = 0.70
+# Schema confidence policy: chance the verdict is right. A hand-off asserts no answer, so its
+# confidence is how often a careful reader also could not decide (label "unclear"). Measured on
+# the labelled sets after the silence rule: 13% (13 of 98 hand-offs, two practice runs and the
+# blind set, each 11-17%). Below NEEDS_HUMAN_BELOW, as a hand-off should be.
+HANDOFF_CONFIDENCE = 0.15
+# Currencies accepted by the award rule. A price basis such as USD/lot is not a currency.
+CURRENCIES = {"USD", "EUR", "GBP", "INR", "JPY", "CNY", "CAD", "AUD", "CHF", "NZD", "SEK", "NOK", "DKK",
+              "SGD", "HKD", "AED", "SAR", "ZAR", "BRL", "MXN"}
 
 PackageType = Literal[
     "transformer", "switchboard", "switchgear", "ups", "chiller", "feeder",

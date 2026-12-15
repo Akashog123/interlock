@@ -17,7 +17,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from interlock import docs, evidence, units
-from interlock.llm import LLM, NO_MODEL
+from interlock.llm import LLM, NO_MODEL, OFFLINE_MISS
 from interlock.paths import page_range
 from interlock.schema import (
     CONFIDENCE,
@@ -520,8 +520,8 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     result.needs_human.append(
                         f"Pages {batch[0].page}-{batch[-1].page}: {error or 'no model response'}"
                     )
-                    if error == NO_MODEL:
-                        result.error = NO_MODEL
+                    if error in (NO_MODEL, OFFLINE_MISS):
+                        result.error = error
                     failures.append(error or "no model response")
                     continue
                 answered += 1
@@ -533,7 +533,7 @@ def extract_requirements(doc: str, first_page: int | None = None,
                     if (entry.id in expected and counts[entry.id] == 1 and
                             bool(entry.requirements) != bool(entry.category)):
                         classified[entry.id] = entry
-            if result.error == NO_MODEL:
+            if result.error in (NO_MODEL, OFFLINE_MISS):
                 break
         if failures and not answered and result.error is None:
             # Not one request answered: the model service is down or misconfigured, which a person must

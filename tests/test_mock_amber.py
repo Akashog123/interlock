@@ -22,7 +22,7 @@ def test_mock_amber_replays_demo_without_model_credentials(tmp_path: Path, expli
     if explicit_cache:
         cache = MANIFEST.parent / "recorded_cache"
         metadata = json.loads((cache / "RECORDING.json").read_text(encoding="utf-8"))
-        env.update(INTERLOCK_CACHE=str(cache), INTERLOCK_PROVIDER=metadata["provider"],
+        env.update(INTERLOCK_CACHE=str(cache), INTERLOCK_OFFLINE="1", INTERLOCK_PROVIDER=metadata["provider"],
                    INTERLOCK_MODEL=metadata["model"],
                    INTERLOCK_EFFORT=metadata["effort"])
     else:

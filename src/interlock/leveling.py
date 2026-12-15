@@ -11,9 +11,10 @@ from typing import TypeGuard
 
 from interlock import dates
 from interlock.docs import norm
-from interlock.inputs import CURRENCIES
 from interlock.schema import (
     CONFIDENCE,
+    CURRENCIES,
+    HANDOFF_CONFIDENCE,
     NEEDS_HUMAN_BELOW,
     Adjustment,
     Award,
@@ -29,7 +30,6 @@ from interlock.schema import (
     Requirement,
     Sensitivity,
 )
-from interlock.submittal import HANDOFF_CONFIDENCE
 
 # A buyer estimate may be off by its own size, so sensitivity counts it anywhere in [0, ESTIMATE_SPREAD x amount].
 ESTIMATE_SPREAD = Decimal(2)

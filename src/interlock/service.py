@@ -67,15 +67,21 @@ from interlock.llm import LLM
 from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
 from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
 from interlock.manifest import build_manifest as build_manifest  # noqa: PLC0414
-from interlock.manifest import manifest_docs
+from interlock.manifest import (
+    manifest_docs,
+    manifest_ld,
+    manifest_offer,
+    manifest_rate,
+    parse_schedule,
+)
 from interlock.manifest import manifest_fields as _manifest_fields
 from interlock.manifest import project_reason as _project_reason
 from interlock.manifest import route_requirements as route_requirements  # noqa: PLC0414
 from interlock.manifest import write_manifest as write_manifest  # noqa: PLC0414
+from interlock.paths import MAX_SIDE_FILE, input_roots, resolve_file
 from interlock.paths import PACKAGE_NAME as _NAME  # noqa: F401
 from interlock.paths import InputError as InputError  # noqa: PLC0414
 from interlock.paths import folder as _folder
-from interlock.paths import input_roots
 from interlock.paths import inside as inside  # noqa: PLC0414
 from interlock.paths import page_range as _page_range
 from interlock.paths import resolve_doc as resolve_doc  # noqa: PLC0414
@@ -465,13 +471,19 @@ def _manifest_adjustments(entry: dict[str, Any], where: str) -> list[Adjustment]
 
 def date_consequence(items: list[DateItem], today: date | None = None, offers: list[RecoveryOffer] | None = None,
                      findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
-                     ld_per_day: PackageValue | None = None) -> DateRun:
+                     ld_per_day: PackageValue | None = None, *, offer_evidence: recovery.OfferEvidence | None = None,
+                     joint_check: Callable[[list[int]], str] | None = None) -> DateRun:
     """Calculate calendar ranges, returning invalid ranges as structured errors. With offers, also pick
     recovery options for late items; every offer quote is re-checked here and a forged flag is dropped."""
     inputs: dict[str, object] = {"items": items, "today": today}
     if offers is not None or findings is not None or screens is not None or ld_per_day is not None:
         # Recorded only when used, so the trace of a call without them is unchanged.
         inputs |= {"offers": offers, "findings": findings, "screens": screens, "ld_per_day": ld_per_day}
+
+    if offer_evidence is not None:
+        inputs["offer_evidence"] = offer_evidence
+    if joint_check is not None:
+        inputs["joint_check"] = True
 
     def action() -> DateRun:
         checked = [DateItem.model_validate(item).model_copy(deep=True) for item in items]
@@ -487,12 +499,62 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
             raise InputError("invalid lead-time range or order-by date") from None
         plan = None
         if offers is not None:
+            evidence = None if offer_evidence is None else {
+                n: ([_check_finding(Finding.model_validate(f)) for f in rows],
+                    [_check_screen(InterfaceResult.model_validate(s)) for s in results_for_offer])
+                for n, (rows, results_for_offer) in offer_evidence.items()
+            }
             plan = recovery.plan(checked, results, when, [_check_offer(RecoveryOffer.model_validate(o)) for o in offers],
                                  [_check_finding(Finding.model_validate(f)) for f in findings or []],
                                  [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
-                                 _check_ld(ld_per_day))
+                                 _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
+            # Name each failing finding and screen on a plan a person must review. A firm plan carries no
+            # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
+            if evidence and plan.state == "needs_human":
+                for n, offer in enumerate(offers, 1):
+                    if offer.kind != "substitute" or n not in evidence:
+                        continue
+                    for finding in evidence[n][0]:
+                        if finding.verdict != "complies" and finding.requirement_id in offer.substitute_findings:
+                            plan.open_items.append(
+                                f"{offer.item}: substitute offer {n}: {finding.requirement_id} is {finding.verdict}")
+                    for row in evidence[n][1]:
+                        if row.state != "PASS" and _key(row) in offer.substitute_screens:
+                            reason = f"{offer.item}: substitute offer {n}: {_key(row)} is {row.state}"
+                            plan.open_items.append(reason)
         return DateRun(results=results, run=RunInfo(tool="date_consequence"), recovery=plan)
     return _call("date_consequence", inputs, DateRun(run=RunInfo(tool="date_consequence")), action)
+
+
+def _document_file(doc: str) -> Path:
+    """Resolve a bare document id to the same backing file used by docs.load."""
+    path = Path(resolve_doc(doc))
+    if path.is_absolute():
+        return path
+    pages = docs.DATA / "text" / f"{path.name}.pages.json"
+    return pages if pages.exists() else docs.DATA / "raw" / f"{path.name}.pdf"
+
+
+def _same_document(doc: str, originals: list[str]) -> bool:
+    candidate = _document_file(doc)
+    paths = [_document_file(original) for original in originals]
+    if candidate in paths:
+        return True
+    digest = docs.sha256(candidate)
+    if any(docs.sha256(path) == digest for path in paths):
+        return True
+
+    def page_hash(path: Path) -> bytes:
+        return hashlib.sha256(_json(docs.load(path)).encode("utf-8")).digest()
+
+    pages = page_hash(candidate)
+    return any(page_hash(path) == pages for path in paths)
+
+
+def _applicable(results: list[InterfaceResult], links: list[Link], package: str) -> list[InterfaceResult]:
+    declared = {(link.from_package, link.to_package) for link in links}
+    return [r for r in results if (r.from_package, r.to_package) in declared
+            and (package in (r.from_package, r.to_package) or any(i.package == package for i in r.inputs))]
 
 
 def _unverified(cite: Cite) -> Cite:
@@ -777,6 +839,57 @@ class _Project:
     def skip(self, step: str, tool: str, reason: str) -> None:
         """Name a missing prerequisite without stopping independent work."""
         self.summary["steps"].append({"step": step, "tool": tool, "skipped": reason})
+
+    def schedule(self) -> None:
+        """Turn the manifest's schedule CSV into each dates entry's required-on-site date (the earliest
+        need_by among its rows), before any document is read, so leveling and dates read the same date.
+        The rows, activity text raw, are saved as schedule.json for the Schedule screen to join by item."""
+        if "schedule" not in self.config:
+            return  # no schedule: nothing is read or written, and every later call is unchanged
+        assert self.dest is not None and self.manifest is not None
+        path = resolve_file(self.config["schedule"], (".csv",), within=self.manifest.parent)
+        with path.open("rb") as stream:
+            # resolve_file followed links, then this opens by name: a link or junction swapped in between would
+            # open a file outside the folder. The open file must still be the checked, link-free path.
+            opened = os.fstat(stream.fileno())
+            try:
+                now = path.lstat()
+                same = path.resolve() == path and (now.st_dev, now.st_ino) == (opened.st_dev, opened.st_ino)
+            except OSError:
+                same = False
+            if not same:
+                raise InputError("schedule file changed while it was being opened; run again")
+            body = stream.read(MAX_SIDE_FILE + 1)  # bounded again: the file may have grown since resolve_file
+        if len(body) > MAX_SIDE_FILE:
+            raise InputError(f"file is larger than {MAX_SIDE_FILE} bytes")
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise InputError("schedule must be UTF-8 text") from None
+        rows = parse_schedule(text)
+        earliest: dict[str, str] = {}
+        for row in rows:
+            if row["item"] not in earliest or row["need_by"] < earliest[row["item"]]:  # YYYY-MM-DD sorts as dates
+                earliest[row["item"]] = row["need_by"]
+        entries = [d for d in self.config.get("dates", []) if isinstance(d, dict) and isinstance(d.get("item"), str)]
+        for entry in entries:
+            item, typed = entry["item"], entry.get("required_on_site")
+            if item not in earliest:
+                if typed is None:
+                    raise InputError(f"dates item '{item}' has no required_on_site and no schedule row")
+                continue
+            if typed is not None and typed != earliest[item]:
+                raise InputError(f"dates item '{item}' types required_on_site {typed}, but the schedule needs it "
+                                 f"by {earliest[item]}; keep one of the two")
+            entry["required_on_site"] = earliest[item]
+        known = {entry["item"] for entry in entries}
+        unused = [row["row"] for row in rows if row["item"] not in known]
+        (self.dest / "schedule.json").write_text(_json({"rows": rows}), encoding="utf-8")
+        self.summary["paths"].append(str(self.dest / "schedule.json"))
+        if unused:
+            shown = ", ".join(map(str, unused[:20])) + (" ..." if len(unused) > 20 else "")
+            self.skip("schedule", "run_project",
+                      f"schedule rows {shown} name an item with no dates entry; they set no date")
 
     def extract(self) -> None:
         """Extract the spec and select each package's requirements."""
@@ -1108,10 +1221,19 @@ class _Project:
         self.summary["paths"].append(str(self.dest / "bids.json"))
         when = self.date_entry(name)
         gaps = self.spec_gaps() + self.revision_gaps
-        if when is None:
-            return level_bids(self.requirements[name], bids, found, spec_gaps=gaps, trusted=True)
-        return level_bids(self.requirements[name], bids, found, date.fromisoformat(when["required_on_site"]),
-                          when.get("review_days", 0), self.today, gaps, trusted=True)
+        options: dict[str, Any] = {}
+        if "fx_rates" in self.config:
+            options["fx_rates"] = [manifest_rate(row) for row in self.config["fx_rates"]]
+        if "base_currency" in self.config:
+            options["base_currency"] = self.config["base_currency"]
+        if "decision_date" in self.config:
+            options["decision_date"] = date.fromisoformat(self.config["decision_date"])
+        elif options:
+            options["decision_date"] = self.today
+        if when is not None:
+            options.update(required_on_site=date.fromisoformat(when["required_on_site"]),
+                           review_days=when.get("review_days", 0), today=self.today)
+        return level_bids(self.requirements[name], bids, found, spec_gaps=gaps, trusted=True, **options)
 
     def spec_gaps(self) -> list[str]:
         """Spec text the tool could not turn into checked requirements: extraction hand-offs, units not
@@ -1135,9 +1257,96 @@ class _Project:
                 "dates",
                 _attempt(
                     DateRun(run=RunInfo(tool="date_consequence")),
-                    lambda: date_consequence([self.date_item(p) for p in self.config["dates"]], self.today),
+                    self.calculate_dates,
                 ),
             )
+
+    def calculate_dates(self) -> DateRun:
+        items = [self.date_item(row) for row in self.config["dates"]]
+        if "offers" not in self.config:
+            return date_consequence(items, self.today)
+
+        offers = [manifest_offer(row) for row in self.config["offers"]]
+        ld = manifest_ld(self.config["ld_per_day"]) if "ld_per_day" in self.config else None
+        packages = {item.item: item.package or item.item for item in items}
+        evidence: recovery.OfferEvidence = {}
+        replacements: dict[int, PackageRecord] = {}
+
+        def screen(step: str, changed: dict[str, PackageRecord]) -> InterfaceRun:
+            # Parallel fault duty is keyed by the first source, so preserve the original order.
+            records = [changed.get(p.package, p) for p in self.screen_records(self.packages)]
+            return self.save(step, check_interfaces(records, self.links,
+                             series_forbidden=self.config.get("series_forbidden", False),
+                             iec=self.config.get("iec", False), project=self.config.get("project", "")))
+
+        for n, offer in enumerate(offers, 1):
+            if offer.kind != "substitute":
+                continue
+            evidence[n] = ([], [])
+            package = packages[offer.item]
+            requirements = self.requirements[package]
+            if not requirements:
+                # A passing interface cannot establish compliance without a package specification.
+                offer.substitute_findings = []
+                offer.substitute_screens = []
+                continue
+            offer.substitute_findings = list(dict.fromkeys([*offer.substitute_findings, *(r.id for r in requirements)]))
+            doc = self.config["offers"][n - 1]["substitute_doc"]
+            originals = [self.spec["doc"]]
+            if incumbent := self.definitions[package].get("submittal"):
+                originals.append(incumbent)
+            for change in self.config.get("changes", []):
+                if change.get("package") in (None, package):
+                    originals.extend([change["old"], change["new"]])
+            try:
+                duplicate = _same_document(doc, originals)
+            except InputError as exc:
+                self.skip(f"recovery_sub_{n}_check", "check_submittal", str(exc))
+                continue
+            except (OSError, ValueError, RuntimeError):
+                self.skip(f"recovery_sub_{n}_check", "check_submittal", "could not verify substitute document identity")
+                continue
+            if duplicate:
+                self.skip(f"recovery_sub_{n}_check", "check_submittal",
+                          "substitute document is the incumbent's submittal or the spec")
+                continue
+            checked = self.save(f"recovery_sub_{n}_check", check_submittal(
+                requirements, doc, package, self.definitions[package]["type"]))
+            if checked.error is not None or checked.package is None or checked.package.package != package:
+                continue
+            run = screen(f"recovery_sub_{n}_interfaces", {package: checked.package})
+            if run.error is None:
+                replacements[n] = checked.package
+                rows = _applicable(run.results, self.links, package)
+                offer.substitute_screens = list(dict.fromkeys([*offer.substitute_screens, *map(_key, rows)]))
+                evidence[n] = (checked.findings, rows)
+
+        def joint(numbers: list[int]) -> str:
+            changed = {replacements[n].package: replacements[n] for n in numbers}
+            if len(changed) != len(numbers):
+                return "multiple substitutes for the same package; compare them by hand"
+            run = screen("recovery_joint_interfaces", changed)
+            names = " and ".join(offers[n - 1].item for n in numbers)
+            if run.error is not None:
+                return f"joint screening failed for {names}; compare them by hand"
+            for n in numbers:
+                rows = _applicable(run.results, self.links, replacements[n].package)
+                seen = set()
+                for row in rows:
+                    key = _key(row)
+                    seen.add(key)
+                    state = _check_screen(row).state
+                    if state != "PASS":
+                        return (f"substitutes for {names} pass alone but not together: "
+                                f"{key} is {state}; compare them by hand")
+                for key in offers[n - 1].substitute_screens:
+                    if key not in seen:
+                        return (f"substitutes for {names} pass alone but not together: "
+                                f"{key} is not screened; compare them by hand")
+            return ""
+
+        return date_consequence(items, self.today, offers, ld_per_day=ld,
+                                offer_evidence=evidence, joint_check=joint)
 
     def date_item(self, entry: dict[str, Any]) -> DateItem:
         """One dates entry with verified quotes and its package's open findings. The run's own latest
@@ -1337,6 +1546,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allow
         trace_file.write_text("", encoding="utf-8")  # a re-run into the same folder starts a fresh trace
         trace_token = trace.sink.set(trace_file)
         summary["paths"].append(str(trace_file))
+        project.schedule()
         project.extract()
         project.checks()
         project.packages_step()

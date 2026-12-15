@@ -50,8 +50,16 @@ def _route(item: dict[str, Any], row: Step | None) -> dict[str, str]:
     if tool == "Dates":
         owner = "buyer"
         evidence = "supplier-confirmed lead time"
-        if row.get("submit_by"):
+        if latest := row.get("order_by_latest"):
+            if row.get("state") == "at_risk":
+                release = f"submit by {latest}"
+            elif row.get("state") == "past_order_by":
+                release = f"order-by date passed ({latest})"
+        elif row.get("submit_by"):  # Older recordings may lack the range.
             release = f"order-by {row['submit_by']}"
+    elif tool == "Recovery":
+        prefix = item["reason"].partition(":")[0]
+        owner = prefix.lower() if prefix in ("Supplier", "Engineer", "Buyer") else "buyer"
     elif tool == "Bids" and where == "Award":
         # An unpriced add-back on the lowest bid needs the supplier's firm price; other award holds are the buyer's.
         owner = "supplier" if row.get("unpriced") else "buyer"
@@ -189,6 +197,10 @@ def review_items(steps: dict[str, Step]) -> list[dict[str, Any]]:
         if row.get("state") != "on_track":
             need(f"dates:{row['item']}", "Dates", row["item"], f"{row['item']}: {row.get('state')}",
                  row.get("action") or "not computed", route_row=row)
+    recovery = (steps.get("dates") or {}).get("recovery") or {}
+    if recovery.get("state") == "needs_human":
+        for text in recovery.get("open_items", []):
+            need(f"recovery:{_browser_encoded(text)}", "Recovery", "Recovery", f"Recovery: {text}", text)
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for key, item in items.items():
         groups.setdefault(finding_groups.get(key, (key,)), []).append(item)
@@ -273,7 +285,7 @@ def _priority(item: dict[str, Any]) -> int:
     """Screens first, then deviations, dates, bids, revisions, then compliance items a person must read."""
     if item["tool"] == "Compliance":
         return 1 if item["item"].endswith(": deviates") else 5
-    return {"Interfaces": 0, "Dates": 2, "Bids": 3, "Changes": 4}.get(item["tool"], 6)
+    return {"Interfaces": 0, "Dates": 2, "Recovery": 2, "Bids": 3, "Changes": 4}.get(item["tool"], 6)
 
 
 def agent_results(steps: dict[str, Step], project: str = "", revisions: list[Step] | None = None,
