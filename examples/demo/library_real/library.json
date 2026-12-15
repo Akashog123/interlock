@@ -1,0 +1,96 @@
+{
+  "library": "interlock-demo-real",
+  "built": "2026-12-15",
+  "candidates": [
+    {
+      "id": "atlascopco_qas70_reference_us",
+      "doc": "atlascopco_qas70_reference_us",
+      "type": "generator",
+      "manufacturer": "Atlas Copco",
+      "model": "QAS 70 mobile diesel generator (US product reference)",
+      "sample": false,
+      "sha256": "c3238ecdb19f5a463ce1c219ebfab557915ad4284e3d8ad1835053f0d247cf18"
+    },
+    {
+      "id": "cummins_nas6613_bseries_bypass",
+      "doc": "cummins_nas6613_bseries_bypass",
+      "type": "ats",
+      "manufacturer": "Cummins Inc.",
+      "model": "PowerCommand B-Series bypass-isolation transfer switch (NAS-6613)",
+      "sample": false,
+      "sha256": "7f669cb9bb30ee23cbb5ebf8492823ec4b9f69dd6db63637503ad8354ae6e6b0"
+    },
+    {
+      "id": "cummins_otpc_s1270",
+      "doc": "cummins_otpc_s1270",
+      "type": "ats",
+      "manufacturer": "Cummins Inc.",
+      "model": "OTPC transfer switch (S-1270)",
+      "sample": false,
+      "sha256": "326b994f99a2a5d4efabb17f95887c3e75ee4f8a83f9109a3b22951c7cff981a"
+    },
+    {
+      "id": "cws_750_3p_12470_480y",
+      "doc": "cws_750_3p_12470_480y",
+      "type": "transformer",
+      "manufacturer": "CWS Engineering",
+      "model": "750 kVA pad-mounted, 12470 V delta to 480Y/277 V",
+      "sample": false,
+      "sha256": "617ac63cab1aacb2cb8b162d2916379d49a77b1bb27c5fd8b823387d2d95ca72"
+    },
+    {
+      "id": "eaton_padmount_ca202003en",
+      "doc": "eaton_padmount_ca202003en",
+      "type": "transformer",
+      "manufacturer": "Eaton",
+      "model": "Pad-mounted compartmental transformers, 45 to 10,000 kVA (CA202003EN)",
+      "sample": false,
+      "sha256": "917d488efb7f78a9057ac74bf405bbdc68e3752b1ef7117b6debb08e06c466cd"
+    },
+    {
+      "id": "generac_mdg75df4_specsheet",
+      "doc": "generac_mdg75df4_specsheet",
+      "type": "generator",
+      "manufacturer": "Generac Mobile",
+      "model": "MDG75DF4 mobile diesel generator",
+      "sample": false,
+      "sha256": "50e0309c431ad913517f367e4effc5f63f5c9610242dd16b8b7f6fcee3d4d113"
+    },
+    {
+      "id": "generac_psts_1600_5000a_ct",
+      "doc": "generac_psts_1600_5000a_ct",
+      "type": "ats",
+      "manufacturer": "Generac Power Systems",
+      "model": "Power Series transfer switch 1,600-5,000 A, closed transition",
+      "sample": false,
+      "sha256": "fcb474ae4c8b48728b1813e35a62a4e467edade83c571a396a09d46fc5fe6bf0"
+    },
+    {
+      "id": "liebert_apm2_sl71300",
+      "doc": "liebert_apm2_sl71300",
+      "type": "ups",
+      "manufacturer": "Vertiv",
+      "model": "Liebert APM2 (SL-71300)",
+      "sample": false,
+      "sha256": "6e78f7569e2ba83ad8b7cd42e6fcc4ed71faaf23325fc3e1658c26df81e9c83c"
+    },
+    {
+      "id": "liebert_nx_10-30kva_sl25220",
+      "doc": "liebert_nx_10-30kva_sl25220",
+      "type": "ups",
+      "manufacturer": "Vertiv",
+      "model": "Liebert NX 10-30 kVA (SL-25220)",
+      "sample": false,
+      "sha256": "91aa1f832912c0b93b31e21e0a4deaa74d266ad18d2a8660b32b78c025513523"
+    },
+    {
+      "id": "xenerpower_1500kva_datasheet",
+      "doc": "xenerpower_1500kva_datasheet",
+      "type": "transformer",
+      "manufacturer": "Xenerpower",
+      "model": "1,500 kVA three-phase pad-mounted",
+      "sample": false,
+      "sha256": "0b763d7d0105a16da674f86a23fbe245a729b6582ecc981c1b39f08d5f184817"
+    }
+  ]
+}
