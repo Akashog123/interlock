@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import re
+import stat
 from contextvars import ContextVar
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from interlock import config, docs
 
@@ -67,6 +68,74 @@ def resolve_doc(doc: str | Path) -> str:
     if path.suffix.lower() not in (".pdf", ".json"):
         raise InputError("document must be a PDF, page JSON, or bare id")
     return str(resolved)
+
+
+MAX_SIDE_FILE = 1_000_000  # bytes, CSV and JSON side inputs (a 500-row schedule is about 40 kB)
+
+
+def _side_path(path: str | Path, missing: str) -> Path:
+    if not isinstance(path, (str, Path)) or not str(path).strip():
+        raise InputError(missing)
+    # A UNC or device path (\\host\share, \\?\, \\.\) is refused before anything touches it: on Windows,
+    # resolving one opens it, so an SMB connection (and the account's NTLM hash) could leave the machine.
+    if docs.foreign_absolute(path) or PureWindowsPath(str(path)).drive.startswith(("\\\\", "//")):
+        raise InputError("file outside allowed folders")
+    candidate = docs.doc_path(path)
+    if candidate.drive and not candidate.is_absolute():  # "C:x.csv" is relative to another drive's folder
+        raise InputError("file outside allowed folders")
+    if str(candidate) == "." or ".." in candidate.parts:
+        raise InputError("file outside allowed folders")
+    return candidate
+
+
+def resolve_file(path: str | Path, suffixes: tuple[str, ...], max_bytes: int = MAX_SIDE_FILE,
+                 within: Path | None = None) -> Path:
+    """Resolve a side input file (schedule CSV, library JSON) inside the allowed folders, or within one
+    folder only. Links are followed before the check, so a link out of the folder is refused; the file
+    must be a regular file no larger than max_bytes. Containment is checked before existence."""
+    candidate = _side_path(path, "file not found")
+    current = folder.get()
+    base = within if within is not None else (current or Path.cwd())
+    joined = candidate if candidate.is_absolute() else base / candidate
+    try:
+        roots = [within.resolve()] if within is not None else input_roots() + ([current] if current else [])
+    except (OSError, ValueError):
+        raise InputError("file not found") from None
+    # Within one folder, a path that is not even written under it is refused before resolve() opens it.
+    if within is not None and not any(joined.is_relative_to(root) for root in (within, *roots)):
+        raise InputError("file outside allowed folders")
+    try:
+        resolved = joined.resolve()
+    except (OSError, ValueError):  # a null byte or an unusable name
+        raise InputError("file not found") from None
+    if not any(resolved != root and resolved.is_relative_to(root) for root in roots):
+        raise InputError("file outside allowed folders")
+    if candidate.suffix.lower() not in suffixes or resolved.suffix.lower() not in suffixes:
+        raise InputError("file must be " + " or ".join(suffixes))
+    try:
+        info = resolved.stat()
+    except (OSError, ValueError):
+        raise InputError("file not found") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise InputError("file not found")
+    if info.st_size > max_bytes:
+        raise InputError(f"file is larger than {max_bytes} bytes")
+    return resolved
+
+
+def resolve_dir(path: str | Path) -> Path:
+    """Resolve a folder (for example a document library) inside the configured and manifest roots."""
+    candidate = _side_path(path, "folder not found")
+    current = folder.get()
+    try:
+        resolved = (candidate if candidate.is_absolute() else (current or Path.cwd()) / candidate).resolve()
+    except (OSError, ValueError):
+        raise InputError("folder not found") from None
+    if not inside(resolved, input_roots() + ([current] if current else [])):
+        raise InputError("file outside allowed folders")
+    if not resolved.is_dir():
+        raise InputError("folder not found")
+    return resolved
 
 
 def resolve_out_dir(out_dir: str | Path) -> Path:

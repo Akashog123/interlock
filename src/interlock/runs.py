@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from interlock import config, docs, review
-from interlock.manifest import manifest_docs
+from interlock.manifest import manifest_files
 
 log = logging.getLogger(__name__)
 
@@ -55,13 +55,17 @@ def trash(path: Path) -> Path:
 
 
 def used_by_a_run(folder: Path, name: str) -> bool:
-    """Is this upload named by any project manifest in its folder? A finished run still shows its pages."""
+    """Is this upload named by any project manifest in its folder (a document or its schedule CSV)?
+    A finished run still shows its pages and its schedule. Names compare without case: NTFS and default macOS
+    open PLAN.CSV as plan.csv, so an exact compare would let a case variant remove a file a run uses (on a
+    case-sensitive file system this keeps more files than needed, the safe direction)."""
+    wanted = name.casefold()
     for manifest in folder.glob("project_*.json"):
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return True  # unreadable manifest: keep everything it might name
-        if isinstance(data, dict) and name in manifest_docs(data):
+        if isinstance(data, dict) and any(isinstance(f, str) and f.casefold() == wanted for f in manifest_files(data)):
             return True
     return False
 

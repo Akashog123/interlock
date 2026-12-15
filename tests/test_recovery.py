@@ -83,6 +83,16 @@ def test_labelled_recovery_cases(case):
         assert plan.open_items
 
 
+def test_offer_evidence_never_falls_back_to_shared_findings():
+    items, offers, findings, screens = scenario({
+        "offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}],
+        "findings": {"R014": ["complies", 0.95]},
+    })
+    result = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens,
+                           evidence={})
+    assert not result.picks and "R014 was not checked" in result.lines[0]
+
+
 def test_lines_name_the_party_premium_cite_and_validity():
     items, offers, _, _ = scenario({"offers": [{"premium": 18000, "min": 10, "max": 14, "valid_until": "2026-12-20"}]})
     plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)

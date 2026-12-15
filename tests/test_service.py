@@ -1602,3 +1602,30 @@ def test_changes_on_an_ocr_read_page_go_to_a_person(tmp_path, monkeypatch):
     result = service.check_changes(old, new)
     assert result.error is None and result.changes == []
     assert any("confirm document changes by hand" in note for note in result.needs_human)
+
+
+@pytest.mark.parametrize("dated", [False, True])
+def test_manifest_fx_rechecked_with_decision_date(tmp_path, monkeypatch, fake_models, dated):
+    path = tiny_project(tmp_path)
+    config = json.loads(path.read_text(encoding="utf-8"))
+    quote = "EUR/USD 1.0832"
+    doc = page_file(tmp_path, "rates", quote)
+    config.update(as_of="2026-12-08", base_currency="USD",
+                  fx_rates=[{"from_ccy": "EUR", "to_ccy": "USD", "rate": 1.0832, "rate_date": "2026-12-07",
+                             "doc": Path(doc).name, "page": 1, "quote": quote}])
+    if dated:
+        config["decision_date"] = "2026-12-09"
+    else:
+        del config["dates"]
+    path.write_text(json.dumps(config), encoding="utf-8")
+    seen = []
+    original = service.leveling.level_bids
+
+    def capture(*args):
+        rates, decision, base = args[-3:]
+        seen.append((rates[0].source.verified, decision, base))
+        return original(*args)
+
+    monkeypatch.setattr(service.leveling, "level_bids", capture)
+    assert service.run_project(path, tmp_path / "out")["error"] is None
+    assert seen == [(True, date(2026, 12, 9 if dated else 8), "USD")]
