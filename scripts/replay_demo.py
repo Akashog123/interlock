@@ -65,8 +65,11 @@ def main() -> int:
         if result.returncode:
             print(f"Demo run exited {result.returncode}; scorecard was not run.", flush=True)
             return result.returncode
-        stale = [f.name for f in sorted((ROOT / "runs" / "demo_replay").glob("*.json"))
-                 if "no model configured" in f.read_text(encoding="utf-8")]
+        stale = []
+        for f in sorted((ROOT / "runs" / "demo_replay").glob("*.json")):
+            text = f.read_text(encoding="utf-8")
+            if "no model configured" in text or "offline cache miss" in text:
+                stale.append(f.name)
         if stale:
             print("The recording is stale: these steps needed answers it does not have: "
                   + ", ".join(stale) + ". Re-record with scripts/record_demo.py.", flush=True)

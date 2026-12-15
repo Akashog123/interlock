@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from openai import OpenAI
+from openai import OpenAI, Timeout
 from pydantic import BaseModel, ValidationError
 
 from interlock import config as settings_config
@@ -35,6 +35,8 @@ from interlock.providers import (
 )
 from interlock.schema import RunInfo
 
+CLIENT_TIMEOUT_SECONDS = 600
+OFFLINE_MISS = "offline cache miss: no recorded answer for this request"
 NO_MODEL = (
     "no model configured: set INTERLOCK_MODEL, INTERLOCK_API_KEY "
     "(INTERLOCK_BASE_URL is optional; see .env.example)"
@@ -182,9 +184,11 @@ class LLM:
                 self.cache_hits += 1
             self._trace(system, user, cached=True)
             return cached_model, None
-        if self.settings.get("INTERLOCK_OFFLINE") == "1" or not self.model:
-            self._trace(system, user, error=NO_MODEL)
-            return None, NO_MODEL
+        offline = self.settings.get("INTERLOCK_OFFLINE") == "1"
+        if offline or not self.model:
+            error = OFFLINE_MISS if offline else NO_MODEL
+            self._trace(system, user, error=error)
+            return None, error
         if self.settings.get("INTERLOCK_PRIVATE") == "1":
             endpoint_error = private_endpoint_error(
                 self.provider, self.settings.get("INTERLOCK_BASE_URL") or None
@@ -204,18 +208,22 @@ class LLM:
 
                 if private:
                     no_redirects["http_client"] = DefaultHttpxClient(follow_redirects=False)
-                self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0, **no_redirects)
+                self.client = OpenAI(api_key=self.api_key, base_url=base_url, max_retries=0,
+                                     timeout=Timeout(CLIENT_TIMEOUT_SECONDS, connect=5.0), **no_redirects)
             elif self.provider == "anthropic":
                 from anthropic import Anthropic
                 from anthropic import DefaultHttpxClient as AnthropicHttpxClient
 
                 if private:
                     no_redirects["http_client"] = AnthropicHttpxClient(follow_redirects=False)
-                self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0, **no_redirects)
+                self.client = Anthropic(api_key=self.api_key, base_url=base_url, max_retries=0,
+                                        timeout=Timeout(CLIENT_TIMEOUT_SECONDS, connect=5.0), **no_redirects)
             else:
                 from google import genai
 
-                self.client = genai.Client(api_key=self.api_key, http_options={"retry_options": {"attempts": 1}})
+                self.client = genai.Client(api_key=self.api_key, http_options={
+                    "retry_options": {"attempts": 1}, "timeout": CLIENT_TIMEOUT_SECONDS * 1000,
+                })
         complete = {
             "openai": openai_provider.complete_json,
             "anthropic": anthropic_provider.complete_json,

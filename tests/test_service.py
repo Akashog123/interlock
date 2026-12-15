@@ -1040,6 +1040,7 @@ def test_demo_manifest_writes_scorecard_without_paths(tmp_path, monkeypatch):
     cache = root / "examples/demo/recorded_cache"
     meta = json.loads((cache / "RECORDING.json").read_text(encoding="utf-8"))
     monkeypatch.setenv("INTERLOCK_CACHE", str(cache))
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
     for key in ("provider", "model", "effort"):
         monkeypatch.setenv(f"INTERLOCK_{key.upper()}", meta[key])
     out = tmp_path / "out"
