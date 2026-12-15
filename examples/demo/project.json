@@ -119,14 +119,31 @@
       "substitute_screens": [
         "fault_duty:t1->msb1"
       ]
+    },
+    {
+      "item": "t1",
+      "kind": "expedite",
+      "party": "supplier",
+      "doc": "offers/ours_t1_expedite.pdf",
+      "lead_time_weeks_min": 28,
+      "lead_time_weeks_max": 34,
+      "lead_time_page": 1,
+      "lead_time_quote": "Expedited lead time for T1: 28 to 34 weeks after approved submittals",
+      "premium": 24000,
+      "currency": "USD",
+      "premium_page": 1,
+      "premium_quote": "Expedite premium: USD 24,000",
+      "valid_until": "2026-12-31",
+      "valid_page": 1,
+      "valid_quote": "This offer is valid until 31 December 2026."
     }
   ],
   "ld_per_day": {
     "value": 2500,
     "currency": "USD",
-    "doc": "offers/ours_t1_substitute.pdf",
+    "doc": "contract/ours_po_excerpt.pdf",
     "page": 1,
-    "quote": "Purchase order liquidated damages: USD 2,500 per calendar day of late delivery"
+    "quote": "Liquidated damages: USD 2,500 per calendar day of late delivery"
   },
   "equivalents": {
     "package": "t1",

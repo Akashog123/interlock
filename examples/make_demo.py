@@ -27,10 +27,17 @@ GFP_LINE = "Ground-fault protection of equipment is provided on the main breaker
 OFFER_DOC = "offers/ours_t1_substitute.pdf"
 SUBSTITUTE_DOC = "library/sample_t1_alt_b.pdf"
 OFFER = {"lead": "Lead time for the ALT-B substitute: 24 to 26 weeks after receipt of order",
-         "premium": "Substitution premium: USD 18,500", "valid": "This offer is valid until 15 January 2027.",
-         # The spec PDF stays untouched (its extraction request must not change, K1 R10.7), so the
-         # liquidated-damages rate is cited from the purchase-order clause the letter restates.
-         "ld": "Purchase order liquidated damages: USD 2,500 per calendar day of late delivery"}
+         "premium": "Substitution premium: USD 18,500", "valid": "This offer is valid until 15 January 2027."}
+# The supplier's expedite offer for the incumbent T1 (K1 R11 open gap): 34 weeks brings t1 back on time
+# (spare -15 -> 13 days from 2026-12-01), and USD 24,000 is set against 15 days of damages (USD 37,500).
+# Its quotes are checked by code only, with no model request, so the recording does not change.
+EXPEDITE_DOC = "offers/ours_t1_expedite.pdf"
+EXPEDITE = {"lead": "Expedited lead time for T1: 28 to 34 weeks after approved submittals",
+            "premium": "Expedite premium: USD 24,000", "valid": "This offer is valid until 31 December 2026."}
+# The spec PDF stays untouched (its extraction request must not change, K1 R10.7), so the
+# liquidated-damages rate is cited from a one-page purchase-order excerpt.
+PO_DOC = "contract/ours_po_excerpt.pdf"
+LD_QUOTE = "Liquidated damages: USD 2,500 per calendar day of late delivery"
 
 T1_WORDS = [
     ("windings", "Windings shall be copper."),
@@ -285,8 +292,15 @@ def generate(root: Path) -> None:
                                 "premium": 18500, "currency": "USD", "premium_page": 1, "premium_quote": OFFER["premium"],
                                 "valid_until": "2027-01-15", "valid_page": 1, "valid_quote": OFFER["valid"],
                                 "substitute_doc": SUBSTITUTE_DOC,
-                                "substitute_findings": ["R014"], "substitute_screens": ["fault_duty:t1->msb1"]}],
-                    "ld_per_day": {"value": 2500, "currency": "USD", "doc": OFFER_DOC, "page": 1, "quote": OFFER["ld"]},
+                                "substitute_findings": ["R014"], "substitute_screens": ["fault_duty:t1->msb1"]},
+                               # Second, so the substitute stays offer 1 (step recovery_sub_1_*).
+                               {"item": "t1", "kind": "expedite", "party": "supplier", "doc": EXPEDITE_DOC,
+                                "lead_time_weeks_min": 28, "lead_time_weeks_max": 34,
+                                "lead_time_page": 1, "lead_time_quote": EXPEDITE["lead"],
+                                "premium": 24000, "currency": "USD", "premium_page": 1,
+                                "premium_quote": EXPEDITE["premium"],
+                                "valid_until": "2026-12-31", "valid_page": 1, "valid_quote": EXPEDITE["valid"]}],
+                    "ld_per_day": {"value": 2500, "currency": "USD", "doc": PO_DOC, "page": 1, "quote": LD_QUOTE},
                     # Discovery reads the committed SAMPLE library (examples/make_library.py), local manifests only.
                     "equivalents": {"package": "t1", "library": "library"},
                     # A fixed evaluation date, so the replay shows the same dates on any day.
@@ -297,7 +311,14 @@ def generate(root: Path) -> None:
     (demo / "offers").mkdir(exist_ok=True)
     write_pdf(demo / OFFER_DOC, [["Supplier A | Substitute offer for T1 after supply interruption",
                                   "Offered unit: SAMPLE Model ALT-B pad-mounted transformer, 3000 kVA",
-                                  OFFER["lead"], OFFER["premium"], OFFER["valid"], OFFER["ld"]]])
+                                  OFFER["lead"], OFFER["premium"], OFFER["valid"]]])
+    write_pdf(demo / EXPEDITE_DOC, [["Supplier A | Expedite offer for T1",
+                                     "Offered: a priority factory slot for the submitted Model X-3000, 3000 kVA",
+                                     EXPEDITE["lead"], EXPEDITE["premium"], EXPEDITE["valid"]]])
+    (demo / "contract").mkdir(exist_ok=True)
+    write_pdf(demo / PO_DOC, [["Purchase order excerpt | Transformer T1, Supplier A",
+                               "Article 12 - Delivery and liquidated damages", LD_QUOTE,
+                               "Excerpt only: the other purchase order terms are not part of this sample."]])
     write_json(gold / "set.json", {"set": "ours_demo", "blind": False, "labelled_by": "make_demo.py (synthetic)",
                "checked_by": "Riddhi", "date": "2026-11-17", "spec": {"doc": "ours_spec", "first_page": 1, "last_page": 6},
                "submittals": [case[0] for case in cases],

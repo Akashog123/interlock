@@ -36,3 +36,11 @@ def test_discovery_on_the_recorded_answers(tmp_path, replay):
     recovery = steps["dates"]["recovery"]
     line = next(x for x in recovery["lines"] if x.startswith("t1: substitute offer 1:"))
     assert line == "t1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE"
+    # The 3:00 beat (K1 R11 open gap): the supplier's expedite is picked, its premium set against the
+    # purchase-order excerpt's damages per day; the substitute loses on fault duty; nothing is left open.
+    assert (recovery["state"], recovery["picks"], recovery["open_items"]) == ("firm", ["t1: expedite offer 2"], [])
+    assert recovery["lines"] == [
+        "Supplier: confirm the 34-week expedite for t1 at USD 24,000 (ours_t1_expedite.pdf p1), valid until 2026-12-31",
+        "t1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE",
+        ("t1: premium USD 24,000 vs liquidated damages USD 2,500/day \u00d7 15 days avoided = USD 37,500 "
+         "(ours_po_excerpt.pdf p1)")]
