@@ -1,5 +1,7 @@
 """Manifest recovery with deterministic readings and real page verification."""
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -73,9 +75,9 @@ def make_config(folder, case):
     return config
 
 
-def run(folder, monkeypatch, config, case):
-    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(folder))
-    monkeypatch.setenv("INTERLOCK_DATA", str(folder))
+def run(folder, monkeypatch, config, case, *, allowed: Path | None = None):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(allowed or folder))
+    monkeypatch.setenv("INTERLOCK_DATA", str(allowed or folder))
     spec = config["spec"]["doc"]
     reqs = [Requirement(id=rid, doc=spec, page=1, package="Equipment", quote=RATING,
                         parameter="capacity", kind="numeric", operator="=", value="500", unit="kVA")
@@ -334,15 +336,14 @@ def test_joint_pass_keeps_the_selected_substitutes(tmp_path, monkeypatch):
     assert plan["total_premium"] == 2
 
 
-def test_outside_substitute_skip_reason(tmp_path, monkeypatch):
+def test_substitute_outside_the_manifest_folder_is_ineligible(tmp_path, monkeypatch):
     case = {"offers": [{"kind": "substitute", "premium": 1}]}
     config = make_config(tmp_path, case)
     config["offers"][0]["substitute_doc"] = str(tmp_path.parent / "outside.json")
     plan = run(tmp_path, monkeypatch, config, case)
     assert not plan["picks"]
-    summary = json.loads((tmp_path / "out/summary.json").read_text(encoding="utf-8"))
-    assert {"step": "recovery_sub_1_check", "tool": "check_submittal",
-            "skipped": "document outside allowed folders"} in summary["steps"]
+    assert any("not eligible, document outside the manifest folder" in line for line in plan["lines"])
+    assert not (tmp_path / "out/recovery_sub_1_check.json").exists()
 
 
 @pytest.mark.parametrize("source", ["incumbent", "copy", "padded", "spec", "old", "new", "spec_old", "spec_new"])
@@ -425,3 +426,65 @@ def test_joint_check_trace_inputs(monkeypatch):
     assert service.date_consequence([]) == {"items": [], "today": None}
     assert service.date_consequence([], joint_check=lambda numbers: "") == {
         "items": [], "today": None, "joint_check": True}
+
+
+def _link_out(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                       check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("kind", ["sibling", "absolute", "junction"])
+@pytest.mark.parametrize("field", ["doc", "substitute_doc", "ld"])
+def test_offer_and_damages_documents_stay_in_the_manifest_folder(tmp_path, monkeypatch, kind, field):
+    project, sibling = tmp_path / "project", tmp_path / "sibling"
+    project.mkdir()
+    sibling.mkdir()
+    if kind == "junction":
+        try:
+            _link_out(project / "outjunction", sibling)
+        except (OSError, subprocess.CalledProcessError):
+            pytest.skip("cannot create a directory link here")
+        escaped = "outjunction/sentinel.json"
+    elif kind == "sibling":
+        escaped = "../sibling/sentinel.json"
+    else:
+        escaped = str(sibling / "sentinel.json")
+    case = {"offers": [{"premium": 10000}]}
+    if field == "substitute_doc":
+        case = {"offers": [{"kind": "substitute", "premium": 10000, "findings": ["R014"]}],
+                "findings": {"R014": ("complies", 0.95)}}
+    config = make_config(project, case)
+    quote = "Damages USD 500 per day"
+    config["ld_per_day"] = {"doc": page(project, "ld", quote), "page": 1, "quote": quote,
+                            "value": 500, "currency": "USD"}
+    (sibling / "sentinel.json").write_text(json.dumps([
+        "Lead time 18 to 22 weeks. Premium USD 10000. Damages USD 500 per day. " + RATING
+    ]), encoding="utf-8")
+    if field == "ld":
+        config["ld_per_day"]["doc"] = escaped
+    else:
+        config["offers"][0][field] = escaped
+    import builtins
+    import io
+    opened: list[str] = []
+    original = builtins.open
+
+    def probe(file, *args, **kwargs):
+        if isinstance(file, (str, bytes, os.PathLike)) and "sentinel" in os.fsdecode(file).lower():
+            opened.append(os.fsdecode(file))
+        return original(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", probe)
+    monkeypatch.setattr(io, "open", probe)
+    plan = run(project, monkeypatch, config, case, allowed=tmp_path)
+    assert opened == []
+    if field == "ld":
+        assert plan["picks"]
+        assert not any("liquidated damages" in line for line in plan["lines"])
+    else:
+        assert not plan["picks"]
+        assert any("not eligible, document outside the manifest folder" in line for line in plan["lines"])
+        assert not (project / "out/recovery_sub_1_check.json").exists()

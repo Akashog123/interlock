@@ -356,6 +356,13 @@ class PackageLink(TypedDict):
     from_package: str
     to_package: str
 
+def _cite_doc(value: object) -> list[object]:
+    """The document a nested cite object names, when it names one."""
+    if isinstance(value, dict) and "doc" in value:
+        return [value["doc"]]
+    return []
+
+
 def manifest_docs(manifest: dict) -> list[object]:
     """Every document field a manifest can name, so none can point outside the project's uploads."""
     spec = manifest.get("spec")
@@ -375,15 +382,21 @@ def manifest_docs(manifest: dict) -> list[object]:
     dates = manifest.get("dates")
     for entry in dates if isinstance(dates, list) else []:
         if isinstance(entry, dict):
+            # date_item copies cite and review_cite; the flat keys are the other pair.
             found += [entry[key] for key in ("lead_time_doc", "review_doc") if key in entry]
+            found += _cite_doc(entry.get("cite")) + _cite_doc(entry.get("review_cite"))
     for key in ("offers", "fx_rates"):
         rows = manifest.get(key)
         for row in rows if isinstance(rows, list) else []:
             if isinstance(row, dict):
                 if "doc" in row:
                     found.append(row["doc"])
-                if key == "offers" and row.get("kind") == "substitute" and "substitute_doc" in row:
-                    found.append(row["substitute_doc"])
+                if key == "offers":
+                    # manifest_offer copies these when present; the flat page/quote form uses doc.
+                    for cite_key in ("lead_time_cite", "premium_cite", "valid_cite"):
+                        found += _cite_doc(row.get(cite_key))
+                    if row.get("kind") == "substitute" and "substitute_doc" in row:
+                        found.append(row["substitute_doc"])
     if isinstance(ld := manifest.get("ld_per_day"), dict):
         found.append(ld.get("doc"))
     return found

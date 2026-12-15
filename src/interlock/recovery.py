@@ -18,6 +18,7 @@ from typing import TypeGuard
 
 from interlock import dates
 from interlock.docs import norm
+from interlock.paths import manifest_escapes
 from interlock.schema import (
     CONFIDENCE,
     NEEDS_HUMAN_BELOW,
@@ -33,6 +34,7 @@ from interlock.schema import (
 
 # ponytail: brute force over one offer per late item; above this many combinations a person compares.
 MAX_COMBINATIONS = 4096
+OUTSIDE_MANIFEST = "document outside the manifest folder"
 CLEARANCE = "Engineer: clear "
 OfferEvidence = dict[int, tuple[list[Finding], list[InterfaceResult]]]
 
@@ -158,6 +160,9 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                          + ("on track" if offer.item in schedule else "not in the schedule"))
             continue
         own_f, own_s = (findings, screens) if evidence is None else evidence.get(number, ([], []))
+        if number in manifest_escapes.get():
+            lines.append(f"{label}: not eligible, {OUTSIDE_MANIFEST}")
+            continue
         why = _ineligible(offer, schedule[offer.item], today, own_f, own_s)
         if why:
             lines.append(f"{label}: not eligible, {why}")
@@ -200,9 +205,11 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
     lines = [_pick_line(offer, basis) for _, offer, basis in chosen] + lines
     if ld_per_day is not None and _verified(ld_per_day.cite) and isfinite(ld_per_day.value) \
             and norm(ld_per_day.unit).upper() == currency:
-        # Only a verified damages clause in the same currency prints a cost-benefit line.
+        # A verified daily clause in this currency, compared only with a quoted premium.
         per_day = Decimal(str(ld_per_day.value))
-        for _, offer, _ in chosen:
+        for _, offer, basis in chosen:
+            if basis != "firm":
+                continue
             days = -state[offer.item].spare_days_min
             premium = Decimal(str(offer.premium))
             lines.append(f"{offer.item}: premium {currency} {_money(premium)} vs liquidated damages {currency} "

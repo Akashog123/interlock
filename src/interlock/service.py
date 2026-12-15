@@ -689,27 +689,37 @@ def _unverified(cite: Cite) -> Cite:
 
 
 def _check_offer(offer: RecoveryOffer, index: _LeadIndex | None = None) -> RecoveryOffer:
-    """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount."""
+    """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount.
+    A document outside the manifest folder is left unverified and is not opened."""
     offer = offer.model_copy(deep=True)
-    try:
-        offer.lead_time_cite = _supplier_cite(index or _lead_index(), offer.lead_time_cite,
-                                              offer.lead_time_weeks_min, offer.lead_time_weeks_max)
-    except (ValueError, OSError, RuntimeError):
+    if not paths.within_manifest(offer.lead_time_cite.doc):
         offer.lead_time_cite = _unverified(offer.lead_time_cite)
+    else:
+        try:
+            offer.lead_time_cite = _supplier_cite(index or _lead_index(), offer.lead_time_cite,
+                                                  offer.lead_time_weeks_min, offer.lead_time_weeks_max)
+        except (ValueError, OSError, RuntimeError):
+            offer.lead_time_cite = _unverified(offer.lead_time_cite)
     if offer.premium_cite is not None:
-        try:
-            if offer.premium is None or not offer.currency:
-                raise InputError("no premium to check")
-            offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency)
-        except InputError:
+        if not paths.within_manifest(offer.premium_cite.doc):
             offer.premium_cite = _unverified(offer.premium_cite)
+        else:
+            try:
+                if offer.premium is None or not offer.currency:
+                    raise InputError("no premium to check")
+                offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency)
+            except InputError:
+                offer.premium_cite = _unverified(offer.premium_cite)
     if offer.valid_cite is not None:
-        try:
-            if offer.valid_until is None:
-                raise InputError("no validity date to check")
-            offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
-        except InputError:
+        if not paths.within_manifest(offer.valid_cite.doc):
             offer.valid_cite = _unverified(offer.valid_cite)
+        else:
+            try:
+                if offer.valid_until is None:
+                    raise InputError("no validity date to check")
+                offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
+            except InputError:
+                offer.valid_cite = _unverified(offer.valid_cite)
     return offer
 
 
@@ -735,13 +745,33 @@ def _check_screen(screen: InterfaceResult) -> InterfaceResult:
     return screen if screen.inputs else screen.model_copy(update={"state": "INDETERMINATE"})
 
 
+def _offer_escapes(rows: object) -> frozenset[int]:
+    """Offer indexes whose document or substitute document is outside the manifest folder."""
+    if not isinstance(rows, list):
+        return frozenset()
+    found: list[int] = []
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            continue
+        named = [row.get("doc")]
+        if row.get("kind") == "substitute":
+            named.append(row.get("substitute_doc"))
+        if any(not paths.within_manifest(doc) for doc in named):
+            found.append(number)
+    return frozenset(found)
+
+
 def _check_ld(ld: PackageValue | None) -> PackageValue | None:
-    """A liquidated-damages rate counts only when its quote prints the amount."""
+    """A liquidated-damages rate counts only when its quote prints the amount as a daily rate.
+    A document outside the manifest folder is left unverified and is not opened."""
     if ld is None:
         return None
     ld = ld.model_copy(deep=True)
+    if not paths.within_manifest(ld.cite.doc):
+        ld.cite = _unverified(ld.cite)
+        return ld
     try:
-        ld.cite = _price_cite(ld.cite, ld.value, ld.unit)
+        ld.cite = _price_cite(ld.cite, ld.value, ld.unit, daily=True)
     except InputError:
         ld.cite = _unverified(ld.cite)
     return ld
@@ -1065,6 +1095,7 @@ def _validate_project_manifest(config: dict, uploaded_docs: list[object] | None 
 
 
 LOCAL_DISCOVERY = "discovery needs a local manifest"
+LOCAL_GOLD = "labelled scoring needs a local manifest"
 
 
 def validate_manifest(config: object) -> None:
@@ -1073,6 +1104,8 @@ def validate_manifest(config: object) -> None:
         raise InputError("manifest must be an object")
     if "equivalents" in config:  # K1 §3.8: until a library can live inside a project's uploads
         raise InputError(LOCAL_DISCOVERY)
+    if "gold" in config:  # labelled scoring can name the repository's eval/gold; an upload must not
+        raise InputError(LOCAL_GOLD)
     _validate_project_manifest(config, uploaded_docs=manifest_docs(config))
 
 
@@ -1616,6 +1649,7 @@ class _Project:
             return date_consequence(items, self.today)
 
         offers = [manifest_offer(row) for row in self.config["offers"]]
+        escaped = _offer_escapes(self.config["offers"])
         ld = manifest_ld(self.config["ld_per_day"]) if "ld_per_day" in self.config else None
         packages = {item.item: item.package or item.item for item in items}
         evidence: recovery.OfferEvidence = {}
@@ -1629,7 +1663,7 @@ class _Project:
                              iec=self.config.get("iec", False), project=self.config.get("project", "")))
 
         for n, offer in enumerate(offers, 1):
-            if offer.kind != "substitute":
+            if offer.kind != "substitute" or n in escaped:
                 continue
             evidence[n] = ([], [])
             package = packages[offer.item]
@@ -1694,8 +1728,12 @@ class _Project:
                                 f"{key} is not screened; compare them by hand")
             return ""
 
-        return date_consequence(items, self.today, offers, ld_per_day=ld,
-                                offer_evidence=evidence, joint_check=joint)
+        token = paths.manifest_escapes.set(escaped)
+        try:
+            return date_consequence(items, self.today, offers, ld_per_day=ld,
+                                    offer_evidence=evidence, joint_check=joint)
+        finally:
+            paths.manifest_escapes.reset(token)
 
     def date_item(self, entry: dict[str, Any]) -> DateItem:
         """One dates entry with verified quotes and its package's open findings. The run's own latest

@@ -333,3 +333,53 @@ def test_substitute_pick_names_the_supplied_verdicts():
     plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens)
     assert plan.state == "needs_human"
     assert any("R7, fault_duty:T1->MSB1" in text and "supplied with the offer" in text for text in plan.open_items)
+
+
+def test_daily_damages_accepts_only_a_daily_basis():
+    from interlock.inputs import daily_damages
+    from interlock.paths import InputError
+    accepted = ["per day", "PER DAY", "per calendar day", "per working day", "USD 2,500/day", "a day", "each day",
+                "daily", "DAILY", "Liquidated damages: USD 2,500 per calendar day of late delivery"]
+    for quote in accepted:
+        daily_damages(quote)
+    for quote in ("per week", "per month", "lump sum", "per days", "calendar day", "weekly", "monthly",
+                  "per daytime", "today"):
+        with pytest.raises(InputError, match="^damages quote does not state a daily rate$"):
+            daily_damages(quote)
+
+
+@pytest.mark.parametrize(("quote", "prints"), [
+    ("Liquidated damages USD 2,500 per week", False),
+    ("Liquidated damages USD 2,500 per month", False),
+    ("Liquidated damages USD 2,500 lump sum", False),
+    ("Liquidated damages: USD 2,500 per calendar day of late delivery", True),
+])
+def test_damages_line_needs_a_daily_quote(tmp_path, monkeypatch, quote, prints):
+    from interlock import service
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    page = tmp_path / "ours_contract.json"
+    page.write_text(json.dumps([f"14 to 14 weeks. Expedite premium USD 10,000. {quote}"]), encoding="utf-8")
+    doc = str(page)
+    items = [item().model_copy(update={"cite": None})]
+    offered = RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,
+                            lead_time_weeks_max=14, lead_time_cite=Cite(doc=doc, page=1, quote="14 to 14 weeks"),
+                            premium=10000, currency="USD",
+                            premium_cite=Cite(doc=doc, page=1, quote="Expedite premium USD 10,000"))
+    ld = PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=quote))
+    result = service.date_consequence(items, TODAY, offers=[offered], ld_per_day=ld)
+    assert result.error is None and result.recovery is not None
+    assert any("liquidated damages" in line for line in result.recovery.lines) is prints
+    if not prints:
+        assert result.recovery.picks  # the offer still stands; only the damages line is withheld
+
+
+def test_damages_line_is_only_for_a_quoted_pick():
+    items = [item("T1"), item("G1")]
+    firm = offer({"item": "T1", "premium": 10000})
+    estimate = offer({"item": "G1", "premium": 8000, "basis": "estimate"})
+    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True))
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, [firm, estimate], ld_per_day=ld)
+    damages = [line for line in plan.lines if "liquidated damages" in line]
+    assert plan.picks == ["T1: expedite offer 1", "G1: expedite offer 2"]
+    assert len(damages) == 1 and damages[0].startswith("T1:")
