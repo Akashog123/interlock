@@ -60,10 +60,30 @@ _PER_PERIOD = re.compile(r"\s*(?:(?:/|per\b|an?\b)\s*(?:calendar\s+)?(?:month|mo
                          re.IGNORECASE)
 
 
-def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False) -> Cite:
+# A damages quote is a daily rate only in these words. A week, a month or a lump sum is not one.
+_DAILY_RATE = re.compile(
+    r"\bper\s+calendar\s+day\b"
+    r"|\bper\s+working\s+day\b"
+    r"|\bper\s+day\b"
+    r"|/day\b"
+    r"|\ba\s+day\b"
+    r"|\beach\s+day\b"
+    r"|\bdaily\b",
+    re.IGNORECASE,
+)
+
+
+def daily_damages(quote: str) -> None:
+    """Raise unless the quote states a daily damages rate, and nothing broader."""
+    if _DAILY_RATE.search(docs.norm(quote)) is None:
+        raise InputError("damages quote does not state a daily rate")
+
+
+def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, daily: bool = False) -> Cite:
     """Verify the page and printed price; engineering unit conversion cannot parse currencies. A negated
     amount ("is not USD 100,000") never verifies; with total=True (a bid price), neither does a rate per
-    period or per unit ("USD 100 per month"): turning it into a total would be our guess."""
+    period or per unit ("USD 100 per month"): turning it into a total would be our guess. With daily=True
+    (liquidated damages), the quote must also state a daily rate."""
     checked = verify_cite(cite)
     currency = docs.norm(currency).upper()
     printed: set[str] = set()
@@ -82,12 +102,14 @@ def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False) 
         # A bare sign names a family ("$" is any dollar); a code or qualified sign names one currency.
         if not all(currency in _SIGN_FAMILIES.get(token, {token}) for token in printed):
             raise InputError("price currency does not match the quote")
-        return checked
-    matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
-    if not matches:
-        raise InputError("quote does not contain the value")
-    if not any(q.unit is None or q.unit.upper() == currency for q in matches):
-        raise InputError("price currency does not match the quote")
+    else:
+        matches = [q for q in units.parse(cite.quote) if q.extra.get("number", q.value) == value]
+        if not matches:
+            raise InputError("quote does not contain the value")
+        if not any(q.unit is None or q.unit.upper() == currency for q in matches):
+            raise InputError("price currency does not match the quote")
+    if daily:
+        daily_damages(cite.quote)
     return checked
 
 

@@ -354,6 +354,8 @@ async def start_upload_run(request: Request) -> JSONResponse:
             raise service.InputError("manifest must be an object")
         if "equivalents" in manifest:  # K1 §3.8: discovery reads a library folder, which uploads cannot hold
             raise service.InputError(service.LOCAL_DISCOVERY)
+        if "gold" in manifest:  # labelled scoring can name the repository's eval/gold; an upload must not
+            raise service.InputError(service.LOCAL_GOLD)
         for doc in _manifest_docs(manifest):
             if not isinstance(doc, str) or not _FILE_NAME.fullmatch(doc) or not (folder / doc).is_file():
                 raise service.InputError(f"document {str(doc)[:120]!r} is not an uploaded PDF in this project")

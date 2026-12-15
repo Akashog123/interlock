@@ -29,6 +29,8 @@ def slug(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.")[:40] or "project"
 
 folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
+# Offer indexes whose doc or substitute doc leaves the manifest folder. Set only for that project run.
+manifest_escapes: ContextVar[frozenset[int]] = ContextVar("manifest_escapes", default=frozenset[int]())
 
 
 PACKAGE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")  # package names become parts of output file names
@@ -81,6 +83,32 @@ def resolve_doc(doc: str | Path) -> str:
     if path.suffix.lower() not in (".pdf", ".json"):
         raise InputError("document must be a PDF, page JSON, or bare id")
     return str(resolved)
+
+
+def within_manifest(doc: object) -> bool:
+    """A local manifest's offer or damages file must resolve strictly inside the manifest folder.
+
+    Links are followed before the check, as for the equivalents library. Outside a project run there is
+    no manifest folder, and this check does not apply. A bare document id, a path that leaves the folder,
+    and a link that leaves it are outside. A lexically refused path is outside and is not resolved.
+    """
+    root = folder.get()
+    if root is None:
+        return True
+    if not isinstance(doc, (str, Path)) or not str(doc).strip() or refused(doc):
+        return False
+    base = root.resolve()
+    candidate = docs.doc_path(doc)
+    # A bare id is read from the data library, not from a file under this folder.
+    if (len(candidate.parts) == 1 and not candidate.suffix and str(candidate) not in {".", ".."}
+            and not candidate.drive):
+        return False
+    joined = candidate if candidate.is_absolute() else base / candidate
+    try:
+        resolved = joined.resolve()
+    except (OSError, ValueError):
+        return False
+    return resolved != base and resolved.is_relative_to(base)
 
 
 MAX_SIDE_FILE = 1_000_000  # bytes, CSV and JSON side inputs (a 500-row schedule is about 40 kB)
