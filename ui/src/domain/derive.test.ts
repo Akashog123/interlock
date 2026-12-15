@@ -695,6 +695,9 @@ assert.deepEqual(
 )
 assert.equal(replayed(evidenceRun.summary, evidenceRun.steps), true)
 assert.equal(runCost(evidenceRun.summary, evidenceRun.steps), runCost(run.summary, run.steps))
+;(evidenceRun.steps.dates as DateRun).recovery = {
+  state: 'firm', picks: ['t1: substitute offer 2'], total_premium: null, currency: null, lines: [], open_items: [], confidence: 1,
+}
 assert.deepEqual(recoveryEvidence(evidenceRun), [
   'Offer 1 substitute check skipped: substitute document is the incumbent',
   'Offer 2 substitute check: ours_t1_submittal_rev0.pdf',
@@ -716,13 +719,26 @@ assert.equal((scopedRun.steps.recovery_sub_2_interfaces as InterfaceRun).results
 assert.equal((scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.filter(row => row.state !== 'PASS').length, 2)
 assert.deepEqual(recoveryEvidence(scopedRun), recoveryEvidence(evidenceRun), 'an unrelated gen->ats INVESTIGATE row must not count')
 const jointRun = structuredClone(scopedRun)
-const atsCheck = structuredClone(steps.submittal_ours_t1_submittal_rev0)
-atsCheck.package = { ...atsCheck.package, package: 'ats' }
-atsCheck.doc = 'examples/demo/ats_offer.pdf'
-jointRun.steps.recovery_sub_8_check = atsCheck
+const offerFor = (name: string, doc: string) => {
+  const step = structuredClone(steps.submittal_ours_t1_submittal_rev0)
+  step.package = { ...step.package, package: name }
+  step.doc = doc
+  return step
+}
+jointRun.steps.recovery_sub_8_check = offerFor('ats', 'examples/demo/ats_offer.pdf')
+jointRun.steps.recovery_sub_5_check = offerFor('ups', 'examples/demo/ups_offer.pdf')
+const upsOnly = {
+  ...(steps.interfaces as InterfaceRun).results[0],
+  rule: 'ups_bypass' as const, from_package: 'ups', to_package: 'chiller', state: 'INVESTIGATE' as const, inputs: [],
+}
+;(jointRun.steps.recovery_joint_interfaces as InterfaceRun).results.push(upsOnly)
+const jointPlan = (jointRun.steps.dates as DateRun).recovery
+assert.ok(jointPlan)
+jointPlan.picks = ['t1: substitute offer 2', 'ats: substitute offer 8']
 const jointLines = recoveryEvidence(jointRun)
 assert.equal(jointLines.find(line => line.startsWith('Offer 2 interface check')), 'Offer 2 interface check: 4 screens on t1, 1 not PASS')
-assert.equal(jointLines.find(line => line.startsWith('Joint interface check')), 'Joint interface check: 5 screens, 2 not PASS')
+assert.equal((jointRun.steps.recovery_joint_interfaces as InterfaceRun).results.length, 6)
+assert.equal(jointLines.find(line => line.startsWith('Joint interface check')), 'Joint interface check: 5 screens, 2 not PASS', 'rows of the unchosen ups package must not count')
 const failedRun = structuredClone(run)
 const failedCheck = structuredClone(steps.submittal_ours_t1_submittal_rev0)
 failedCheck.error = 'check_submittal failed: document unreadable'
@@ -733,6 +749,14 @@ assert.deepEqual(recoveryEvidence(failedRun), [
 assert.equal(errorCount(failedRun.summary, failedRun.steps), errorCount(run.summary, run.steps))
 assert.equal(reviewItems(failedRun).length, reviewItems(run).length)
 assert.ok(!runIssues(failedRun).some(row => row.step.startsWith('recovery_')))
+const failedInterfaces = structuredClone(run)
+failedInterfaces.steps.recovery_sub_4_interfaces = { error: 'check_interfaces failed: inputs missing' } as unknown as Step
+assert.deepEqual(recoveryEvidence(failedInterfaces), [
+  'Offer 4 interface check failed: check_interfaces failed: inputs missing',
+])
+assert.equal(errorCount(failedInterfaces.summary, failedInterfaces.steps), errorCount(run.summary, run.steps))
+assert.equal(reviewItems(failedInterfaces).length, reviewItems(run).length)
+assert.ok(!runIssues(failedInterfaces).some(row => row.step.startsWith('recovery_')))
 const skippedRun = structuredClone(run)
 skippedRun.summary = { ...skippedRun.summary, steps: [...(skippedRun.summary.steps ?? []), { step: 'recovery_sub_4_check', tool: 'check_submittal', skipped: "substitute document is the incumbent's submittal or the spec" }, { step: 'recovery_sub_5_check', reason: 'could not verify substitute document identity' }, { step: 'recovery_sub_6_check', error: 'document outside allowed folders' }] }
 assert.deepEqual(recoveryEvidence(skippedRun), [

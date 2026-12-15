@@ -500,11 +500,14 @@ export function recoveryEvidence(run: RunData): string[] {
     const step = typeof item === 'string' ? item : item.step
     if (recoveryStepKey(step)) keys.add(step)
   }
-  const checked = new Set<string>()
-  for (const key of keys) {
-    const offer = offerOf(key)
-    const name = offer && key.endsWith('_check') ? checkedPackage(offer) : ''
-    if (name) checked.add(name)
+  // The joint re-screen replaces only substitute offers named in recovery.picks, not every package that was checked.
+  const chosen = new Set<string>()
+  const dates = run.steps.dates
+  const plan = dates && !Array.isArray(dates) && 'recovery' in dates ? dates.recovery : undefined
+  for (const pick of plan && Array.isArray(plan.picks) ? plan.picks : []) {
+    const offer = typeof pick === 'string' ? /: substitute offer (\d+)$/.exec(pick)?.[1] : ''
+    const name = offer ? checkedPackage(offer) : ''
+    if (name) chosen.add(name)
   }
   const touches = (row: InterfaceResult, names: Set<string>) => names.has(row.from_package) || names.has(row.to_package)
   const lines: string[] = []
@@ -516,19 +519,20 @@ export function recoveryEvidence(run: RunData): string[] {
         const doc = 'doc' in step && typeof step.doc === 'string' ? step.doc.trim() : ''
         if (doc && offer) lines.push(`Offer ${offer} substitute check: ${fileName(doc)}`)
       } else if ('results' in step && Array.isArray(step.results)) {
-        // A3a counts a re-screen row only when it names the substitute package.
-        const names = key === 'recovery_joint_interfaces' ? checked : new Set(offer && checkedPackage(offer) ? [checkedPackage(offer)] : [])
+        // A re-screen row counts only when it names the substitute package that step actually replaced.
+        const names = key === 'recovery_joint_interfaces' ? chosen : new Set(offer && checkedPackage(offer) ? [checkedPackage(offer)] : [])
         const rows = step.results.filter((row): row is InterfaceResult => !!row && typeof row === 'object' && 'from_package' in row && 'to_package' in row && 'state' in row && touches(row as InterfaceResult, names))
         if (rows.length) {
           const open = rows.filter(row => row.state !== 'PASS').length
           const name = key === 'recovery_joint_interfaces' ? 'Joint interface check' : `Offer ${offer} interface check`
           const where = key === 'recovery_joint_interfaces' ? '' : ` on ${[...names][0]}`
-          lines.push(`${name}: ${rows.length} screens${where}, ${open} not PASS`)
+          lines.push(`${name}: ${rows.length} screen${rows.length === 1 ? '' : 's'}${where}, ${open} not PASS`)
         }
       }
-    } else if (offer && key.endsWith('_check') && step && !Array.isArray(step)) {
+    } else if (offer && step && !Array.isArray(step) && (key.endsWith('_check') || key.endsWith('_interfaces'))) {
       const error = stepError(step)
-      if (typeof error === 'string' && error.trim()) lines.push(`Offer ${offer} substitute check failed: ${error}`)
+      const kind = key.endsWith('_interfaces') ? 'interface check' : 'substitute check'
+      if (typeof error === 'string' && error.trim()) lines.push(`Offer ${offer} ${kind} failed: ${error}`)
     }
     if (!offer || !key.endsWith('_check')) continue
     for (const item of run.summary.steps ?? []) {
