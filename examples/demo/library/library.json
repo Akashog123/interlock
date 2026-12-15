@@ -1,0 +1,24 @@
+{
+  "library": "interlock-demo",
+  "built": "2026-12-15",
+  "candidates": [
+    {
+      "id": "sample_t1_alt_a",
+      "doc": "sample_t1_alt_a.pdf",
+      "type": "transformer",
+      "manufacturer": "SAMPLE",
+      "model": "ALT-A",
+      "sample": true,
+      "sha256": "693e26a93ac739a542ee22a126fa9d329311d588a818e74d85eac239b47c164a"
+    },
+    {
+      "id": "sample_t1_alt_b",
+      "doc": "sample_t1_alt_b.pdf",
+      "type": "transformer",
+      "manufacturer": "SAMPLE",
+      "model": "ALT-B",
+      "sample": true,
+      "sha256": "5ead219d769ccfeaa2484ad8c0d8ee570be2063e1ba5136a994637e4ea7f89c6"
+    }
+  ]
+}
