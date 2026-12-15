@@ -7,6 +7,9 @@ export const ruleIds = ['fault_duty', 'voltage_match', 'secondary_protection', '
 export const packageTypes = ['transformer', 'switchboard', 'switchgear', 'panelboard', 'ups', 'chiller', 'feeder', 'generator', 'utility', 'ats', 'other'] as const
 export type PackageType = typeof packageTypes[number]
 export const dateStates = ['on_track', 'at_risk', 'past_order_by'] as const
+export const equivalentStates = ['supported', 'needs_human', 'falls_short'] as const
+export type EquivalentState = typeof equivalentStates[number]
+export const equivalentVerdicts = ['equivalent_found', 'no_verified_equivalent'] as const
 export interface Cite { doc: string; page: number; quote: string; verified: boolean }
 export interface Evidence extends Cite { value: string | null; unit: string | null }
 export interface Requirement extends Cite {
@@ -90,6 +93,24 @@ export interface DateRun extends Output { results: DateResult[]; recovery?: Reco
 /** One parsed schedule.csv row. `row` is the spreadsheet row (the header is row 1, so the first record is row 2). Activity is stored raw. */
 export interface ScheduleRow { row: number; activity: string; need_by: string; item: string }
 export interface ScheduleStep { rows: ScheduleRow[] }
+/** One open finding or non-PASS screen on a library sheet (`schema.py` OpenRow). */
+export interface OpenRow {
+  kind: 'finding' | 'screen'; ref: string; state: string; reason: string
+  confidence: number | null; cite: Cite | null
+}
+/** One library sheet judged on its own check and its own screens (`schema.py` EquivalentCandidate). */
+export interface EquivalentCandidate {
+  id: string; doc: string; manufacturer: string; model: string; sample: boolean
+  state: EquivalentState; rank: number | null; open_rows: number; unchecked_rows: number
+  rows: OpenRow[]; gate: string; blockers: string[]; warnings: string[]
+  package: PackageRecord | null; screens: InterfaceResult[]; confidence: number; error: string | null
+}
+/** find_equivalents (`schema.py` EquivalentsResult). A supported sheet is a candidate, not an approval. */
+export interface EquivalentsResult extends Output {
+  package: string; package_type: PackageType; library: string
+  verdict: typeof equivalentVerdicts[number]
+  candidates: EquivalentCandidate[]; skipped: string[]; needs_human: string[]
+}
 export interface Reverify {
   total: number; found: number; summary: string
   failures: { file: string; location: string; doc?: string | null; page?: number | null; reason: string }[]
@@ -108,7 +129,7 @@ export interface Scorecard {
   reliability?: { count: number; uncalibrated: boolean; buckets: { band: string; count: number; accuracy: number | null; mean_confidence: number | null; within_target: boolean | null }[] }
 }
 export type ToolStep = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
-export type Step = ToolStep | Reverify | Scorecard | ScheduleStep
+export type Step = ToolStep | Reverify | Scorecard | ScheduleStep | EquivalentsResult
 /** A3a substitute evidence: recovery_sub_<n>_check, recovery_sub_<n>_interfaces, recovery_joint_interfaces. */
 export const recoveryStepKey = (key: string) => /^recovery_sub_\d+_check$/.test(key) || /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
 export interface Review { key: string; decision: 'accept' | 'override' | 'resolve' | 'reopen'; note: string; reviewer: string; time: string }

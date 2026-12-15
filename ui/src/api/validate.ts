@@ -1,5 +1,5 @@
 /** Owns validation of untrusted API payloads before they reach screens. */
-import { verdicts, ruleIds, interfaceStates, dateStates } from '../domain/types.ts'
+import { verdicts, ruleIds, interfaceStates, dateStates, packageTypes, equivalentStates, equivalentVerdicts } from '../domain/types.ts'
 export const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 export const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
 const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string')
@@ -41,6 +41,13 @@ const leadTime = (value: unknown) => value == null || (object(value) && finite(v
 export { recoveryStepKey } from '../domain/types.ts'
 const recoveryCheck = (key: string) => /^recovery_sub_\d+_check$/.test(key)
 const recoveryInterfaces = (key: string) => /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
+const named = (list: readonly string[], value: unknown) => list.includes(String(value))
+const packageValue = (value: unknown) => value == null || (object(value) && finite(value.value) && typeof value.unit === 'string' && cite(value.cite) && fraction(value.confidence))
+const equivalentPackage = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && named(packageTypes, value.type) && typeof value.doc === 'string' && typeof value.supplier_doc === 'boolean' && object(value.values) && Object.values(value.values).every(packageValue))
+const equivalentScreen = (value: unknown) => interfaceResult(value) && fraction((value as Record<string, unknown>).confidence)
+const openRow = (value: unknown) => object(value) && (value.kind === 'finding' || value.kind === 'screen') && typeof value.ref === 'string' && typeof value.state === 'string' && typeof value.reason === 'string' && (value.confidence == null || fraction(value.confidence)) && (value.cite == null || cite(value.cite))
+const equivalentCandidate = (value: unknown) => object(value) && typeof value.id === 'string' && typeof value.doc === 'string' && typeof value.manufacturer === 'string' && typeof value.model === 'string' && typeof value.sample === 'boolean' && named(equivalentStates, value.state) && (value.rank == null || (typeof value.rank === 'number' && Number.isInteger(value.rank))) && count(value.open_rows) && count(value.unchecked_rows) && rows(value.rows, openRow) && typeof value.gate === 'string' && strings(value.blockers) && strings(value.warnings) && equivalentPackage(value.package) && rows(value.screens, equivalentScreen) && fraction(value.confidence) && (value.error == null || typeof value.error === 'string')
+const equivalents = (value: Record<string, unknown>) => typeof value.package === 'string' && named(packageTypes, value.package_type) && typeof value.library === 'string' && named(equivalentVerdicts, value.verdict) && rows(value.candidates, equivalentCandidate) && strings(value.skipped) && strings(value.needs_human) && (value.error == null || typeof value.error === 'string')
 export function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && leadTime(row.lead_time) && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
@@ -54,5 +61,6 @@ export function validStep(key: string, value: unknown): boolean {
   if (key === 'interfaces' || key === 'interfaces_current' || recoveryInterfaces(key)) return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
   if (key === 'dates') return rows(value.results, dateResult)
   if (key === 'level') return (value.delivery === undefined || rows(value.delivery, dateResult)) && rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items) && (value.award.questions == null || strings(value.award.questions))))
+  if (key === 'equivalents') return equivalents(value)
   return false
 }

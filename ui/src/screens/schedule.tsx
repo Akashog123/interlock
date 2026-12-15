@@ -3,11 +3,12 @@ import { spareDays } from '../domain/derive.ts'
 import { dateStates } from '../lib/status.ts'
 import { escapedActivity, fileName, interfaceKey, label, interfaceValue, number, recoveryEvidence, requiredOnSite, scheduleActivities, scheduleFindings, scheduleScreens, scheduleRows, stepError } from '../domain/derive.ts'
 import { href } from '../state/router.ts'
-import type { RecoveryPlan, RunData } from '../domain/types.ts'
+import type { EquivalentsResult, EquivalentState, InterfaceResult, RecoveryPlan, RunData } from '../domain/types.ts'
 import { Fact } from '../components/layout.tsx'
 import { PageHeader } from '../components/page-header.tsx'
 import { EmptyState, ErrorState } from '../components/states.tsx'
 import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
+import { Badge } from '../components/ui/badge.tsx'
 import { Card } from '../components/ui/card.tsx'
 
 const stopped = (line: string) => line.includes('not eligible') || line.includes('pass alone but not together')
@@ -85,15 +86,59 @@ function RecoveryCard({ plan, run }: { plan: RecoveryPlan; run: RunData }) {
   </Card>
 }
 
+const equivalentTone: Record<EquivalentState, 'positive' | 'negative' | 'warning'> = {
+  supported: 'positive', needs_human: 'warning', falls_short: 'negative',
+}
+const verdictText = { equivalent_found: 'Equivalent found', no_verified_equivalent: 'No verified equivalent' }
+const screenLine = (screen: InterfaceResult) => `${screen.rule} ${screen.state} ${interfaceValue(screen)}`
+function equivalentsOf(run: RunData): EquivalentsResult | null {
+  const step = run.steps.equivalents
+  if (!step || Array.isArray(step) || !('candidates' in step) || !Array.isArray(step.candidates)) return null
+  if (step.verdict !== 'equivalent_found' && step.verdict !== 'no_verified_equivalent') return null
+  if (step.error) return null
+  return step
+}
+
+function EquivalentsCard({ step }: { step: EquivalentsResult }) {
+  return <Card className="grid gap-4">
+    <div className="grid gap-2">
+      <h2>Equivalents in the library</h2>
+      <Fact label="Verdict">{verdictText[step.verdict]}</Fact>
+    </div>
+    {step.candidates.map((candidate, index) => <div key={`${candidate.id}:${index}`} className="grid gap-3 border-t border-rule pt-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Badge tone={equivalentTone[candidate.state]}>{candidate.state}</Badge>
+        <span className="font-mono text-xs">{candidate.id}</span>
+        {candidate.model && <span>{candidate.model}</span>}
+        {candidate.sample && <Badge tone="neutral">Sample sheet</Badge>}
+      </div>
+      {candidate.state === 'falls_short' && !!candidate.gate && <Fact label="Gate">{candidate.gate}</Fact>}
+      {!!candidate.screens.length && <div className="grid gap-2">
+        <h3>Screens</h3>
+        <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{candidate.screens.map((screen, screenIndex) =>
+          <li key={`${screen.rule}:${screen.from_package}->${screen.to_package}:${screenIndex}`}>{screenLine(screen)}</li>)}</ul>
+      </div>}
+      {!!candidate.warnings.length && <div className="grid gap-2">
+        <h3>Warnings</h3>
+        <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{candidate.warnings.map((warning, warningIndex) => <li key={warningIndex}>{warning}</li>)}</ul>
+      </div>}
+      <Fact label="Unchecked rows"><span className="tabular-nums">{candidate.unchecked_rows}</span></Fact>
+    </div>)}
+    <p className="text-muted-foreground">A supported sheet is a candidate for an engineer, not an approval.</p>
+  </Card>
+}
+
 export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const rows = scheduleRows(run)
   const error = stepError(run.steps.dates)
   const recovery = !error && run.steps.dates && !Array.isArray(run.steps.dates) && 'recovery' in run.steps.dates ? run.steps.dates.recovery : undefined
+  const equivalents = equivalentsOf(run)
   return <>
     <PageHeader title="Schedule" finding="Which item holds the project up, and what do we do now?" run={run} />
     <div className="grid gap-3">
       <StatusLegend values={dateStates} />
       {recovery && <RecoveryCard plan={recovery} run={run} />}
+      {equivalents && <EquivalentsCard step={equivalents} />}
       {error ? <Card><ErrorState error={error} onRetry={onRetry} /></Card>
         : !rows.length ? <Card><EmptyState>No delivery dates in this run.</EmptyState></Card>
           : rows.map((row, index) => {
