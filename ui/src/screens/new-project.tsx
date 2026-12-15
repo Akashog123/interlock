@@ -4,10 +4,10 @@ import { useRunJob } from '../hooks/use-run-job.ts'
 import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { removeUpload, startProject, uploadPdf } from '../api/client.ts'
+import { removeUpload, startProject, uploadCsv, uploadPdf } from '../api/client.ts'
 import { elapsed } from '../domain/derive.ts'
 import { buildManifest, currencies, emptyDraft, newBid, newPackage, packageTypes, replacePackage, runName, stamp, typeNames } from '../domain/project.ts'
-import type { BidDraft, PackageDraft, PackageType, ProjectDraft, Upload } from '../domain/project.ts'
+import type { BidDraft, PackageDraft, PackageType, ProjectDraft, ScheduleFile, Upload } from '../domain/project.ts'
 import { PageHeader } from '../components/page-header.tsx'
 import { ErrorState } from '../components/states.tsx'
 import { Button } from '../components/ui/button.tsx'
@@ -61,8 +61,42 @@ function PdfPicker({ label, folder, value, onChanged, hint }: {
   </>}</Field>
 }
 
-function PackageCard({ value, index, folder, onChanged, onRemove }: {
-  value: PackageDraft; index: number; folder: string; onChanged: (next: PackageDraft) => void; onRemove?: () => void
+/** Uploads as soon as a file is chosen. Row errors from the server stay plain text. */
+function CsvPicker({ label, folder, value, onChanged, hint }: {
+  label: string; folder: string; value?: ScheduleFile; onChanged: (upload?: ScheduleFile) => void; hint?: string
+}) {
+  const [state, setState] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' })
+  const onChoose = async (file?: File) => {
+    if (!file) return
+    setState({ busy: true, error: '' })
+    const result = await uploadCsv(folder, file)
+    setState({ busy: false, error: result.error ?? '' })
+    if (result.data && value) void removeUpload(folder, value.file)
+    onChanged(result.data ?? undefined)
+  }
+  const remove = async () => {
+    if (!value) return
+    setState({ busy: true, error: '' })
+    const result = await removeUpload(folder, value.file)
+    setState({ busy: false, error: result.error ?? '' })
+    if (!result.error) onChanged(undefined)
+  }
+  let status = hint ?? 'CSV whose first line is activity,need_by,item; item is the package name.'
+  if (state.busy) status = 'Uploading…'
+  else if (value) status = `${value.name} · ${value.rows} row${value.rows === 1 ? '' : 's'}`
+  return <Field label={label}>{id => <>
+    <input id={id} type="file" accept=".csv,text/csv" disabled={state.busy}
+      className="w-full text-sm file:mr-3 file:h-9 file:rounded-md file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium hover:file:bg-accent"
+      onChange={event => { void onChoose(event.target.files?.[0]); event.target.value = '' }} />
+    {state.error
+      ? <ul role="status" className="list-disc space-y-1 pl-4 text-xs text-negative [overflow-wrap:anywhere]">{state.error.split('\n').map((line, index) => <li key={index}>{line}</li>)}</ul>
+      : <p role="status" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{status}</p>}
+    {value && !state.busy && <Button variant="link" size="sm" className="justify-self-start" onClick={() => { void remove() }}>Remove file</Button>}
+  </>}</Field>
+}
+
+function PackageCard({ value, index, folder, hasSchedule, onChanged, onRemove }: {
+  value: PackageDraft; index: number; folder: string; hasSchedule: boolean; onChanged: (next: PackageDraft) => void; onRemove?: () => void
 }) {
   const set = (patch: Partial<PackageDraft>) => onChanged({ ...value, ...patch })
   return <div className="grid gap-4 rounded-md border p-4">
@@ -87,7 +121,7 @@ function PackageCard({ value, index, folder, onChanged, onRemove }: {
       <div className="grid gap-4 pt-4 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-5">
         <PdfPicker label="Revised submittal or substitution" folder={folder} value={value.revised} onChanged={revised => set({ revised })}
           hint="Shows what changed and re-runs only the checks it touches." />
-        <Field label="Required on site">{id => <Input id={id} type="date" value={value.site} onChange={event => set({ site: event.target.value })} />}</Field>
+        <Field label="Required on site" hint={hasSchedule ? "Blank uses the earliest date for this package in the schedule. A typed date must match the schedule's earliest date, or the run stops." : undefined}>{id => <Input id={id} type="date" value={value.site} onChange={event => set({ site: event.target.value })} />}</Field>
         <Field label="Lead time, min weeks">{id => <Input id={id} inputMode="decimal" value={value.leadMin} onChange={event => set({ leadMin: event.target.value })} />}</Field>
         <Field label="Lead time, max weeks">{id => <Input id={id} inputMode="decimal" value={value.leadMax} onChange={event => set({ leadMax: event.target.value })} />}</Field>
         <Field label="Engineer review, days">{id => <Input id={id} inputMode="numeric" value={value.review} onChange={event => set({ review: event.target.value })} />}</Field>
@@ -184,11 +218,14 @@ export default function NewProject({ onOpened }: { onOpened: (id: string) => voi
         <PdfPicker label="Revised spec (optional)" folder={folder} value={draft.revisedSpec}
           onChanged={revisedSpec => update({ revisedSpec })}
           hint="A later issue of the spec; bid leveling can list gaps against what the bids used." />
+        <CsvPicker label="Schedule (optional)" folder={folder} value={draft.schedule}
+          onChanged={schedule => update({ schedule })}
+          hint="CSV whose first line is activity,need_by,item; item is the package name." />
       </Card>
 
       <Card className="grid gap-4">
         <CardHeader title="Packages" className="mb-0" meta={<span>Each piece of equipment bought on its own</span>} />
-        {draft.packages.map((p, index) => <PackageCard key={p.id} value={p} index={index} folder={folder}
+        {draft.packages.map((p, index) => <PackageCard key={p.id} value={p} index={index} folder={folder} hasSchedule={!!draft.schedule}
           onChanged={next => setPackage(index, next)}
           onRemove={draft.packages.length > 1 ? () => {
             // Best-effort cleanup leaves removal responsive; the server keeps files referenced by a run.

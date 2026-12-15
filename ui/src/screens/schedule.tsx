@@ -1,25 +1,86 @@
 // Owns schedule presentation.
 import { spareDays } from '../domain/derive.ts'
 import { dateStates } from '../lib/status.ts'
-import { fileName, interfaceKey, label, interfaceValue, requiredOnSite, scheduleFindings, scheduleScreens, scheduleRows, stepError } from '../domain/derive.ts'
+import { escapedActivity, fileName, interfaceKey, label, interfaceValue, number, recoveryEvidence, requiredOnSite, scheduleActivities, scheduleFindings, scheduleScreens, scheduleRows, stepError } from '../domain/derive.ts'
 import { href } from '../state/router.ts'
-import type { RunData } from '../domain/types.ts'
+import type { RecoveryPlan, RunData } from '../domain/types.ts'
 import { Fact } from '../components/layout.tsx'
 import { PageHeader } from '../components/page-header.tsx'
 import { EmptyState, ErrorState } from '../components/states.tsx'
 import { Confidence, StatusBadge, StatusLegend } from '../components/status.tsx'
 import { Card } from '../components/ui/card.tsx'
 
+const stopped = (line: string) => line.includes('not eligible') || line.includes('pass alone but not together')
+/** Kind tokens only. An item name may itself contain an underscore. */
+const offerName = (pick: string) => pick.replace(': air_freight offer ', ': air freight offer ')
+const textList = (value: unknown) => (Array.isArray(value) ? value : []).filter((x): x is string => typeof x === 'string')
+
+function RecoveryCard({ plan, run }: { plan: RecoveryPlan; run: RunData }) {
+  const picks = textList(plan.picks)
+  const openItems = textList(plan.open_items)
+  const lines = textList(plan.lines)
+  const held = plan.state !== 'firm' || openItems.length > 0
+  const failed = lines.filter(stopped)
+  const noted = lines.filter(line => !stopped(line))
+  const quiet = noted[0]?.startsWith('no item needs recovery') ? 'Every item is on time' : noted[0]
+  const recorded = picks.length || held ? noted : noted.slice(1)
+  const premium = plan.total_premium
+  const currency = typeof plan.currency === 'string' ? plan.currency : ''
+  const evidence = recoveryEvidence(run)
+  const heldLines = <>
+    {!!openItems.length && <div className="grid gap-2">
+      <h3>Held for a person</h3>
+      <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{openItems.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>}
+    {!!failed.length && <div className="grid gap-2">
+      <h3>Why an offer was not used</h3>
+      <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{failed.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>}
+  </>
+  const chosen = !!picks.length && <div className="grid gap-2">
+    <h3>{held ? 'Offer the plan would use once cleared' : 'Chosen offers'}</h3>
+    <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{picks.map((pick, index) => <li key={`${pick}:${index}`}>{offerName(pick)}</li>)}</ul>
+  </div>
+  return <Card className="grid gap-4">
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        {held && <StatusBadge value="needs_human" />}
+        <h2>Recovery plan</h2>
+      </div>
+      {held ? <p>Clear these lines before an offer is used.</p> : !!picks.length && <p>Firm: every chosen offer has a quoted price.</p>}
+      {!held && !picks.length && <p>{quiet ?? 'No offer was chosen'}</p>}
+    </div>
+    {held && heldLines}
+    {chosen}
+    {!!recorded.length && <div className="grid gap-2">
+      <h3>Recorded</h3>
+      <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{recorded.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div>}
+    {premium != null && Number.isFinite(premium) && <Fact label={held ? 'Premium (not confirmed)' : 'Premium'}>
+      <span className="tabular-nums">{currency ? `${currency} ` : ''}{number(premium)}</span>
+    </Fact>}
+    {typeof plan.confidence === 'number' && <Confidence value={plan.confidence} />}
+    {!!evidence.length && <div className="grid gap-2">
+      <h3>Supporting evidence</h3>
+      <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{evidence.map((line, index) => <li key={`${line}:${index}`}>{line}</li>)}</ul>
+    </div>}
+  </Card>
+}
+
 export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () => void }) {
   const rows = scheduleRows(run)
   const error = stepError(run.steps.dates)
+  const recovery = !error && run.steps.dates && !Array.isArray(run.steps.dates) && 'recovery' in run.steps.dates ? run.steps.dates.recovery : undefined
   return <>
     <PageHeader title="Schedule" finding="Which item holds the project up, and what do we do now?" run={run} />
     <div className="grid gap-3">
       <StatusLegend values={dateStates} />
+      {recovery && <RecoveryCard plan={recovery} run={run} />}
       {error ? <Card><ErrorState error={error} onRetry={onRetry} /></Card>
         : !rows.length ? <Card><EmptyState>No delivery dates in this run.</EmptyState></Card>
-          : rows.map((row, index) => <Card key={`${row.item}:${index}`} className="grid gap-4">
+          : rows.map((row, index) => {
+            const activities = scheduleActivities(run, row.item)
+            return <Card key={`${row.item}:${index}`} className="grid gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge value={row.state} /><span>{row.item}</span><Confidence value={row.confidence} />
             </div>
@@ -33,6 +94,16 @@ export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () =
               <Fact label="Spare days">{spareDays(row).replace(' spare days', '')}</Fact>
               <Fact label="Review cycles">{row.cycles ?? 'not computed'}</Fact>
             </div>
+            {!!activities.length && <div><h3>Activity</h3>
+              <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{activities.map((activity, activityIndex) => {
+                const dated = /^\d{4}-\d{2}-\d{2}$/.test(activity.need_by)
+                return <li key={`${activity.row}:${activityIndex}`}>
+                  {Number.isInteger(activity.row) && <>row {activity.row}{' · '}</>}
+                  {dated ? <time dateTime={activity.need_by}>{activity.need_by}</time> : escapedActivity(activity.need_by)}
+                  {' '}{escapedActivity(activity.activity)}
+                </li>
+              })}</ul>
+            </div>}
             <div><h3>Drivers</h3>
               {row.drivers?.length ? <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{row.drivers.map((driver, i) => <li key={i}>{driver}</li>)}</ul>
                 : <p className="text-muted-foreground">not computed</p>}
@@ -48,7 +119,7 @@ export default function Schedule({ run, onRetry }: { run: RunData; onRetry: () =
               </li>)}</ul>
             </div>}
             <details className="text-xs text-muted-foreground"><summary>Calculation</summary><p className="pt-2 [overflow-wrap:anywhere]">{row.calc || 'not computed'}</p></details>
-          </Card>)}
+          </Card> })}
     </div>
   </>
 }

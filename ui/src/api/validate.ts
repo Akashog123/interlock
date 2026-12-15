@@ -38,6 +38,9 @@ const dateResult = (row: unknown) => object(row) && typeof row.item === 'string'
 const leadTime = (value: unknown) => value == null || (object(value) && finite(value.weeks_min) && finite(value.weeks_max)
   && Number(value.weeks_min) >= 0 && Number(value.weeks_max) >= Number(value.weeks_min)
   && ['approval', 'order', 'unknown'].includes(String(value.basis)) && (value.cite == null || cite(value.cite)))
+export { recoveryStepKey } from '../domain/types.ts'
+const recoveryCheck = (key: string) => /^recovery_sub_\d+_check$/.test(key)
+const recoveryInterfaces = (key: string) => /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
 export function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && leadTime(row.lead_time) && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
@@ -46,9 +49,9 @@ export function validStep(key: string, value: unknown): boolean {
   if (typeof value.error === 'string' && value.error.trim()) return true
   if (!object(value.run) || typeof value.run.tool !== 'string' || (value.run.cost_known !== undefined && typeof value.run.cost_known !== 'boolean')) return false
   if (key === 'extract') return rows(value.requirements, row => cite(row) && object(row) && typeof row.id === 'string' && typeof row.parameter === 'string' && (row.confidence == null || fraction(row.confidence))) && object(value.coverage) && finite(value.coverage.units) && finite(value.coverage.accounted) && strings(value.needs_human) && typeof value.doc === 'string'
-  if (key.startsWith('package_') || key.startsWith('submittal_')) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
+  if (key.startsWith('package_') || key.startsWith('submittal_') || recoveryCheck(key)) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
   if (key.startsWith('changes')) return (value.study_update_request == null || typeof value.study_update_request === 'string') && typeof value.same_document === 'boolean' && typeof value.addendum_like === 'boolean' && changes(value.changes) && rows(value.repointed, row => object(row) && typeof row.id === 'string' && Number.isInteger(row.old_page) && (row.new_page === null || Number.isInteger(row.new_page)) && ['unchanged', 'moved', 'stale', 'removed'].includes(String(row.status))) && rows(value.rerun, interfaceResult) && strings(value.untouched) && strings(value.needs_human)
-  if (key === 'interfaces' || key === 'interfaces_current') return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
+  if (key === 'interfaces' || key === 'interfaces_current' || recoveryInterfaces(key)) return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
   if (key === 'dates') return rows(value.results, dateResult)
   if (key === 'level') return (value.delivery === undefined || rows(value.delivery, dateResult)) && rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items) && (value.award.questions == null || strings(value.award.questions))))
   return false

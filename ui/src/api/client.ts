@@ -1,10 +1,10 @@
 /** Owns API endpoints and converts transport payloads into validated UI data. */
-import type { Config, McpInfo, Review, RunData, SavedRun, Step, TraceRecord } from '../domain/types.ts'
+import type { Config, McpInfo, Review, RunData, SavedRun, ScheduleStep, Step, TraceRecord } from '../domain/types.ts'
 
 import { request } from './http.ts'
 import type { Result } from './http.ts'
-import { object, finite, rows, review, summary, revision, count, validStep } from './validate.ts'
-import type { Upload } from '../domain/project.ts'
+import { object, finite, rows, review, summary, revision, count, validStep, recoveryStepKey } from './validate.ts'
+import type { ScheduleFile, Upload } from '../domain/project.ts'
 export type { Result } from './http.ts'
 
 /** Keep malformed blocks local so the rest of a saved run can still be reviewed. */
@@ -17,7 +17,7 @@ export async function getRun(id: string): Promise<Result<RunData>> {
   if (result.error) return { data: null, error: result.error }
   const data = result.data
   if (!object(data) || !object(data.summary) || !summary(data.summary) || !object(data.steps) || !rows(data.reviews, review)) return { data: null, error: 'This run has an unreadable structure. Please retry.' }
-  const steps = Object.fromEntries(Object.entries(data.steps).map(([key, value]) => [key, validStep(key, value) && !(object(value) && value.error) ? value : { error: object(value) && typeof value.error === 'string' && value.error.trim() ? value.error : 'This step could not be read. Please retry.', findings: [], results: [], rerun: [], untouched: [], needs_human: [], doc: '', run: { tool: key } }])) as Record<string, Step>
+  const steps = Object.fromEntries(Object.entries(data.steps).map(([key, value]) => [key, keptStep(key, value)])) as Record<string, Step>
   const revisions = rows(data.revisions, revision) ? data.revisions as RunData['revisions'] : undefined
   return { data: { id, summary: data.summary, steps, reviews: data.reviews as Review[], revisions }, error: null }
 }
@@ -82,6 +82,38 @@ export function pollRun(name: string, onChanged: (status: RunStatus) => void, on
 export async function removeUpload(project: string, file: string): Promise<Result<{ removed: string }>> {
   return request<{ removed: string }>(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file)}`, { method: 'DELETE' })
 }
+function scheduleStep(value: unknown): value is ScheduleStep {
+  return object(value) && rows(value.rows, row => object(row) && count(row.row) && typeof row.activity === 'string' && typeof row.need_by === 'string' && typeof row.item === 'string')
+}
+/** Keep a readable schedule.json, and A3a substitute checks. Those checks are evidence, not review tools. */
+function keptStep(key: string, value: unknown): Step {
+  if (key === 'schedule' && scheduleStep(value)) return value
+  if (recoveryStepKey(key)) {
+    if (validStep(key, value) && !(object(value) && value.error)) return value as Step
+    // An unreadable substitute check is omitted. It is never "This step could not be read."
+    // A saved error stays on the stub so the recovery card can show it. It is not a review error.
+    const error = object(value) && typeof value.error === 'string' && value.error.trim() ? value.error : ''
+    return { findings: [], needs_human: [], doc: '', run: { tool: key }, ...(error ? { error } : {}) } as unknown as Step
+  }
+  if (validStep(key, value) && !(object(value) && value.error)) return value as Step
+  const error = object(value) && typeof value.error === 'string' && value.error.trim() ? value.error : 'This step could not be read. Please retry.'
+  return { error, findings: [], results: [], rerun: [], untouched: [], needs_human: [], doc: '', run: { tool: key } } as unknown as Step
+}
+function sentence(text: string): string {
+  const trimmed = text.trim()
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}.`.replace(/\.\.$/, '.')
+}
+/** One message per bad row (`errors`), else the single `error` string. Shown as text, never as HTML. */
+function rowErrors(body: unknown): string[] {
+  if (!object(body)) return []
+  const listed = Array.isArray(body.errors) ? body.errors : Array.isArray(body.error) ? body.error : null
+  if (listed) {
+    const lines = listed.filter((line): line is string => typeof line === 'string' && !!line.trim())
+    if (lines.length) return lines
+  }
+  return typeof body.error === 'string' ? body.error.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
+}
+
 export async function uploadPdf(project: string, file: File): Promise<Result<Upload>> {
   const result = await request<unknown>(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file.name)}`,
     { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: file })
@@ -89,6 +121,29 @@ export async function uploadPdf(project: string, file: File): Promise<Result<Upl
   const data = result.data
   return object(data) && typeof data.file === 'string' && typeof data.name === 'string' && count(data.pages) && Array.isArray(data.empty_pages)
     ? { data: data as unknown as Upload, error: null } : { data: null, error: 'The upload could not be confirmed. Please retry.' }
+}
+/** At most 20 row messages, then how many remain. Each line names the file that failed. */
+function csvErrors(name: string, lines: string[], status: number): string {
+  if (!lines.length) return `${name}: Could not load this information (HTTP ${status}). Please retry.`
+  const shown = lines.slice(0, 20).map(line => `${name}: ${sentence(line)}`)
+  const more = lines.length - shown.length
+  if (more > 0) shown.push(`and ${more} more rows`)
+  return shown.join('\n')
+}
+/** Schedule CSV. The server accepts this only as text/csv (a PDF content type is rejected). */
+export async function uploadCsv(project: string, file: File): Promise<Result<ScheduleFile>> {
+  if (!file.name.toLowerCase().endsWith('.csv')) return { data: null, error: 'Choose a .csv file.' }
+  try {
+    const response = await fetch(`/api/uploads/${encodeURIComponent(project)}/${encodeURIComponent(file.name)}`,
+      { method: 'PUT', headers: { 'Content-Type': 'text/csv' }, body: file })
+    const body: unknown = await response.json().catch(() => null)
+    if (!response.ok) return { data: null, error: csvErrors(file.name, rowErrors(body), response.status) }
+    return object(body) && typeof body.file === 'string' && body.file && typeof body.name === 'string' && body.name && count(body.rows)
+      ? { data: { file: body.file, name: body.name, rows: body.rows as number }, error: null }
+      : { data: null, error: `${file.name}: The upload could not be confirmed. Please retry.` }
+  } catch {
+    return { data: null, error: `${file.name}: Could not load this information. Please retry.` }
+  }
 }
 export async function startProject(project: string, name: string, manifest: Record<string, unknown>): Promise<Result<{ id: string }>> {
   const result = await request<unknown>(`/api/uploads/${encodeURIComponent(project)}/run`,
