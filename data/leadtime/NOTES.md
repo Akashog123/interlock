@@ -4,9 +4,10 @@
 and band quote was cut from the page text that `interlock.docs.load` returns, with whitespace
 collapsed. Every row passes `check_table.py`, which also runs the real `inputs.number_cite` on each
 row against the resolved, hashed PDF path (contract 2.2 step 2). The PDFs stay local
-(`.gitignore`: `data/leadtime/*.pdf`). The table has 17 rows: 13 transformer, 3 switchgear and
-1 switchboard. B1 adds the U-46 Graybar row (`sg-u46-graybar`) with its `inputs.SPAN` change; it is
-not in this table.
+(`.gitignore`: `data/leadtime/*.pdf`). The table has 18 rows: 13 transformer, 3 switchgear and
+2 switchboard. B1 added the U-46 Graybar row (`sg-u46-graybar`) in the same change that widens
+`inputs.SPAN` to tie a hyphenated "18-week" to weeks (contract R2); `check_table.py` passes 18/18
+(15 Dec 2026).
 
 Run the checker from the repo root: `uv run python data/leadtime/check_table.py [--today YYYY-MM-DD]`.
 It must run from the repo root: `number_cite` resolves the PDF through `paths.resolve_doc`, which
@@ -83,9 +84,9 @@ accepts only paths under `INTERLOCK_DATA` (default `data`) or another allowed fo
    1,000 V), the first step of the class ladder; no source prints it. A row may store `0..1` only
    when its quote or band quote prints "low voltage", a system voltage of 1,000 V or less, or
    "UL 891" (the switchboard standard, treated as low-voltage equipment by convention; the driver
-   line must say so). The word "switchboard" alone does not qualify. 10 rows use it: 9 Schneider
-   transformer rows ("Low Voltage Transformers", p3) and sg-u46-memo ("208Y/120V", p7; p7 also
-   prints "UL 891"). The checker cannot tell whether a band quote describes the item or is a
+   line must say so). The word "switchboard" alone does not qualify. 11 rows use it: 9 Schneider
+   transformer rows ("Low Voltage Transformers", p3), sg-u46-memo and sg-u46-graybar (both
+   "208Y/120V", p7; p7 also prints "UL 891"). The checker cannot tell whether a band quote describes the item or is a
    site menu, footer or another product's heading; that is a human check.
 4. **Transformer `construction` = `any`** means the source does not say liquid or dry
    (contract 2.1). An `any` row meets `liquid`, `dry` and an unknown `dry_type`. `na` is for
@@ -113,7 +114,7 @@ accepts only paths under `INTERLOCK_DATA` (default `data`) or another allowed fo
 ### schneider_lead_times_guide_dec2026.pdf (Schneider Electric / Square D Lead Time Guide)
 - **Date:** "Published 12/04/26 For December 2026", stored as 2026-12-04.
 - **Clock:** `approval`. Page 1 says "Lead times are based on release to manufacturing". The
-  `LeadTime` docstring (schema.py:213-217) maps release to manufacture to `approval`.
+  `LeadTime` docstring (schema.py:220-225) maps release to manufacture to `approval`.
 - **Supply:** `custom`. The figures are in the "Made to Order - Avg LT" column. Page 1 says
   made-to-order products are custom built per order. The Made-to-Stock column says "In Stock"
   with no number, so there is no `stock` row.
@@ -191,10 +192,22 @@ accepts only paths under `INTERLOCK_DATA` (default `data`) or another allowed fo
   - Clock `unknown`: the memo does not say when the clock starts.
   - **Caution:** this is district staff paraphrasing. The supplier's own figure in the same PDF
     is longer (see below).
-- **Not added here (p3):** Graybar "Switchboard is an 18-week lead time from the release of the
-  order." `inputs.number_cite` does not yet tie a hyphenated "18-week" to weeks. B1 adds this row
-  (`sg-u46-graybar`, 18 to 18, clock `order`, same p7 band quote) in the commit that widens
-  `inputs.SPAN` (contract R2).
+- **Used (p3, added by B1):** Graybar "Switchboard is an 18-week lead time from the release of the
+  order." (`sg-u46-graybar`).
+  - 18 to 18 weeks, family `switchboard`, kv 0 to 1, supply `any`, same p7 band quote as the memo.
+  - Date: the Graybar bid date "Jan 28, 2026" on p3, stored as 2026-01-28 (321 days before
+    2026-12-15). The row ages out of the 365-day window after 2027-01-28, five weeks before the
+    memo row.
+  - Clock `approval`. "From the release of the order" is read as release to manufacture, which the
+    `LeadTime` docstring (schema.py:220-225) maps to `approval`; it is also the later event, so the
+    safer reading. An earlier draft of this note said `order`; the committed row and
+    `test_graybar_clock_is_approval` say `approval`.
+  - `inputs.number_cite` ties "18-week" to weeks only with the widened `inputs.SPAN` (a trailing
+    hyphen after the number); `lead_time._SPAN` mirrors it (`test_mirrors`).
+  - This is the supplier's own figure, longer than the memo's paraphrase. It is still a published
+    estimate: the U-46 proposal is a table source, so under contract R8 no cite on any of its pages
+    (or on a copy carrying a row quote) can serve as a firm supplier quote, a recovery-offer lead
+    time or a `code_calc` `DateItem`.
 
 ### giga_energy_lead_time_delays.pdf (Giga Energy blog, Richard Driver III)
 - **Date:** "8.13.2026", stored as 2026-08-13.
@@ -232,14 +245,13 @@ accepts only paths under `INTERLOCK_DATA` (default `data`) or another allowed fo
   - Transformers appear only in cost trends.
 
 ## Clock basis differs across rows
-- `approval` (release to manufacturing): all 9 Schneider rows.
+- `approval` (release to manufacturing): all 9 Schneider rows and sg-u46-graybar.
 - `order`: all 7 Terrapin rows.
 - `unknown`: sg-u46-memo.
 
 When several rows match, the envelope mixes clocks and reports `clock = unknown` (counted from
-approval, the later event, per schema.py:213); each source keeps its own clock. With B1's Graybar
-row the demo board matches sg-u46-memo (unknown) and sg-u46-graybar (order): 12 to 18 weeks,
-`clock = unknown`.
+approval, the later event, per schema.py:220-222); each source keeps its own clock. The demo board
+matches sg-u46-memo (unknown) and sg-u46-graybar (approval): 12 to 18 weeks, `clock = unknown`.
 
 ## Demo estimates on this table (patched 2.3; scratch computation, 15 Dec 2026)
 - **Transformer** (3,000 kVA, 13.8 kV -> class 15, liquid, supply unknown): matches only
@@ -249,13 +261,31 @@ row the demo board matches sg-u46-memo (unknown) and sg-u46-graybar (order): 12 
   required-on-site 2027-09-20, 21 review days and as-of 2026-12-01: order-by 2026-06-01 to
   2026-11-23, spare days -183 to -8. At exactly 5,000 kVA it also meets tr-tcg-sub-5-25mva
   (shared edge): 40 to 95 weeks.
-- **Switchboard** (480 V -> class 1, supply unknown): matches only sg-u46-memo. Estimate 12 to 16
-  weeks, clock `unknown`, one source (U-46 p2, band quote p7, dated 2026-03-02).
+- **Switchboard** (480 V -> class 1, supply unknown): matches sg-u46-memo and sg-u46-graybar.
+  Estimate 12 to 18 weeks, clock `unknown` (mixed clocks: unknown and approval), two sources (U-46
+  p2 dated 2026-03-02 and p3 dated 2026-01-28, both with band quote p7). Printed by
+  `tests/test_lead_time.py::test_demo` as of 2026-12-01. After 2027-01-28 the Graybar row ages out
+  and the estimate falls back to 12 to 16 weeks from the memo alone, with a `needs` line naming the aged
+  row; after 2027-03-02 it is `unknown`.
+- **Switchgear** (13.8 kV -> class 15): sg-tcg-5-15kv and sg-tcg-15-27kv, 52 to 80 weeks, clock
+  `order`. 480 V switchgear: `unknown` (no low-voltage switchgear row).
 
 ## Open items for the orchestrator
 - Transformer coverage is LV transformers (Schneider, at most 8 weeks) plus Terrapin's wide
   MVA bands with no voltage. No liquid pad-mount row carries a kVA and kV band that a quote
   ties to weeks.
-- Low-voltage switchboard coverage is one district paraphrase (U-46 memo), aging out after
-  2027-03-02, plus B1's Graybar row. No low-voltage switchgear row remains.
+- Low-voltage switchboard coverage is one proposal: the district paraphrase (U-46 memo, aging out
+  after 2027-03-02) and Graybar's own figure (aging out after 2027-01-28). No low-voltage
+  switchgear row remains.
 - H2 should spot-check that each band quote describes the item (the checker cannot).
+
+## Deviations
+- **`sg-u46-graybar` clock is `approval`; contract R2 (the new-row line of its table) says `order`.**
+  Reason: the quote counts "from the release of the order". Release is the hand-off to manufacture,
+  which the `LeadTime` docstring (schema.py:219-224) maps to `approval`, not the purchase order. It
+  is also the later event, so the order-by date it gives is the earlier, safer one. Proved by
+  `tests/test_lead_time.py::test_graybar_clock_is_approval`.
+- **The demo board's clock is `unknown` either way.** The board matches `sg-u46-memo` (clock
+  `unknown`) and `sg-u46-graybar`. With `approval` or with `order` the two clocks differ, so the
+  envelope reports `clock = unknown` and counts from approval; the 12 to 18 week figures do not
+  change. After 2027-01-28 the Graybar row ages out and the memo alone is `unknown` too.

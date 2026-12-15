@@ -2,9 +2,24 @@ import json
 
 import pytest
 
-from interlock.inputs import price_cite
+from interlock.inputs import number_cite, price_cite
 from interlock.paths import InputError
 from interlock.schema import Cite
+
+
+@pytest.mark.parametrize("text,numbers", [("18-week", [18, 18]), ("30 to 38 weeks", [30, 38]),
+                                          ("44-52 weeks", [44, 52]), ("600 A", [600])])
+def test_week_span(tmp_path, monkeypatch, text, numbers):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    path = tmp_path / "page.json"
+    quote = f"The supplier proposal states {text} for the main distribution switchboard."
+    path.write_text(json.dumps([quote]))
+    cite = Cite(doc=str(path), page=1, quote=quote)
+    if text == "600 A":
+        with pytest.raises(InputError):
+            number_cite(cite, numbers)
+    else:
+        assert number_cite(cite, numbers).verified
 
 
 @pytest.mark.parametrize("quote,currency,verified", [

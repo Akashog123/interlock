@@ -8,7 +8,7 @@ import json
 import logging
 from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -26,6 +26,8 @@ from interlock.schema import (
     FxRate,
     InterfaceResult,
     InterfaceRun,
+    LeadTime,
+    LeadTimeRun,
     LevelResult,
     Link,
     PackageRecord,
@@ -164,6 +166,20 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
     liquidated-damages rate, adds a premium-against-damages line.
     """
     return service.date_consequence(items, today, offers, findings, screens, ld_per_day)
+
+
+@mcp.tool()
+def estimate_lead_time(package: PackageRecord, quote: LeadTime | None = None,
+                       supply: Literal["stock", "custom", "unknown"] = "unknown",
+                       required_on_site: date | None = None, review_days: int = 0,
+                       today: date | None = None) -> LeadTimeRun:
+    """Check a supplier quote or estimate weeks from matching published sources up to 365 days old.
+
+    Supply a cited package and optionally a required-on-site date for date_consequence.
+    Only a verified supplier quote is firm. Published estimates cannot qualify recovery offers.
+    Check that low-voltage evidence describes the equipment itself, not a secondary or control circuit.
+    """
+    return service.estimate_lead_time(package, quote, supply, required_on_site, review_days, today)
 
 
 @mcp.tool()
