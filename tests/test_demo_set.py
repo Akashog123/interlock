@@ -287,8 +287,8 @@ def test_manifest_and_adversarial_inputs(demo: tuple) -> None:
             again = service._check_offer(manifest_offer(row))
             assert again.lead_time_cite.verified and again.premium_cite and again.premium_cite.verified
             assert again.valid_cite and again.valid_cite.verified
-        damages = service._check_ld(manifest_ld(ld))
-    assert damages and damages.cite and damages.cite.verified
+        damages, ld_reason = service._check_ld(manifest_ld(ld))
+    assert damages and damages.cite and damages.cite.verified and ld_reason is None
     assert make_demo.GFP_LINE in pages["ours_msb1_submittal"][0]
     for bid in manifest["bids"]["bids"]:
         checked({"doc": Path(bid["doc"]).stem, "page": bid["price_page"], "quote": bid["price_quote"]}, pages, str(bid["price"]))

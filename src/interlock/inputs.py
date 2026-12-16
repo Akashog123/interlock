@@ -8,8 +8,15 @@ from typing import Any
 
 from interlock import docs, evidence, submittal, units
 from interlock.paths import InputError, resolve_doc
+from interlock.prices import (
+    _CURRENCY_AFTER,
+    _CURRENCY_BEFORE,
+    _CURRENCY_SYMBOLS,
+    _PRICE_NUMBER,
+    _SIGN_FAMILIES,
+    daily_damages,
+)
 from interlock.schema import (
-    CURRENCIES,
     PARAMS,
     Cite,
     LeadTime,
@@ -40,18 +47,6 @@ def verify_cite(cite: Cite, value: str | None = None, unit: str | None = None) -
     return cite.model_copy(update={"doc": doc, "page": check.page, "verified": True})
 
 
-_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "₹": "INR", "US$": "USD", "CA$": "CAD", "AU$": "AUD",
-                     "NZ$": "NZD", "HK$": "HKD", "SG$": "SGD", "MX$": "MXN", "CN¥": "CNY", "JP¥": "JPY"}
-_LETTER_CURRENCIES = "|".join(re.escape(token) for token in sorted(
-    CURRENCIES | {symbol for symbol in _CURRENCY_SYMBOLS if symbol[0].isascii() and symbol[0].isalpha()}))
-_PRICE_SIGNS = r"[$¢£¤¥\u20a0-\u20cf]"
-_SIGN_FAMILIES = {"$": {"USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN"}, "¢": {"USD", "CAD", "AUD", "NZD"},
-                  "¥": {"JPY", "CNY"}}
-_CURRENCY_BEFORE = re.compile(rf"((?<!\w)(?:{_LETTER_CURRENCIES})|{_PRICE_SIGNS})\s*$", re.IGNORECASE)
-_CURRENCY_AFTER = re.compile(rf"\s*({_LETTER_CURRENCIES}|{_PRICE_SIGNS})(?!\w|\s+\d)", re.IGNORECASE)
-_PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
-
-
 # "not", "excluding" or "without" just before the amount (a currency token may sit between).
 _NEGATED = re.compile(r"\b(?:not|never|excluding|except|without)\s+(?:(?:approximately|about|over|more than)\s+)?$",
                       re.IGNORECASE)
@@ -60,30 +55,11 @@ _PER_PERIOD = re.compile(r"\s*(?:(?:/|per\b|an?\b)\s*(?:calendar\s+)?(?:month|mo
                          re.IGNORECASE)
 
 
-# A damages quote is a daily rate only in these words. A week, a month or a lump sum is not one.
-_DAILY_RATE = re.compile(
-    r"\bper\s+calendar\s+day\b"
-    r"|\bper\s+working\s+day\b"
-    r"|\bper\s+day\b"
-    r"|/day\b"
-    r"|\ba\s+day\b"
-    r"|\beach\s+day\b"
-    r"|\bdaily\b",
-    re.IGNORECASE,
-)
-
-
-def daily_damages(quote: str) -> None:
-    """Raise unless the quote states a daily damages rate, and nothing broader."""
-    if _DAILY_RATE.search(docs.norm(quote)) is None:
-        raise InputError("damages quote does not state a daily rate")
-
-
 def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, daily: bool = False) -> Cite:
     """Verify the page and printed price; engineering unit conversion cannot parse currencies. A negated
     amount ("is not USD 100,000") never verifies; with total=True (a bid price), neither does a rate per
     period or per unit ("USD 100 per month"): turning it into a total would be our guess. With daily=True
-    (liquidated damages), the quote must also state a daily rate."""
+    (liquidated damages), the quote must state this amount as one daily rate."""
     checked = verify_cite(cite)
     currency = docs.norm(currency).upper()
     printed: set[str] = set()
@@ -109,7 +85,7 @@ def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, 
         if not any(q.unit is None or q.unit.upper() == currency for q in matches):
             raise InputError("price currency does not match the quote")
     if daily:
-        daily_damages(cite.quote)
+        daily_damages(cite.quote, value)
     return checked
 
 
