@@ -113,6 +113,10 @@ function EquivalentsCard({ step }: { step: EquivalentsResult }) {
         {candidate.sample && <Badge tone="neutral">Sample sheet</Badge>}
       </div>
       {candidate.state === 'falls_short' && !!candidate.gate && <Fact label="Gate">{candidate.gate}</Fact>}
+      {(candidate.state === 'needs_human' || candidate.state === 'falls_short') && !!candidate.blockers.length && <div className="grid gap-2">
+        <h3>Blockers</h3>
+        <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{candidate.blockers.map((blocker, blockerIndex) => <li key={blockerIndex}>{blocker}</li>)}</ul>
+      </div>}
       {!!candidate.screens.length && <div className="grid gap-2">
         <h3>Screens</h3>
         <ul className="list-disc space-y-1 pl-4 [overflow-wrap:anywhere]">{candidate.screens.map((screen, screenIndex) =>
