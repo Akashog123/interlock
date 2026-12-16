@@ -66,7 +66,6 @@ def test_missing_value():
     ("Rated 480Y/277 V.", "277", "V"), ("Frequency 50/60 Hz.", "60", "Hz"),
     ("Rated 5.750001 %.", "5.75", "%"), ("Rated 65 kA.", "65", None),
     ("Range 380-415 V.", "415", None),
-    ("Rated 5,75 percent.", "5.75", None),
 ])
 def test_numeric_match(quote, value, unit):
     assert check_cite(cite(quote), [page(quote)], value, unit).ok
@@ -80,6 +79,7 @@ def test_numeric_match(quote, value, unit):
     ("Rated 500 kVA.", "500 kVA", "V"), ("Rated 5.76 %.", "5.75", "%"),
     ("Range 380-415 V.", "400", "V"),
     ("Rated X65.", "65", None), ("Rated 15.75 %.", "5.75", None),
+    ("Rated 5,75 percent.", "5.75", None),
     ("Rated 5 bananas.", "5", None), ("Voltage 120/240 V.", "120", None),
 ])
 def test_numeric_rejection(quote, value, unit):

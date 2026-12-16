@@ -12,6 +12,8 @@ export const typeNames: Record<PackageType, string> = {
 
 /** `file` is the name the server stored it under (sent in the manifest); `name` is what the person chose. */
 export interface Upload { file: string; name: string; pages: number; empty_pages: number[] }
+/** CSV schedule. `file` is the stored name (`manifest.schedule`); `rows` is how many data rows parsed, not a spreadsheet row number. */
+export interface ScheduleFile { file: string; name: string; rows: number }
 export interface PackageDraft {
   id: number; name: string; type: PackageType; section: string
   submittal?: Upload; revised?: Upload
@@ -28,7 +30,7 @@ export const currencies = ['USD', 'EUR', 'GBP', 'INR', 'JPY', 'CNY', 'CAD', 'AUD
   'SGD', 'HKD', 'AED', 'SAR', 'ZAR', 'BRL', 'MXN'] as const
 const currencySet = new Set<string>(currencies)
 export interface ProjectDraft {
-  title: string; spec?: Upload; revisedSpec?: Upload; first: string; last: string
+  title: string; spec?: Upload; revisedSpec?: Upload; schedule?: ScheduleFile; first: string; last: string
   packages: PackageDraft[]; links: LinkDraft[]; bidPackage: string; bids: BidDraft[]
 }
 
@@ -89,7 +91,10 @@ export function buildManifest(draft: ProjectDraft): { manifest: Record<string, u
     const dated = [p.site, p.leadMin, p.leadMax, p.review].some(value => value.trim())
     if (dated) {
       const low = weeks(p.leadMin), high = weeks(p.leadMax)
-      if (!isoDate(p.site)) problems.push(`${label}: required-on-site date is missing.`)
+      // The schedule's earliest need-by is the required-on-site date. A blank date is then not a problem.
+      const site = p.site.trim()
+      if (site && !isoDate(site)) problems.push(`${label}: required-on-site date is not a date written YYYY-MM-DD.`)
+      else if (!isoDate(site) && !(draft.schedule?.file.trim() && !site)) problems.push(`${label}: required-on-site date is missing.`)
       if (!(low >= 0 && high >= low)) problems.push(`${label}: lead time needs a minimum and a maximum in weeks, minimum first.`)
       if (p.review.trim() && !(whole(p.review) >= 0)) problems.push(`${label}: review days must be a whole number.`)
     }
@@ -171,11 +176,20 @@ export function buildManifest(draft: ProjectDraft): { manifest: Record<string, u
       }),
     }
   }
-  const dates = draft.packages.flatMap((p, i) => p.site.trim() ? [{
-    item: names[i], package: names[i], required_on_site: p.site,
-    lead_time_weeks_min: weeks(p.leadMin), lead_time_weeks_max: weeks(p.leadMax),
-    ...(p.review.trim() ? { review_days: whole(p.review) } : {}),
-  }] : [])
+  const scheduleName = draft.schedule?.file.trim() ?? ''
+  if (scheduleName) manifest.schedule = scheduleName
+  const dates = draft.packages.flatMap((p, i) => {
+    const site = p.site.trim()
+    const filled = [site, p.leadMin, p.leadMax, p.review].some(value => value.trim())
+    if (!filled || (!site && !scheduleName)) return []
+    // A typed date is sent only when the person entered one. The server fills it from the schedule otherwise.
+    return [{
+      item: names[i], package: names[i],
+      ...(site ? { required_on_site: site } : {}),
+      lead_time_weeks_min: weeks(p.leadMin), lead_time_weeks_max: weeks(p.leadMax),
+      ...(p.review.trim() ? { review_days: whole(p.review) } : {}),
+    }]
+  })
   if (dates.length) manifest.dates = dates
   return { manifest, problems }
 }

@@ -15,7 +15,7 @@ uv run python eval/scorecard.py --gold eval/gold/<set> --pred eval/evidence/<fol
 
 | Folder | What it is | Labels | Flag | Model cost, time | Reproduces |
 |---|---|---|---|---|---|
-| `ats_osu_blind` | Blind set, first and only scored exposure, 29 Nov, fresh model answers | `ats_osu` | `--blind` | USD 0.41, 146 s | recall 79.8%, precision 81.5%, verdicts 59.0%, 0 dangerous errors, 138 of 140 quotes |
+| `ats_osu_blind` | Blind set, first and only scored exposure, 29 Nov, fresh model answers | `ats_osu` | `--blind` | USD 0.41, 146 s | recall 79.8%, precision 81.5%, verdicts 59.0%, 0 dangerous errors, 139 of 140 quotes today (138 as scored, see below) |
 | `ats_osu_after_fixes` | The same recorded answers after five general fixes found by the blind set | `ats_osu` | `--blind` | replay, no new model calls | verdicts 62.7%, 0 dangerous errors, 142 of 142 quotes |
 | `ats_osu_final` | Fresh model answers with the final code, 7 Dec. Not blind: the set was first seen on 29 Nov | `ats_osu` | `--blind` | USD 0.50, 187 s | recall 87.5% (strict 75.0%), precision 74.3%, verdicts 68.1%, 1 dangerous error (see below), 166 of 166 quotes |
 | `vre_gen_live` | Practice set, live 28 Nov, fresh model answers | `vre_gen` | | USD 0.58, 245 s | recall 93.5%, precision 80.5%, verdicts 79.1%, 2 dangerous errors under today's scorer (0 as published, see below), 339 of 339; over-confident (hand-offs stated 0.30) |
@@ -27,8 +27,8 @@ uv run python eval/scorecard.py --gold eval/gold/<set> --pred eval/evidence/<fol
 | `ebmud_live` | EBMUD RFQ 2406 pp. 85-103 and a public 1,500 kVA data sheet, run through New project, 27 Nov | none | | USD 0.258, 237 s | 401 of 401 text units, 312 requirements, 359 of 363 quotes; fault duty INDETERMINATE |
 | `ebmud_after_fixes` | The same recorded answers after the two fixes that run found | none | | replay | 369 of 369 quotes; fault duty 34.9 kA against 65 kA, PASS |
 | `ebmud_final` | Final code, 7 Dec, fresh model answers | none | | USD 0.33, 272 s | 401 of 401 text units, 440 requirements, 508 of 508 quotes; fault duty 34.9 kA against 65 kA, PASS |
-| `ups_wpg_blind_round1` | Blind set, first exposure, 7 Dec: the code as submitted in Round 1 (`round1-submitted`, bccb9d1), fresh model answers | `ups_wpg` | `--blind` | USD 0.19, 136 s | recall 62.6% (strict 58.6%), precision 57.4%, verdicts 75.0%, 2 dangerous errors, 149 of 164 quotes |
-| `ups_wpg_blind_final` | The same blind set, run straight after on the same answer cache with the final code | `ups_wpg` | `--blind` | USD 0.22, 146 s | recall 69.7% (strict 68.7%), precision 52.3%, verdicts 73.9%, 3 dangerous errors (1 real, see below), 186 of 200 quotes |
+| `ups_wpg_blind_round1` | Blind set, first exposure, 7 Dec: the code as submitted in Round 1 (`round1-submitted`, bccb9d1), fresh model answers | `ups_wpg` | `--blind` | USD 0.19, 136 s | recall 62.6% (strict 58.6%), precision 57.4%, verdicts 75.0%, 2 dangerous errors, 158 of 164 quotes today (149 as scored, see below) |
+| `ups_wpg_blind_final` | The same blind set, run straight after on the same answer cache with the final code | `ups_wpg` | `--blind` | USD 0.22, 146 s | recall 69.7% (strict 68.7%), precision 52.3%, verdicts 73.9%, 3 dangerous errors (1 real, see below), 195 of 200 quotes today (186 as scored, see below) |
 
 Add `--strict` to see the stricter matcher (same page, no prediction credited twice) beside the default one; the
 default numbers above are the ones published, as scored. The EBMUD runs have no labels; their figures are in each
@@ -67,7 +67,7 @@ no code was changed after seeing them.
 | Precision | 57.4% | 52.3% |
 | Verdict accuracy | 75.0% | 73.9% |
 | Dangerous errors as scored (real) | 2 (2) | 3 (1) |
-| Quotes re-found by the independent check | 149 of 164 | 186 of 200 |
+| Quotes re-found by the independent check, as scored (today) | 149 of 164 (158) | 186 of 200 (195) |
 | Reviewer items | 193 | 248 |
 
 Dangerous errors:
@@ -82,8 +82,12 @@ Dangerous errors:
 The three findings behind these errors are also the three wrong answers in the final run's 0.9 to 1 confidence band
 (12 of 15 right), which is why calibration reads over-confident there.
 
-Quotes the independent check did not confirm (15 in round 1, 14 final) fail the same way in both runs. Each quote is
-found on its page; the value inside it is what the check refuses. The spec's text layer stores the plus-or-minus sign
-as an unreadable character ("�5%"): the main path reads that as plus-or-minus 5%, the independent check, which shares
-no code with it, does not. Four supplier values ("120/208VAC" with no space, "Less than 4%") fail its stricter value
-parse for the same reason.
+Quotes the independent check did not confirm as scored (15 in round 1, 14 final) fail the same way in both runs. Each
+quote is found on its page; the value inside it is what the check refused. The spec prints tolerances such as "±5%",
+saved as -5 to 5, and the check as scored read only the 5 (11 in round 1, 10 final). Four supplier values
+("120/208VAC" with no space, "Less than 4%") failed its stricter value parse.
+
+Since 16 Dec the re-check shares one reader of printed numbers with the boundary check. It reads "±5%" as -5 to 5,
+"±a to b" as a span and a printed VAC as V. Today it refuses 6 of 164 (round 1) and 5 of 200 (final): the same four
+supplier values, and the spec's "±0.5 to 5.0 Hz" saved as -0.5 to 0.5 Hz (twice in round 1), which it should refuse.
+On `ats_osu_blind` it refuses 1 of 140: the Generac finding saved with the value "Up to 600".

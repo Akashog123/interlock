@@ -2,9 +2,9 @@
 import { statuses } from '../lib/status.ts'
 import { stamp } from './project.ts'
 import { href } from '../state/router.ts'
-import { verdicts } from './types.ts'
+import { recoveryStepKey, verdicts } from './types.ts'
 export { verdicts }
-import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LedgerRow, LevelResult, Review, RunData, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord, Config, ScoreMetric, SavedRun } from './types.ts'
+import type { Bid, Change, ChangeResult, Cite, DateResult, DateRun, ExtractResult, Finding, InterfaceResult, InterfaceRun, LedgerRow, LevelResult, Review, RunData, ScheduleRow, ScheduleStep, Step, SubmittalResult, Summary, ToolStep, Verdict, TraceRecord, Config, ScoreMetric, SavedRun } from './types.ts'
 
 const problemOrder: Record<Verdict, number> = { deviates: 0, missing: 1, needs_human: 2, complies: 3 }
 /** Problems first (deviates, missing, needs a person), then complies; requirement order kept within each.
@@ -34,9 +34,22 @@ export const signed = (value: number | null | undefined) => value == null ? '—
 export const interfaceKey = (row: InterfaceResult) => `${row.rule}:${row.from_package}->${row.to_package}`
 export const stepError = (step: Step | undefined) => step && 'error' in step ? step.error : null
 const isTool = (key: string) => key !== 'reverify' && key !== 'scorecard'
-/** Proof files describe the run; they are not additional tool calls or diagnostics. */
+/** Proof files describe the run; they are not additional tool calls or diagnostics.
+ * Equivalents is library evidence on Schedule. It is not a review error, and its package field is a name. */
+const reviewTool = (key: string) => isTool(key) && !recoveryStepKey(key) && key !== 'equivalents'
 export function toolSteps(steps: RunData['steps']): [string, ToolStep][] {
-  return Object.entries(steps).filter(([key]) => isTool(key)) as [string, ToolStep][]
+  // schedule.json is rows joined onto dates, not a tool call. A failed read still surfaces as an error.
+  // Substitute checks stay off the review queue. Their cost is counted separately in pricedSteps.
+  // Equivalents stays off this queue too, so a library sheet is not an error and not a project package.
+  return Object.entries(steps).filter(([key, step]) => reviewTool(key) && !(key === 'schedule' && !stepError(step))) as [string, ToolStep][]
+}
+/** Review tools plus substitute checks, so a live recovery call is part of cost and replay. */
+function pricedSteps(steps: RunData['steps']): [string, ToolStep][] {
+  const priced = toolSteps(steps)
+  for (const [key, step] of Object.entries(steps)) {
+    if (recoveryStepKey(key) && !Array.isArray(step)) priced.push([key, step as ToolStep])
+  }
+  return priced
 }
 export const findingKey = (step: string, id: string) => step.startsWith('level:') ? `${step}:${id}` : `finding:${step}:${id}`
 const sameFinding = (a: Finding, b: Finding) => JSON.stringify(a) === JSON.stringify(b)
@@ -109,15 +122,23 @@ function deriveInterfaces(run: RunData, throughRevision?: string): MapResult[] {
   return [...rows.values()].map(row => row.inputs.some(input => !input.cite.verified) ? { ...row, state: 'INDETERMINATE', result: null, limit: null, margin_pct: null, calc: '', action: 'Confirm unverified inputs before using this screening.', needs: [...row.needs, 'One or more input quotes have not been verified.'] } : row)
 }
 export interface OpenItem { key: string; title: string; text: string; where: string; tool: string; reason: string; needs: string[]; priority: number; owner: string; evidence_needed: string; release_consequence: string; cite?: Cite; doc?: string; step?: string; requirement?: string; pkg?: string; review?: Review }
-type RouteRow = { unpriced?: string; verdict?: Verdict; submit_by?: string | null; from_package?: string; to_package?: string; bidder?: string; package?: string; requirement_quote?: string }
-function route(item: Pick<OpenItem, 'tool' | 'where'>, row?: RouteRow): Pick<OpenItem, 'owner' | 'evidence_needed' | 'release_consequence'> {
+type RouteRow = { unpriced?: string; verdict?: Verdict; submit_by?: string | null; state?: string; order_by_latest?: string | null; from_package?: string; to_package?: string; bidder?: string; package?: string; requirement_quote?: string }
+function route(item: Pick<OpenItem, 'tool' | 'where' | 'reason'>, row?: RouteRow): Pick<OpenItem, 'owner' | 'evidence_needed' | 'release_consequence'> {
   const { tool, where } = item
   let owner = 'engineer', evidence_needed = '', release_consequence = ''
   const verdict = row?.verdict ?? ''
   if (tool === 'Dates') {
     owner = 'buyer'
     evidence_needed = 'supplier-confirmed lead time'
-    if (row?.submit_by) release_consequence = `order-by ${row.submit_by}`
+    // The action names order_by_latest. A recording without that field keeps order-by submit_by.
+    const latest = row?.order_by_latest
+    if (latest) {
+      if (row?.state === 'at_risk') release_consequence = `submit by ${latest}`
+      else if (row?.state === 'past_order_by') release_consequence = `order-by date passed (${latest})`
+    } else if (row?.submit_by) release_consequence = `order-by ${row.submit_by}`
+  } else if (tool === 'Recovery') {
+    const prefix = item.reason.split(':', 1)[0]
+    owner = prefix === 'Supplier' || prefix === 'Engineer' || prefix === 'Buyer' ? prefix.toLowerCase() : 'buyer'
   } else if (tool === 'Bids' && where === 'Award') {
     // An unpriced add-back on the lowest bid needs the supplier's firm price; other award holds are the buyer's.
     owner = row?.unpriced ? 'supplier' : 'buyer'
@@ -153,7 +174,7 @@ function deriveReviewItems(run: RunData): OpenItem[] {
   const findingGroups = new Map<string, string>()
   const add = (item: OpenItem) => items.set(item.key, item)
   const need = (key: string, title: string, text: string, where: string, tool: string, priority: number, extra: Partial<OpenItem> = {}, routeRow?: RouteRow) => {
-    const routed = route({ tool, where }, routeRow)
+    const routed = route({ tool, where, reason: text }, routeRow)
     add({ key, title, text, reason: text, needs: [text], where, tool, priority, ...routed, ...extra })
   }
   const extract = run.steps.extract as ExtractResult | undefined
@@ -206,7 +227,12 @@ function deriveReviewItems(run: RunData): OpenItem[] {
     const submitted = submittals(run).find(({ data }) => data.findings.some(item => sameFinding(item, finding)))
     if (!submitted) findingItem(finding, `level:${cell.bidder}:${finding.requirement_id}`, 'Bids', `level:${cell.bidder}`, undefined, cell.bidder)
   }
-  for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2, {}, { submit_by: row.submit_by })
+  for (const row of scheduleRows(run)) if (row.state !== 'on_track') need(`dates:${row.item}`, `${row.item}: ${row.action || 'not computed'}`, row.action || 'not computed', row.item, 'Dates', 2, {}, { submit_by: row.submit_by, state: row.state, order_by_latest: row.order_by_latest })
+  const recovery = (run.steps.dates as DateRun | undefined)?.recovery
+  if (recovery?.state === 'needs_human') for (const text of Array.isArray(recovery.open_items) ? recovery.open_items : []) {
+    if (typeof text !== 'string' || !text) continue
+    need(`recovery:${encodeURIComponent(text)}`, `Recovery: ${text}`, text, 'Recovery', 'Recovery', 2)
+  }
   const groups = new Map<string, OpenItem[]>()
   for (const item of items.values()) {
     const group = findingGroups.get(item.key) ?? item.key
@@ -359,7 +385,7 @@ export function reasonParts(run: RunData, text: string): { text: string; cite?: 
 export function toolUsage(run: RunData) {
   const tools = new Map<string, { tool: string; calls: number; cost: number | null; costKnown: boolean; seconds: number | null; model: boolean; cached: boolean }>()
   const seen = new Set<string>()
-  for (const [key, step] of toolSteps(run.steps)) {
+  for (const [key, step] of pricedSteps(run.steps)) {
     if (Array.isArray(step) || !step.run || (key === 'changes' && changeSteps(run).some(([name]) => name !== 'changes'))) continue
     if (step.run.log_id && seen.has(step.run.log_id)) continue
     if (step.run.log_id) seen.add(step.run.log_id)
@@ -377,7 +403,7 @@ export function toolUsage(run: RunData) {
   return [...tools.values()]
 }
 function summaryIssues(summary: Summary) {
-  return (summary.steps ?? []).filter(item => isTool(typeof item === 'string' ? item : item.step)).map(item => typeof item === 'string' ? { step: item, reason: item } : { step: item.step, reason: item.error || item.reason || (typeof item.skipped === 'string' ? item.skipped : item.skipped ? 'Step was skipped; no reason supplied.' : 'Step needs review.') })
+  return (summary.steps ?? []).filter(item => reviewTool(typeof item === 'string' ? item : item.step)).map(item => typeof item === 'string' ? { step: item, reason: item } : { step: item.step, reason: item.error || item.reason || (typeof item.skipped === 'string' ? item.skipped : item.skipped ? 'Step was skipped; no reason supplied.' : 'Step needs review.') })
 }
 export function runIssues(run: RunData) {
   const rows = new Map(summaryIssues(run.summary).map(row => [row.step, row]))
@@ -385,7 +411,7 @@ export function runIssues(run: RunData) {
   return [...rows.values()]
 }
 export function errorCount(summary: Summary, steps: RunData['steps'] = {}) {
-  const keys = new Set((summary.steps ?? []).filter(row => typeof row !== 'string' && isTool(row.step) && !!row.error).map(row => typeof row === 'string' ? row : row.step))
+  const keys = new Set((summary.steps ?? []).filter(row => typeof row !== 'string' && reviewTool(row.step) && !!row.error).map(row => typeof row === 'string' ? row : row.step))
   for (const [key, step] of toolSteps(steps)) if (stepError(step) && key !== 'changes') keys.add(key)
   return keys.size
 }
@@ -401,11 +427,11 @@ export function projectName(summary: Summary, spec?: string): string {
 }
 /** Zero cost alone is not evidence of replay: recorded answers must have been used. */
 export function replayed(summary: Summary, steps: RunData['steps'] = {}): boolean {
-  const modelRuns = toolSteps(steps).flatMap(([, step]) => !Array.isArray(step) && step.run?.model ? [step.run] : [])
+  const modelRuns = pricedSteps(steps).flatMap(([, step]) => !Array.isArray(step) && step.run?.model ? [step.run] : [])
   return modelRuns.length ? modelRuns.every(info => info.cost_usd === 0) && modelRuns.some(info => info.cache_hits > 0) : summary.cost_usd === 0 && (summary.cache_hits ?? 0) > 0
 }
 export function runCost(summary: Summary & { cost_known?: boolean }, steps: RunData['steps'] = {}): string {
-  if (summary.cost_known === false || toolSteps(steps).some(([, step]) => !Array.isArray(step) && step.run?.cost_known === false)) return 'unknown (price not set)'
+  if (summary.cost_known === false || pricedSteps(steps).some(([, step]) => !Array.isArray(step) && step.run?.cost_known === false)) return 'unknown (price not set)'
   const original = summary.original_cost_usd == null ? '' : ` · Recording: ${usd(summary.original_cost_usd)}`
   return replayed(summary, steps) ? `Replayed from recorded answers${original}` : usd(summary.cost_usd)
 }
@@ -448,6 +474,85 @@ export function interfaceFinding(count: number, total: number): string {
 /** Use the same full project and date label in run options and their tooltip. */
 export function runLabel(run: Summary & { updated?: string }): string {
   return `${projectName(run)}${run.updated ? ` · ${updatedWords(run.updated)}` : ''}`
+}
+
+const formulaStart = /^[=+\-@]/
+/** A schedule activity that would be a spreadsheet formula is shown as text, with a leading apostrophe. */
+export function escapedActivity(activity: string): string {
+  return formulaStart.test(activity) ? `'${activity}` : activity
+}
+
+/** Substitute checks kept beside dates. The recovery card is the only place they are shown. */
+function skipDetail(item: { skipped?: boolean | string; reason?: string; error?: string }): string {
+  for (const value of [item.skipped, item.reason, item.error]) {
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  return ''
+}
+export function recoveryEvidence(run: RunData): string[] {
+  const rank = (key: string) => key === 'recovery_joint_interfaces' ? Number.MAX_SAFE_INTEGER : Number(/^recovery_sub_(\d+)_/.exec(key)?.[1] ?? 0) * 2 + (key.endsWith('_interfaces') ? 1 : 0)
+  const offerOf = (key: string) => /^recovery_sub_(\d+)_/.exec(key)?.[1]
+  const checkedPackage = (offer: string) => {
+    const step = run.steps[`recovery_sub_${offer}_check`]
+    if (!step || Array.isArray(step) || stepError(step) || !('package' in step) || !step.package || typeof step.package !== 'object') return ''
+    return step.package.package
+  }
+  const keys = new Set(Object.keys(run.steps).filter(recoveryStepKey))
+  for (const item of run.summary.steps ?? []) {
+    const step = typeof item === 'string' ? item : item.step
+    if (recoveryStepKey(step)) keys.add(step)
+  }
+  // The joint re-screen replaces only substitute offers named in recovery.picks, not every package that was checked.
+  const chosen = new Set<string>()
+  const dates = run.steps.dates
+  const plan = dates && !Array.isArray(dates) && 'recovery' in dates ? dates.recovery : undefined
+  for (const pick of plan && Array.isArray(plan.picks) ? plan.picks : []) {
+    const offer = typeof pick === 'string' ? /: substitute offer (\d+)$/.exec(pick)?.[1] : ''
+    const name = offer ? checkedPackage(offer) : ''
+    if (name) chosen.add(name)
+  }
+  const touches = (row: InterfaceResult, names: Set<string>) => names.has(row.from_package) || names.has(row.to_package)
+  const lines: string[] = []
+  for (const key of [...keys].sort((a, b) => rank(a) - rank(b))) {
+    const step = run.steps[key]
+    const offer = offerOf(key)
+    if (step && !Array.isArray(step) && !stepError(step)) {
+      if (key.endsWith('_check')) {
+        const doc = 'doc' in step && typeof step.doc === 'string' ? step.doc.trim() : ''
+        if (doc && offer) lines.push(`Offer ${offer} substitute check: ${fileName(doc)}`)
+      } else if ('results' in step && Array.isArray(step.results)) {
+        // A re-screen row counts only when it names the substitute package that step actually replaced.
+        const names = key === 'recovery_joint_interfaces' ? chosen : new Set(offer && checkedPackage(offer) ? [checkedPackage(offer)] : [])
+        const rows = step.results.filter((row): row is InterfaceResult => !!row && typeof row === 'object' && 'from_package' in row && 'to_package' in row && 'state' in row && touches(row as InterfaceResult, names))
+        if (rows.length) {
+          const open = rows.filter(row => row.state !== 'PASS').length
+          const name = key === 'recovery_joint_interfaces' ? 'Joint interface check' : `Offer ${offer} interface check`
+          const where = key === 'recovery_joint_interfaces' ? '' : ` on ${[...names][0]}`
+          lines.push(`${name}: ${rows.length} screen${rows.length === 1 ? '' : 's'}${where}, ${open} not PASS`)
+        }
+      }
+    } else if (offer && step && !Array.isArray(step) && (key.endsWith('_check') || key.endsWith('_interfaces'))) {
+      const error = stepError(step)
+      const kind = key.endsWith('_interfaces') ? 'interface check' : 'substitute check'
+      if (typeof error === 'string' && error.trim()) lines.push(`Offer ${offer} ${kind} failed: ${error}`)
+    }
+    if (!offer || !key.endsWith('_check')) continue
+    for (const item of run.summary.steps ?? []) {
+      if (typeof item === 'string' || item.step !== key) continue
+      const detail = skipDetail(item)
+      if (detail) lines.push(`Offer ${offer} substitute check skipped: ${detail}`)
+    }
+  }
+  return lines
+}
+
+/** Schedule rows for one dates item, in file order. The step is schedule.json (`{rows}`), joined by `item`. `row` is the spreadsheet row. */
+export function scheduleActivities(run: RunData, item: string): ScheduleRow[] {
+  const step = run.steps.schedule
+  if (!step || Array.isArray(step) || !('rows' in step)) return []
+  const rows = (step as ScheduleStep).rows
+  if (!Array.isArray(rows)) return []
+  return rows.filter(row => row?.item === item && typeof row.activity === 'string' && typeof row.need_by === 'string')
 }
 
 /** Keep server urgency; older recordings have no rank. */

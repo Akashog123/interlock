@@ -99,10 +99,13 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /Price quote is unverified/)
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
+  if (name === 'Schedule') {
+    assert.ok(html.includes('t1: premium USD 24,000 vs liquidated damages USD 2,500/day × 15 days avoided = USD 37,500 (ours_po_excerpt.pdf p1; a person confirms the clause has no cap, condition or tier)'), 'the recovery card renders the full damages clause')
+  }
   if (name === 'Needs') {
     const { openItems } = await import('../src/domain/derive.ts')
-    assert.equal(openItems(decoded.data).length, 10)
-    assert.ok(html.includes('Open (10)'), 'the revised demo has ten open decisions')
+    assert.equal(openItems(decoded.data).length, 11)
+    assert.ok(html.includes('Open (11)'), 'the revised demo has eleven open decisions')
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
     assert.match(html, /Why it needs a person/)
@@ -231,7 +234,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-console.log('Render checks passed: eight screens, matching decision counts (10 open / 9 after resolution), ' +
+console.log('Render checks passed: eight screens, matching decision counts (11 open / 10 after resolution), ' +
   'package revisions, phone map, labels, replay costs and server-only review marks.')
 
 const { default: Runs } = await import('../src/screens/runs.tsx')
@@ -374,7 +377,9 @@ assert.equal((map.match(/data-connection=/g) ?? []).length, 1)
 assert.equal((map.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.equal((map.match(/aria-pressed="true"/g) ?? []).length, 1)
 assert.match(map, /no numeric limit/)
-assert.match(map, /inputs missing/)
+// Ground fault now PASSes, so no reference screen is INDETERMINATE (voltage and ground fault PASS with no
+// numeric result). "inputs missing" labels only an INDETERMINATE screen with no result, so it must not appear.
+assert.doesNotMatch(map, /inputs missing/)
 assert.match(map, /4,000 \/ 5,000/)
 assert.match(map, /Screened value/)
 assert.match(map, /90% PASS line/)
@@ -714,7 +719,297 @@ for (const [step, corrupt] of [
   assert.ok((await getRun('reference')).data.steps[step].error)
 }
 globalThis.fetch = originalFetch
+
+const formulaRun = structuredClone(decoded.data)
+const formulaItem = formulaRun.steps.dates.results[0].item
+formulaRun.steps.schedule = { rows: [
+  { row: 2, activity: '=HYPERLINK("http://evil.example","Click")', need_by: '2027-10-04', item: formulaItem },
+] }
+const formulaHtml = render(Schedule, { run: formulaRun, onRetry() {} })
+assert.ok(formulaHtml.includes("'=HYPERLINK") || formulaHtml.includes('&#39;=HYPERLINK') || formulaHtml.includes('&#x27;=HYPERLINK'), 'a formula activity is shown as text with a leading apostrophe')
+assert.match(formulaHtml, /row 2/)
+assert.doesNotMatch(formulaHtml, /<a [^>]*evil\.example/)
+const heldPlan = structuredClone(decoded.data)
+heldPlan.steps.dates.recovery = {
+  state: 'needs_human', picks: ['t1: substitute offer 2'], total_premium: 18500, currency: 'USD',
+  lines: ['t1: expedite offer 1: not eligible, late'], open_items: ['Supplier: confirm the substitute'], confidence: 0.4,
+}
+const heldHtml = render(Schedule, { run: heldPlan, onRetry() {} })
+assert.match(heldHtml, /<h2>Recovery plan<\/h2>/)
+assert.match(heldHtml, /Needs a person/)
+assert.doesNotMatch(heldHtml, /<h2>Needs a person<\/h2>/)
+assert.match(heldHtml, /Clear these lines before an offer is used\./)
+assert.match(heldHtml, /Offer the plan would use once cleared/)
+assert.match(heldHtml, /Premium \(not confirmed\)/)
+assert.match(heldHtml, /Why an offer was not used/)
+assert.match(heldHtml, /not eligible, late/)
+assert.match(heldHtml, /with the substitute/)
+const firmPlan = structuredClone(decoded.data)
+firmPlan.steps.dates.recovery = {
+  state: 'firm', picks: ['t1: air_freight offer 3'], total_premium: 9200, currency: 'USD',
+  lines: ['t1: expedite offer 1: not eligible, quote missing'], open_items: [], confidence: 0.9,
+}
+const firmHtml = render(Schedule, { run: firmPlan, onRetry() {} })
+assert.match(firmHtml, /<h2>Recovery plan<\/h2>/)
+assert.match(firmHtml, /Not confirmed yet: ask whether each quoted price is the whole price before paying\./)
+{
+  const free = structuredClone(firmPlan)
+  free.steps.dates.recovery.total_premium = 0
+  assert.match(render(Schedule, { run: free, onRetry() {} }), /Firm: the chosen offers are quoted at no cost\./)
+}
+assert.match(firmHtml, /Chosen offers/)
+assert.doesNotMatch(firmHtml, /Held for a person/)
+assert.doesNotMatch(firmHtml, /Clear these lines before an offer is used/)
+assert.doesNotMatch(firmHtml, /Premium \(not confirmed\)/)
+assert.match(firmHtml, /Why an offer was not used/)
+assert.match(firmHtml, /not eligible, quote missing/)
+assert.match(firmHtml, /with the air freight/)
+{
+  // A comparison saved before the confirmation clause existed is shown with it; a current one is not doubled.
+  const legacy = structuredClone(firmPlan)
+  const old = 't1: premium USD 9,200 vs liquidated damages USD 2,500/day × 15 days avoided = USD 37,500 (ours_po_excerpt.pdf p1)'
+  legacy.steps.dates.recovery.lines = [...legacy.steps.dates.recovery.lines, old,
+    old.replace('p1)', 'p1; a person confirms the clause has no cap, condition or tier)').replace('t1:', 't2:')]
+  const legacyHtml = render(Schedule, { run: legacy, onRetry() {} })
+  assert.match(legacyHtml, /USD 37,500 \(ours_po_excerpt\.pdf p1\) \(a person confirms the clause has no cap, condition or tier\)/)
+  assert.equal(legacyHtml.match(/a person confirms the clause has no cap, condition or tier/g).length, 2)
+}
+const quietFirm = structuredClone(decoded.data)
+quietFirm.steps.dates.recovery = {
+  state: 'firm', picks: [], total_premium: null, currency: null,
+  lines: ['no item needs recovery: every item is on track'], open_items: [], confidence: 0.95,
+}
+const quietFirmHtml = render(Schedule, { run: quietFirm, onRetry() {} })
+assert.doesNotMatch(quietFirmHtml, /Not confirmed yet: ask whether each quoted price is the whole price before paying\./)
+assert.match(quietFirmHtml, /Every item is on time/)
+assert.doesNotMatch(quietFirmHtml, /Why an offer was not used/)
+const clearance = structuredClone(decoded.data)
+clearance.steps.dates.recovery = {
+  state: 'needs_human', picks: ['t1: expedite offer 2'], total_premium: 24000, currency: 'USD',
+  lines: [
+    'Supplier: confirm the 34-week expedite for t1 at USD 24,000 (ours_t1_expedite.pdf p1), valid until 2026-12-31',
+    't1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE',
+  ],
+  open_items: ['Engineer: clear R014, fault duty screen t1->msb1 on t1 before paying for the expedite: the dates assume 1 resubmittal round'],
+  confidence: 0.95,
+}
+const clearanceHtml = render(Schedule, { run: clearance, onRetry() {} })
+assert.match(clearanceHtml, /confirm the 30-week lead time/)
+assert.match(clearanceHtml, /with the expedite/)
+assert.match(clearanceHtml, /confirm the 34-week expedite/)
+assert.doesNotMatch(clearanceHtml, /confirm the 30-week lead time\.[^<]*with the expedite/)
+assert.match(clearanceHtml, /not eligible, fault_duty/)
+assert.match(clearanceHtml, /Engineer: clear R014, fault duty screen t1-(?:>|&gt;)msb1/)
+const evidencePayload = structuredClone(decoded.data)
+evidencePayload.steps.recovery_sub_2_check = structuredClone(evidencePayload.steps.submittal_ours_t1_submittal_rev0)
+const strayScreen = structuredClone(evidencePayload.steps.interfaces.results[0])
+strayScreen.rule = 'generator_ats'
+strayScreen.from_package = 'gen'
+strayScreen.to_package = 'ats'
+strayScreen.state = 'INVESTIGATE'
+strayScreen.inputs = []
+evidencePayload.steps.recovery_sub_2_interfaces = structuredClone(evidencePayload.steps.interfaces)
+evidencePayload.steps.recovery_sub_2_interfaces.results.push(structuredClone(strayScreen))
+evidencePayload.steps.recovery_joint_interfaces = structuredClone(evidencePayload.steps.interfaces)
+evidencePayload.steps.recovery_joint_interfaces.results.push(structuredClone(strayScreen))
+evidencePayload.steps.recovery_sub_6_interfaces = { error: 'check_interfaces failed: inputs missing', run: { tool: 'check_interfaces' } }
+evidencePayload.steps.recovery_sub_7_check = { error: 'check_submittal failed: document unreadable', run: { tool: 'check_submittal' } }
+evidencePayload.steps.recovery_sub_9_check = { nope: true }
+evidencePayload.steps.dates.recovery = heldPlan.steps.dates.recovery
+evidencePayload.summary = { ...evidencePayload.summary, steps: [...(evidencePayload.summary.steps ?? []), { step: 'recovery_sub_2_check', error: 'should not count' }, { step: 'recovery_sub_4_check', skipped: "substitute document is the incumbent's submittal or the spec" }] }
+globalThis.fetch = async () => Response.json(evidencePayload)
+const evidenceLoaded = await getRun('reference')
+globalThis.fetch = originalFetch
+assert.ok(evidenceLoaded.data)
+assert.equal(evidenceLoaded.data.steps.recovery_sub_2_check.doc, evidencePayload.steps.recovery_sub_2_check.doc)
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_2_check), /This step could not be read/)
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_9_check), /This step could not be read/)
+assert.equal(evidenceLoaded.data.steps.recovery_sub_6_interfaces.error, 'check_interfaces failed: inputs missing')
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_6_interfaces), /This step could not be read/)
+assert.equal(evidenceLoaded.data.steps.recovery_sub_7_check.error, 'check_submittal failed: document unreadable')
+assert.doesNotMatch(JSON.stringify(evidenceLoaded.data.steps.recovery_sub_7_check), /This step could not be read/)
+const { errorCount: countErrors, toolSteps: listedTools, packageRecords: listedPackages, runIssues: listedIssues, reviewItems: listedReviews } = await import('../src/domain/derive.ts')
+assert.equal(countErrors(evidenceLoaded.data.summary, evidenceLoaded.data.steps), countErrors(decoded.data.summary, decoded.data.steps))
+assert.ok(!listedTools(evidenceLoaded.data.steps).some(([key]) => key.startsWith('recovery_')))
+assert.equal(listedPackages(evidenceLoaded.data).length, listedPackages(decoded.data).length)
+assert.ok(!listedIssues(evidenceLoaded.data).some(row => row.step.startsWith('recovery_')))
+assert.ok(!listedReviews(evidenceLoaded.data).some(item => item.reason.includes('document unreadable') || item.reason.includes('check_interfaces failed')))
+const evidenceHtml = render(Schedule, { run: evidenceLoaded.data, onRetry() {} })
+assert.match(evidenceHtml, /Offer 2 substitute check: ours_t1_submittal_rev0\.pdf/)
+assert.match(evidenceHtml, /Offer 2 substitute check skipped: should not count/)
+assert.match(evidenceHtml, /Offer 4 substitute check skipped: substitute document is the incumbent(?:'|&#39;|&#x27;)s submittal or the spec/)
+assert.match(evidenceHtml, /Offer 2 interface check: 4 screens on t1, 0 not PASS/)
+assert.doesNotMatch(evidenceHtml, /Offer 2 interface check: 5 screens/)
+assert.match(evidenceHtml, /Joint interface check: 4 screens, 0 not PASS/)
+assert.doesNotMatch(evidenceHtml, /Joint interface check: 5 screens/)
+assert.match(evidenceHtml, /Offer 7 substitute check failed: check_submittal failed: document unreadable/)
+assert.match(evidenceHtml, /Offer 6 interface check failed: check_interfaces failed: inputs missing/)
+assert.doesNotMatch(evidenceHtml, /This step could not be read/)
+const evidenceRuns = render(Runs, { run: evidenceLoaded.data, onRetry() {}, onOpened() {} })
+assert.doesNotMatch(evidenceRuns, /recovery_sub_/)
+assert.doesNotMatch(evidenceRuns, /substitute check skipped/)
+assert.doesNotMatch(evidenceRuns, /substitute check failed/)
+assert.doesNotMatch(evidenceRuns, /interface check failed/)
+assert.doesNotMatch(evidenceRuns, /This step could not be read/)
 console.log('Render checks passed: ranked Schedule cards, actions, submit-by, drivers, finding links, Delivery row, price/delivery options, legacy data and transport guards.')
+console.log('Render checks passed: escaped formula activity, held and firm recovery cards, and a recovery_sub step that is not unreadable.')
+
+// Equivalents keeps the find_equivalents shape: ALT-A supported, ALT-B short on fault duty. Fields copied from a real equivalents.json.
+const equivalentScreen = (rule, state, result, limit, margin) => ({
+  rule, from_package: 't1', to_package: 'msb1', state, inputs: [], calc: '',
+  result, limit, margin_pct: margin, assumptions: [], needs: [], action: '', confidence: state === 'INVESTIGATE' ? 0.8 : 0.9,
+})
+const equivalentCandidate = (id, model, state, rank, gate, warnings, screens, openRows) => ({
+  id, doc: `${id}.pdf`, manufacturer: 'SAMPLE', model, sample: true, state, rank,
+  open_rows: openRows, unchecked_rows: 0,
+  rows: state === 'falls_short' ? [{ kind: 'screen', ref: 'fault_duty:t1->msb1', state: 'INVESTIGATE', reason: 'Isc above the PASS line', confidence: 0.8, cite: null }] : [],
+  gate, blockers: state === 'falls_short' ? ['applicable screens not all PASS with nothing needed: fault_duty:t1->msb1'] : [],
+  warnings,
+  package: { package: 't1', type: 'transformer', doc: `${id}.pdf`, supplier_doc: true, values: { impedance_min_pct: state === 'supported' ? { value: 6.475, unit: '%', confidence: 0.9, cite: { doc: `${id}.pdf`, page: 1, quote: 'Guaranteed minimum impedance 6.475 percent', verified: true } } : null } },
+  screens, confidence: state === 'falls_short' ? 0.8 : 0.7, error: null,
+})
+const equivalentsPayload = structuredClone(decoded.data)
+equivalentsPayload.steps.equivalents = {
+  package: 't1', package_type: 'transformer', library: 'library', verdict: 'equivalent_found',
+  candidates: [
+    equivalentCandidate('sample_t1_alt_a', 'ALT-A', 'supported', 1, '', [], [
+      equivalentScreen('fault_duty', 'PASS', 55.7, 65, 14.3),
+      equivalentScreen('voltage_match', 'PASS', null, null, null),
+    ], 0),
+    equivalentCandidate('sample_t1_alt_b', 'ALT-B', 'falls_short', 2, 'fault_duty:t1->msb1 is INVESTIGATE', ['impedance_min_pct: not found; confirm the parameter'], [
+      equivalentScreen('fault_duty', 'INVESTIGATE', 67.8, 65, -4.4),
+    ], 1),
+  ],
+  skipped: [], needs_human: [],
+  run: { tool: 'find_equivalents', model: 'gpt-6.1-terra', input_tokens: 0, output_tokens: 0, cost_usd: 0, cost_known: true, seconds: 0.38, cache_hits: 8, log_id: 'e2fa3cd226b74a9792744c5174fe1ba8' },
+  error: null,
+}
+equivalentsPayload.steps.recovery_sub_2_check = structuredClone(equivalentsPayload.steps.submittal_ours_t1_submittal_rev0)
+globalThis.fetch = async () => Response.json(equivalentsPayload)
+const equivalentsLoaded = await getRun('reference')
+globalThis.fetch = originalFetch
+assert.ok(equivalentsLoaded.data)
+assert.equal(equivalentsLoaded.data.steps.equivalents.verdict, 'equivalent_found')
+assert.equal(equivalentsLoaded.data.steps.equivalents.candidates[0].state, 'supported')
+assert.equal(equivalentsLoaded.data.steps.equivalents.candidates[1].gate, 'fault_duty:t1->msb1 is INVESTIGATE')
+assert.doesNotMatch(JSON.stringify(equivalentsLoaded.data.steps.equivalents), /This step could not be read/)
+assert.equal(equivalentsLoaded.data.steps.recovery_sub_2_check.doc, equivalentsPayload.steps.recovery_sub_2_check.doc)
+assert.doesNotMatch(JSON.stringify(equivalentsLoaded.data.steps.recovery_sub_2_check), /This step could not be read/)
+const equivalentsRun = equivalentsLoaded.data
+equivalentsRun.steps.dates.recovery = {
+  state: 'firm', picks: [], total_premium: null, currency: null,
+  lines: ['no item needs recovery: every item is on track'], open_items: [], confidence: 0.95,
+}
+const equivalentsHtml = render(Schedule, { run: equivalentsRun, onRetry() {} })
+assert.ok(equivalentsHtml.indexOf('<h2>Recovery plan</h2>') < equivalentsHtml.indexOf('<h2>Equivalents in the library</h2>'), 'Equivalents sits directly below the recovery card')
+assert.match(equivalentsHtml, /ALT-A/)
+assert.match(equivalentsHtml, /supported/)
+assert.match(equivalentsHtml, /fault_duty PASS 55\.7 \/ 65 kA/)
+assert.match(equivalentsHtml, /ALT-B/)
+assert.match(equivalentsHtml, /falls_short/)
+assert.match(equivalentsHtml, /fault_duty:t1-(?:>|&gt;)msb1 is INVESTIGATE/)
+assert.match(equivalentsHtml, /Equivalent found/)
+assert.match(equivalentsHtml, /<h3>Blockers<\/h3>[\s\S]*applicable screens not all PASS with nothing needed: fault_duty:t1-(?:>|&gt;)msb1/)
+assert.equal((equivalentsHtml.match(/<h3>Blockers<\/h3>/g) ?? []).length, 1)
+assert.match(equivalentsHtml, /Sample sheet/)
+assert.match(equivalentsHtml, /A supported sheet is a candidate for an engineer, not an approval\./)
+const { runIssues: equivalentsIssues } = await import('../src/domain/derive.ts')
+assert.ok(!equivalentsIssues(equivalentsRun).some(row => row.step === 'equivalents'))
+const equivalentsRuns = render(Runs, { run: equivalentsRun, onRetry() {}, onOpened() {} })
+assert.doesNotMatch(equivalentsRuns, /This step could not be read/)
+assert.doesNotMatch(equivalentsRuns, />equivalents</)
+const withoutEquivalents = structuredClone(equivalentsRun)
+delete withoutEquivalents.steps.equivalents
+assert.doesNotMatch(render(Schedule, { run: withoutEquivalents, onRetry() {} }), /Equivalents in the library/)
+const humanRun = structuredClone(equivalentsRun)
+humanRun.steps.equivalents.candidates[1].state = 'needs_human'
+humanRun.steps.equivalents.candidates[1].blockers = ['notes for a person: 1 (see warnings)']
+const humanHtml = render(Schedule, { run: humanRun, onRetry() {} })
+assert.match(humanHtml, /needs_human/)
+assert.match(humanHtml, /<h3>Blockers<\/h3>[\s\S]*notes for a person: 1 \(see warnings\)/)
+console.log('Render checks passed: equivalents card for ALT-A supported and ALT-B falls_short, and no card when the step is absent.')
+
+const malformedEquivalents = [
+  ['(a) equivalent_found with no candidates', step => { step.candidates = [] }],
+  ['(b) supported with unchecked_rows 1', step => { step.candidates[0].unchecked_rows = 1 }],
+  ['(c) supported with an INVESTIGATE screen', step => { step.candidates[0].screens[0].state = 'INVESTIGATE' }],
+  ['(d) supported with a blocker', step => { step.candidates[0].blockers = ['open rows: 1'] }],
+  ['(e) supported with an error', step => { step.candidates[0].error = 'the check failed' }],
+  ['(f) state ["supported"]', step => { step.candidates[0].state = ['supported'] }],
+  ['(g) no_verified_equivalent while a supported candidate exists', step => { step.verdict = 'no_verified_equivalent' }],
+  ['(h) a screen with needs on a supported candidate', step => { step.candidates[0].screens[0].needs = ['confirm the tap'] }],
+  ['(i) supported with no package', step => { step.candidates[0].package = null }],
+  ['(j) supported with an open row count', step => { step.candidates[0].open_rows = 1 }],
+  ['(k) supported with a listed row', step => { step.candidates[0].rows = [{ kind: 'finding', ref: 'R014', state: 'deviates', reason: 'aluminum windings' }] }],
+  ['(l) supported with a warning', step => { step.candidates[0].warnings = ['impedance_min_pct: not found; confirm the parameter'] }],
+  ['(m) supported above its weakest screen', step => { step.candidates[0].confidence = 1 }],
+  ['(n) supported package of another type', step => { step.candidates[0].package.type = step.package_type === 'switchboard' ? 'transformer' : 'switchboard' }],
+  ['(o) falls_short ranked above supported', step => { step.candidates.reverse() }],
+  ['(p) rank starting at 0', step => { step.candidates.forEach((c, i) => { c.rank = i }) }],
+  ['(r) supported below the 0.70 floor', step => { step.candidates[0].confidence = 0.01 }],
+  ['(s) supported screens that do not name the package', step => { step.candidates[0].screens.forEach(screen => { screen.from_package = 'other'; screen.to_package = 'other2'; screen.inputs = [] }) }],
+  ['(t) supported record of another package', step => { step.candidates[0].package.package = 'other' }],
+  ['(u) repeated candidate id', step => { step.candidates[1].id = step.candidates[0].id }],
+  ['(w) supported PASS screen at another confidence', step => { step.candidates[0].screens.forEach(screen => { screen.confidence = 1 }); step.candidates[0].confidence = 1 }],
+  ['(x) more than 12 candidates', step => {
+    const extra = Array.from({ length: 12 }, (_, i) => ({ ...structuredClone(step.candidates[1]), id: `zz_${String(i).padStart(2, '0')}` }))
+    step.candidates = [...step.candidates, ...extra].map((c, i) => ({ ...c, rank: i + 1 }))
+  }],
+  ['(q) falls_short edited to supported, warnings kept', step => {
+    const b = step.candidates[1]; b.state = 'supported'; b.gate = ''; b.blockers = []
+    b.screens.forEach(screen => { screen.state = 'PASS'; screen.needs = [] })
+  }],
+]
+for (const [label, mutate] of malformedEquivalents) {
+  const payload = structuredClone(equivalentsPayload)
+  mutate(payload.steps.equivalents)
+  globalThis.fetch = async () => Response.json(payload)
+  try {
+    const loaded = await getRun('reference')
+    assert.ok(loaded.data, label)
+    assert.match(JSON.stringify(loaded.data.steps.equivalents), /This step could not be read/, label)
+    assert.doesNotMatch(render(Schedule, { run: loaded.data, onRetry() {} }), /Equivalent found/, label)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+console.log('Render checks passed: malformed equivalents are unreadable and do not say Equivalent found.')
+{
+  // (v) An error beside candidates: the client keeps the error text; no card and no "Equivalent found".
+  const payload = structuredClone(equivalentsPayload)
+  payload.steps.equivalents.error = 'the library could not be read'
+  globalThis.fetch = async () => Response.json(payload)
+  try {
+    const loaded = await getRun('reference')
+    assert.ok(loaded.data)
+    assert.doesNotMatch(render(Schedule, { run: loaded.data, onRetry() {} }), /Equivalent found|Equivalents in the library/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+
+{
+  const payload = structuredClone(equivalentsPayload)
+  payload.steps.equivalents.verdict = 'no_verified_equivalent'
+  payload.steps.equivalents.candidates = [{
+    id: 'missing_sheet', doc: 'missing_sheet.pdf', manufacturer: '', model: '', sample: false,
+    state: 'needs_human', rank: 1, open_rows: 0, unchecked_rows: 0, rows: [], gate: '',
+    blockers: ['document could not be read'], warnings: [], package: null, screens: [],
+    confidence: 0.95, error: 'document could not be read',
+  }]
+  globalThis.fetch = async () => Response.json(payload)
+  const loaded = await getRun('reference')
+  globalThis.fetch = originalFetch
+  assert.ok(loaded.data)
+  assert.equal(loaded.data.steps.equivalents.verdict, 'no_verified_equivalent')
+  assert.equal(loaded.data.steps.equivalents.candidates[0].state, 'needs_human')
+  assert.doesNotMatch(JSON.stringify(loaded.data.steps.equivalents), /This step could not be read/)
+  const html = render(Schedule, { run: loaded.data, onRetry() {} })
+  assert.match(html, /No verified equivalent/)
+  assert.match(html, /<h3>Blockers<\/h3>[\s\S]*document could not be read/)
+  assert.doesNotMatch(html, /Equivalent found/)
+  console.log('Render checks passed: a needs_human sheet with an error and no screens stays readable and lists blockers.')
+}
 
 // CF3: every decision carries a person's name.
 {

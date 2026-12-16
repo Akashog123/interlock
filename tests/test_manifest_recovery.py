@@ -1,10 +1,12 @@
 """Manifest recovery with deterministic readings and real page verification."""
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from interlock import manifest, service
+from interlock import manifest, recovery, service
 from interlock.paths import InputError
 from interlock.schema import (
     Cite,
@@ -62,7 +64,8 @@ def make_config(folder, case):
         if offer["kind"] == "substitute":
             offer.update(substitute_doc=page(folder, f"sub{n}", RATING),
                          substitute_findings=spec.get("findings", []), substitute_screens=spec.get("screens", []))
-        offer["doc"] = page(folder, f"offer{n}", ". ".join(v for k, v in offer.items() if k.endswith("_quote")))
+        # One quote per line, as an offer letter prints them: a premium is firm only as a whole line.
+        offer["doc"] = page(folder, f"offer{n}", ".\n".join(v for k, v in offer.items() if k.endswith("_quote")) + ".\n")
         config["offers"].append(offer)
     if any(o["kind"] == "substitute" for o in config["offers"]):
         for name in ("T1", "T2", "MSB1"):
@@ -73,9 +76,9 @@ def make_config(folder, case):
     return config
 
 
-def run(folder, monkeypatch, config, case):
-    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(folder))
-    monkeypatch.setenv("INTERLOCK_DATA", str(folder))
+def run(folder, monkeypatch, config, case, *, allowed: Path | None = None):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(allowed or folder))
+    monkeypatch.setenv("INTERLOCK_DATA", str(allowed or folder))
     spec = config["spec"]["doc"]
     reqs = [Requirement(id=rid, doc=spec, page=1, package="Equipment", quote=RATING,
                         parameter="capacity", kind="numeric", operator="=", value="500", unit="kVA")
@@ -141,7 +144,16 @@ def run(folder, monkeypatch, config, case):
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_manifest_recovery_cases(tmp_path, monkeypatch, case):
-    case = {**case, "requirements": list(case.get("findings", {}))}
+    # cases.json:58 "substitute with nothing checked" and :61 "substitute names a finding that was not
+    # supplied" name no incumbent findings. With no requirements the submittal is skipped, and that
+    # unfinished check is an open finding on the paid pick. Give the incumbent those ids as complying;
+    # the substitute still does not satisfy them, which is what the case is about.
+    requirements = list(case.get("findings", {}))
+    if not requirements:
+        requirements = [rid for offer in case["offers"] for rid in offer.get("findings", [])]
+    if not requirements and any(offer.get("kind") == "substitute" for offer in case["offers"]):
+        requirements = ["R0"]
+    case = {**case, "requirements": requirements}
     config = make_config(tmp_path, case)
     if config["offers"][0]["item"] == "X9":
         # The planner ignores unknown items. A manifest must declare even this unused item.
@@ -153,38 +165,62 @@ def test_manifest_recovery_cases(tmp_path, monkeypatch, case):
                                     "lead_time_weeks_min": 10, "lead_time_weeks_max": 15})
     plan = run(tmp_path, monkeypatch, config, case)
     expected = case["expect"]
-    assert (plan["state"], plan["picks"], plan["total_premium"]) == (
+    price_only = bool(plan["open_items"]) and all(recovery.WHOLE_PRICE in text for text in plan["open_items"])
+    state = "price_check" if price_only and plan["state"] == "needs_human" else plan["state"]
+    assert (state, plan["picks"], plan["total_premium"]) == (
         expected["state"], expected["picks"], expected["total"]), plan
+    if case["name"] == "substitute with nothing checked":
+        assert any("not eligible" in line and "R0 was not checked" in line for line in plan["lines"]), plan["lines"]
+    if case["name"] == "substitute names a finding that was not supplied":
+        assert any("not eligible" in line and "R9 was not checked" in line for line in plan["lines"]), plan["lines"]
+
+
+def test_clearance_does_not_hide_a_failing_substitute_screen(tmp_path, monkeypatch):
+    """Held by an Engineer clearance line and a buyer estimate, the substitute screen stays visible."""
+    case = {"items": [{"item": "T1"}, {"item": "G1"}],
+            "offers": [{"item": "G1", "premium": 10000, "basis": "estimate"},
+                       {"kind": "substitute", "premium": 5000, "findings": ["R7"], "screens": [KEY]}],
+            "findings": {"R7": ("complies", 0.95)}, "screens": {KEY: "INVESTIGATE"},
+            "requirements": ["R7"]}
+    config = make_config(tmp_path, case)
+    # G1 is declared and never checked, so the paid expedite carries the Engineer line.
+    config["packages"].append({"name": "G1", "type": "generator", "spec_section": "Generator",
+                                "submittal": page(tmp_path, "current_G1", RATING)})
+    plan = run(tmp_path, monkeypatch, config, case)
+    assert any(text.startswith("Engineer: clear ") and " on G1 before paying for the expedite" in text
+               for text in plan["open_items"]), plan["open_items"]
+    assert any("buyer estimate" in text for text in plan["open_items"]), plan["open_items"]
+    assert any(f"{KEY} is INVESTIGATE" in text for text in plan["open_items"]), plan["open_items"]
 
 
 @pytest.mark.parametrize("verdict", ["deviates", "missing", "complies"])
 def test_names_nothing_with_links(tmp_path, monkeypatch, verdict):
-    case = {"offers": [{"kind": "substitute", "premium": 1}, {"premium": 10}],
+    case = {"offers": [{"kind": "substitute", "premium": 1000}, {"premium": 10000}],
             "findings": {"R014": (verdict, 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     if verdict == "complies":
         assert plan["picks"] == ["T1: substitute offer 1"] and plan["state"] == "needs_human"
     else:
         assert plan["picks"] == ["T1: expedite offer 2"]
-        assert plan["state"] == "firm" and plan["open_items"] == []
+        assert plan["state"] == "needs_human" and [recovery.WHOLE_PRICE in t for t in plan["open_items"]] == [True]
         assert any(f"R014 is {verdict}" in line for line in plan["lines"])
 
 
 def test_named_finding_does_not_hide_missing_requirement(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "findings": ["R7"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R7"], "premium": 1000}],
             "requirements": ["R7", "R014"], "findings": {"R7": ("complies", 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "R014 was not checked" in plan["lines"][0]
 
 
 def test_no_requirements_cannot_pass_on_screens(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "premium": 1, "screens": [KEY]}], "requirements": []}
+    case = {"offers": [{"kind": "substitute", "premium": 1000, "screens": [KEY]}], "requirements": []}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "no compliance findings or interface screens given" in plan["lines"][0]
 
 
 def test_incumbent_cannot_supply_missing_finding(tmp_path, monkeypatch):
-    config = make_config(tmp_path, {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}]})
+    config = make_config(tmp_path, {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}]})
     config["dates"][0].update(item="order", package="T1")
     config["offers"][0]["item"] = "order"
     plan = run(tmp_path, monkeypatch, config, {})
@@ -195,8 +231,8 @@ def test_incumbent_cannot_supply_missing_finding(tmp_path, monkeypatch):
 def test_isolated_ordered_substitutes_and_joint_screen(tmp_path, monkeypatch, parallel):
     second = "T2" if parallel else "T1"
     case = {"items": [{"item": "T1"}, {"item": "T2"}] if parallel else [{"item": "T1"}],
-            "offers": [{"kind": "substitute", "screens": [KEY], "premium": 10},
-                       {"kind": "substitute", "screens": [KEY], "item": second, "premium": 1}],
+            "offers": [{"kind": "substitute", "screens": [KEY], "premium": 10000},
+                       {"kind": "substitute", "screens": [KEY], "item": second, "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)},
             "real_parallel": parallel, "states": {("ours_sub2.json",): "INVESTIGATE"}}
     original = service._Project.dates
@@ -250,21 +286,24 @@ def test_duplicate_date_items_rejected(tmp_path):
 
 @pytest.mark.parametrize("amount", [500, 900])
 def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
-    config = make_config(tmp_path, {"offers": [{"premium": 10}, {"kind": "substitute"}]})
-    quote = "Damages USD 500 per day"
-    config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote), "page": 1, "quote": quote,
+    config = make_config(tmp_path, {"offers": [{"premium": 10000}, {"kind": "substitute"}]})
+    quote = "Liquidated damages USD 500 per day"
+    # The clause is its own line: a damages quote must be the whole clause on its page.
+    config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote + "\n"), "page": 1, "quote": quote,
                             "value": amount, "currency": "USD"}
     config["fx_rates"] = [{"from_ccy": "EUR", "to_ccy": "USD", "rate": 1.08, "rate_date": "2026-12-07",
                            "doc": page(tmp_path, "fx", "EUR/USD 1.08"), "page": 1, "quote": "EUR/USD 1.08"}]
     assert {"ours_ld.json", "ours_fx.json", "ours_offer1.json", "ours_offer2.json", "ours_sub2.json"} <= set(
         manifest.manifest_docs(config))
     plan = run(tmp_path, monkeypatch, config, {})
-    assert any("liquidated damages" in line for line in plan["lines"]) == (amount == 500)
+    assert any("vs liquidated damages" in line for line in plan["lines"]) == (amount == 500)
+    if amount != 500:
+        assert any(line.startswith("liquidated damages not compared:") for line in plan["lines"])
 
 
 @pytest.mark.parametrize("finding", [False, True])
 def test_forged_substitute_quotes_do_not_count(tmp_path, monkeypatch, finding):
-    case = {"offers": [{"kind": "substitute", "premium": 1,
+    case = {"offers": [{"kind": "substitute", "premium": 1000,
                         "findings": ["R014"] if finding else [], "screens": [] if finding else [KEY]}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
@@ -277,7 +316,7 @@ def test_forged_substitute_quotes_do_not_count(tmp_path, monkeypatch, finding):
 
 
 def test_undeclared_screens_are_excluded(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "screens": [KEY], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "screens": [KEY], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
     config["links"] = config["links"][1:]
@@ -287,7 +326,7 @@ def test_undeclared_screens_are_excluded(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("failure", ["check", "missing", "interfaces"])
 def test_failed_substitute_steps_discard_evidence(tmp_path, monkeypatch, failure):
-    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}, "failure": failure}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "R014 was not checked" in plan["lines"][0]
@@ -295,28 +334,27 @@ def test_failed_substitute_steps_discard_evidence(tmp_path, monkeypatch, failure
 
 def test_joint_pass_keeps_the_selected_substitutes(tmp_path, monkeypatch):
     case = {"items": [{"item": "T1"}, {"item": "T2"}],
-            "offers": [{"kind": "substitute", "screens": [KEY], "item": name, "premium": 1}
+            "offers": [{"kind": "substitute", "screens": [KEY], "item": name, "premium": 1000}
                        for name in ("T1", "T2")], "findings": {"R014": ("complies", 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert (tmp_path / "out/recovery_joint_interfaces.json").exists()
     assert plan["picks"] == ["T1: substitute offer 1", "T2: substitute offer 2"]
-    assert plan["total_premium"] == 2
+    assert plan["total_premium"] == 2000
 
 
-def test_outside_substitute_skip_reason(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "premium": 1}]}
+def test_substitute_outside_the_manifest_folder_is_ineligible(tmp_path, monkeypatch):
+    case = {"offers": [{"kind": "substitute", "premium": 1000}]}
     config = make_config(tmp_path, case)
     config["offers"][0]["substitute_doc"] = str(tmp_path.parent / "outside.json")
     plan = run(tmp_path, monkeypatch, config, case)
     assert not plan["picks"]
-    summary = json.loads((tmp_path / "out/summary.json").read_text(encoding="utf-8"))
-    assert {"step": "recovery_sub_1_check", "tool": "check_submittal",
-            "skipped": "document outside allowed folders"} in summary["steps"]
+    assert any("not eligible, document outside the manifest folder" in line for line in plan["lines"])
+    assert not (tmp_path / "out/recovery_sub_1_check.json").exists()
 
 
 @pytest.mark.parametrize("source", ["incumbent", "copy", "padded", "spec", "old", "new", "spec_old", "spec_new"])
 def test_substitute_document_provenance(tmp_path, monkeypatch, source):
-    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
     incumbent = config["packages"][0]["submittal"]
@@ -344,7 +382,7 @@ def test_substitute_document_provenance(tmp_path, monkeypatch, source):
 def test_findings_only_substitutes_require_all_screens(tmp_path, monkeypatch, joint):
     names = ["T1", "T2"] if joint else ["T1"]
     case = {"items": [{"item": name} for name in names],
-            "offers": [{"kind": "substitute", "item": name, "findings": ["R014"], "premium": 1}
+            "offers": [{"kind": "substitute", "item": name, "findings": ["R014"], "premium": 1000}
                        for name in names], "findings": {"R014": ("complies", 0.95)},
             "joint_only": joint, "screens": {KEY: "PASS" if joint else "INVESTIGATE"}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
@@ -394,3 +432,66 @@ def test_joint_check_trace_inputs(monkeypatch):
     assert service.date_consequence([]) == {"items": [], "today": None}
     assert service.date_consequence([], joint_check=lambda numbers: "") == {
         "items": [], "today": None, "joint_check": True}
+
+
+def _link_out(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                       check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("kind", ["sibling", "absolute", "junction"])
+@pytest.mark.parametrize("field", ["doc", "substitute_doc", "ld"])
+def test_offer_and_damages_documents_stay_in_the_manifest_folder(tmp_path, monkeypatch, kind, field):
+    project, sibling = tmp_path / "project", tmp_path / "sibling"
+    project.mkdir()
+    sibling.mkdir()
+    if kind == "junction":
+        try:
+            _link_out(project / "outjunction", sibling)
+        except (OSError, subprocess.CalledProcessError):
+            pytest.skip("cannot create a directory link here")
+        escaped = "outjunction/sentinel.json"
+    elif kind == "sibling":
+        escaped = "../sibling/sentinel.json"
+    else:
+        escaped = str(sibling / "sentinel.json")
+    case = {"offers": [{"premium": 10000}]}
+    if field == "substitute_doc":
+        case = {"offers": [{"kind": "substitute", "premium": 10000, "findings": ["R014"]}],
+                "findings": {"R014": ("complies", 0.95)}}
+    config = make_config(project, case)
+    quote = "Liquidated damages USD 500 per day"
+    config["ld_per_day"] = {"doc": page(project, "ld", quote), "page": 1, "quote": quote,
+                            "value": 500, "currency": "USD"}
+    (sibling / "sentinel.json").write_text(json.dumps([
+        "Lead time 18 to 22 weeks. Premium USD 10000. Liquidated damages USD 500 per day. " + RATING
+    ]), encoding="utf-8")
+    if field == "ld":
+        config["ld_per_day"]["doc"] = escaped
+    else:
+        config["offers"][0][field] = escaped
+    import builtins
+    import io
+    opened: list[str] = []
+    original = builtins.open
+
+    def probe(file, *args, **kwargs):
+        if isinstance(file, (str, bytes, os.PathLike)) and "sentinel" in os.fsdecode(file).lower():
+            opened.append(os.fsdecode(file))
+        return original(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", probe)
+    monkeypatch.setattr(io, "open", probe)
+    plan = run(project, monkeypatch, config, case, allowed=tmp_path)
+    assert opened == []
+    if field == "ld":
+        assert plan["picks"]
+        assert not any("vs liquidated damages" in line for line in plan["lines"])
+        assert "liquidated damages not compared: document outside the manifest folder" in plan["lines"]
+    else:
+        assert not plan["picks"]
+        assert any("not eligible, document outside the manifest folder" in line for line in plan["lines"])
+        assert not (project / "out/recovery_sub_1_check.json").exists()

@@ -4,7 +4,8 @@ An offer is used only when its lead time is quoted and verified, its new long-le
 required-on-site date (the same arithmetic as interlock.dates), and it is still valid. A substitute must
 also comply with every finding it names and pass every interface screen it names. A premium counts when
 it is quoted (firm) or approved by a named person on a date (estimate); otherwise the offer is unpriced,
-and an unpriced offer that would work blocks a firm plan: it could be the cheaper one.
+and an unpriced offer that would work blocks a firm plan: it could be the cheaper one. A plan that costs
+money is never firm on the quote alone: code reads one line of the offer, so whoever made the offer confirms it.
 """
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ from pathlib import Path
 from typing import TypeGuard
 
 from interlock import dates
-from interlock.docs import norm
+from interlock.paths import InputError, manifest_escapes
+from interlock.prices import currency_code, daily_damages
 from interlock.schema import (
     CONFIDENCE,
     NEEDS_HUMAN_BELOW,
@@ -33,6 +35,9 @@ from interlock.schema import (
 
 # ponytail: brute force over one offer per late item; above this many combinations a person compares.
 MAX_COMBINATIONS = 4096
+OUTSIDE_MANIFEST = "document outside the manifest folder"
+CLEARANCE = "Engineer: clear "
+WHOLE_PRICE = "is the whole price"
 OfferEvidence = dict[int, tuple[list[Finding], list[InterfaceResult]]]
 
 
@@ -123,7 +128,7 @@ def _basis(offer: RecoveryOffer) -> str:
 def _pick_line(offer: RecoveryOffer, basis: str) -> str:
     """Next party to act, what to confirm, the price and where it is printed."""
     assert offer.premium is not None
-    price = f"{norm(offer.currency or '').upper()} {_money(Decimal(str(offer.premium)))}"
+    price = f"{currency_code(offer.currency or '')} {_money(Decimal(str(offer.premium)))}"
     if basis == "firm":
         assert offer.premium_cite is not None
         price += f" ({_source(offer.premium_cite)})"
@@ -134,10 +139,34 @@ def _pick_line(offer: RecoveryOffer, basis: str) -> str:
             f"{offer.kind.replace('_', ' ')} for {offer.item} at {price}{valid}")
 
 
+def _damages_withheld(ld: PackageValue, currency: str, chosen: tuple[tuple[int, RecoveryOffer, str], ...],
+                      carried: str | None, checked: bool) -> str | None:
+    """Why no damages line is printed, or None when a firm pick can be compared.
+
+    The verified flag is not enough: the quote text has to pass daily_damages, and the service has
+    to have found it as a whole line of its page (checked). A reason the service found is kept."""
+    if carried is not None and (carried == OUTSIDE_MANIFEST or carried.startswith("damages quote ")):
+        return carried
+    try:
+        daily_damages(ld.cite.quote, ld.value, ld.unit)
+    except InputError as exc:
+        return str(exc)
+    if not _verified(ld.cite) or not isfinite(ld.value):
+        return "quote not verified"
+    if not checked:
+        return "the clause was not checked on its page"
+    if currency_code(ld.unit) != currency_code(currency):
+        return "currency differs from the premiums"
+    if not any(basis == "firm" for _, _, basis in chosen):
+        return "the pick's premium is an estimate"
+    return None
+
+
 def plan(items: list[DateItem], results: list[DateResult], today: date, offers: list[RecoveryOffer],
          findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
          ld_per_day: PackageValue | None = None, evidence: OfferEvidence | None = None,
-         joint: Callable[[list[int]], str] | None = None) -> RecoveryPlan:
+         joint: Callable[[list[int]], str] | None = None, *,
+         ld_reason: str | None = None, ld_checked: bool = False) -> RecoveryPlan:
     """The lowest counted-premium set of offers, at most one per late item, that brings every late item back
     on time. On-track items are never bought out."""
     findings, screens = findings or [], screens or []
@@ -157,15 +186,21 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                          + ("on track" if offer.item in schedule else "not in the schedule"))
             continue
         own_f, own_s = (findings, screens) if evidence is None else evidence.get(number, ([], []))
+        if number in manifest_escapes.get():
+            lines.append(f"{label}: not eligible, {OUTSIDE_MANIFEST}")
+            continue
         why = _ineligible(offer, schedule[offer.item], today, own_f, own_s)
         if why:
             lines.append(f"{label}: not eligible, {why}")
             continue
         basis = _basis(offer)
         if basis == "unpriced":
+            quoted = offer.premium is not None and offer.premium_cite is not None
+            why = ("its quoted premium could not be verified on its page as one payment in the offer's currency"
+                   if quoted
+                   else "it meets the date and could cost less than the pick")
             open_items.append(f"{offer.party.capitalize()}: please price the {offer.kind.replace('_', ' ')} for "
-                              f"{offer.item} ({_source(offer.lead_time_cite)}): it meets the date and could cost "
-                              "less than the pick")
+                              f"{offer.item} ({_source(offer.lead_time_cite)}): {why}")
             continue
         options[offer.item].append((number, offer, basis))
     open_items = [f"{name}: no priced, eligible offer brings it back on time"
@@ -176,7 +211,7 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                             confidence=CONFIDENCE["award_needs_human"])
 
     choices = [options[name] for name in late if options[name]]
-    currencies = {norm(offer.currency or "").upper() for choice in choices for _, offer, _ in choice}
+    currencies = {currency_code(offer.currency or "") for choice in choices for _, offer, _ in choice}
     if len(currencies) > 1:
         return held(f"premiums in different currencies ({', '.join(sorted(currencies))}): compare them by hand")
     if not choices:
@@ -197,16 +232,24 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
         return held(reason)
     currency = currencies.pop()
     lines = [_pick_line(offer, basis) for _, offer, basis in chosen] + lines
-    if ld_per_day is not None and _verified(ld_per_day.cite) and isfinite(ld_per_day.value) \
-            and norm(ld_per_day.unit).upper() == currency:
-        # Only a verified damages clause in the same currency prints a cost-benefit line.
-        per_day = Decimal(str(ld_per_day.value))
-        for _, offer, _ in chosen:
-            days = -state[offer.item].spare_days_min
-            premium = Decimal(str(offer.premium))
-            lines.append(f"{offer.item}: premium {currency} {_money(premium)} vs liquidated damages {currency} "
-                         f"{_money(per_day)}/day × {days} days avoided = {currency} {_money(per_day * days)} "
-                         f"({_source(ld_per_day.cite)})")
+    if ld_per_day is not None:
+        # Compared only with a quoted premium, and only when the quote text states that daily rate.
+        # The explanation is one line. It is not an open item and it does not change the plan state.
+        withheld = _damages_withheld(ld_per_day, currency, chosen, ld_reason, ld_checked)
+        if withheld is None:
+            per_day = Decimal(str(ld_per_day.value))
+            for _, offer, basis in chosen:
+                if basis != "firm":
+                    continue
+                days = -state[offer.item].spare_days_min
+                premium = Decimal(str(offer.premium))
+                lines.append(f"{offer.item}: premium {currency} {_money(premium)} vs liquidated damages {currency} "
+                             f"{_money(per_day)}/day × {days} days avoided = {currency} {_money(per_day * days)} "
+                             f"({_source(ld_per_day.cite)}; a person confirms the clause has no cap, condition or tier)")
+            lines += [f"liquidated damages not compared for {offer.item}: the pick's premium is an estimate"
+                      for _, offer, basis in chosen if basis != "firm"]
+        else:
+            lines.append(f"liquidated damages not compared: {withheld}")
     estimates = [offer for _, offer, basis in chosen if basis == "estimate"]
     # The findings and screens a substitute names arrive with their verdicts and states already decided;
     # only their quotes are re-checked, so a person confirms them before the plan is firm.
@@ -217,6 +260,27 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
     open_items += [f"{offer.party.capitalize()}: please confirm a firm price for the "
                    f"{offer.kind.replace('_', ' ')} for {offer.item}; the plan uses a buyer estimate"
                    for offer in estimates]
+    # A quoted pick's dates hold only if open findings clear in the rounds date_consequence assumed
+    # (dates.py: resubmittal_cycles while findings are open). A substitute already has its confirm item.
+    for _, offer, basis in chosen:
+        dated = schedule[offer.item]
+        if offer.kind == "substitute" or not dated.open_findings:
+            # "per transformer" can sit on the next line, in the next column or on the next page. (An
+            # estimate already asks for a firm price, and a pick that waits for an engineer is not paid
+            # yet: its price check comes once those findings clear.)
+            if offer.premium and basis == "firm":
+                open_items.append(f"{offer.party.capitalize()}: confirm {currency} {_money(Decimal(str(offer.premium)))} "
+                                  f"{WHOLE_PRICE} of the {offer.kind.replace('_', ' ')} for {offer.item}, with no "
+                                  "unit, period or condition elsewhere in the offer")
+            continue
+        rounds = dated.resubmittal_cycles
+        line = (f"{CLEARANCE}{dates._finding_ids(dated.open_findings)} on {offer.item} before paying for the "
+                f"{offer.kind.replace('_', ' ')}")
+        if rounds == 0:
+            open_items.append(line)
+            continue
+        noun = "round" if rounds == 1 else "rounds"
+        open_items.append(f"{line}: the dates assume {rounds} resubmittal {noun}")
     firm = not open_items
     return RecoveryPlan(
         state="firm" if firm else "needs_human", picks=[_label(offer, number) for number, offer, _ in chosen],

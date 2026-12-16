@@ -9,14 +9,14 @@ from eval import corruption
 # Raise a floor when a check improves; a drop is a regression. The cases that slip through are listed in
 # the PR that added the suite and are printed by `uv run python eval/corruption.py`.
 FLOORS = {
-    "ours_selftest": {"digit": {"reverify": (2, 3), "boundary": (2, 3)},
-                      "unit": {"reverify": (2, 3), "boundary": (2, 3)},
+    "ours_selftest": {"digit": {"reverify": (3, 3), "boundary": (2, 3)},
+                      "unit": {"reverify": (3, 3), "boundary": (3, 3)},
                       "clause": {"reverify": (3, 3), "boundary": (3, 3)},
                       "fabricated": {"reverify": (10, 10), "boundary": (10, 10)},
                       "wrong_page": {"reverify": (10, 10), "boundary": (10, 10)},
                       "outside": {"reverify": (0, 0), "boundary": (0, 0)}},
     "ours_demo": {"digit": {"reverify": (14, 16), "boundary": (14, 16)},
-                  "unit": {"reverify": (6, 9), "boundary": (8, 9)},
+                  "unit": {"reverify": (9, 9), "boundary": (9, 9)},
                   "clause": {"reverify": (16, 16), "boundary": (16, 16)},
                   "fabricated": {"reverify": (252, 252), "boundary": (252, 252)},
                   "wrong_page": {"reverify": (252, 252), "boundary": (252, 252)},

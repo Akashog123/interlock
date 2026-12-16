@@ -47,7 +47,7 @@ CONFIDENCE = {
     "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)
     "code_calc_uncited": 0.75,  # code arithmetic on caller-typed inputs that carry no verified cite
     "award_estimate": 0.75,  # recommend whose total includes a buyer estimate: caller-typed, approved, not quoted
-    "recovery_firm": 0.90,  # recovery plan whose every premium and lead time is quoted and verified
+    "recovery_firm": 0.90,  # recovery plan that costs nothing and whose every lead time is quoted and verified
     "recovery_estimate": 0.75,  # recovery plan that rests on an approved buyer estimate
 }
 NEEDS_HUMAN_BELOW = 0.70
@@ -434,13 +434,13 @@ class RecoveryOffer(BaseModel):
     """An offer the buyer already holds for a late item (additive). Code decides feasibility and price."""
     item: str
     kind: Literal["expedite", "substitute", "resequence", "air_freight"]
-    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer.")
+    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer, and confirms its price with whoever made it.")
     lead_time_weeks_min: float = Field(ge=0)
     lead_time_weeks_max: float = Field(ge=0)
     lead_time_cite: Cite
     premium: float | None = Field(None, ge=0)
     currency: str | None = None
-    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: a firm amount.")
+    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: the amount, until the whole price is confirmed.")
     approved_by: str | None = Field(None, description="Buyer estimate of the premium: who approved it.")
     approved_on: date | None = None
     valid_until: date | None = None
@@ -464,5 +464,116 @@ class DateRun(BaseModel):
     results: list[DateResult] = Field(default_factory=list)
     # Additive: present only when offers were passed.
     recovery: RecoveryPlan | None = Field(None, exclude_if=lambda v: v is None)
+    run: RunInfo
+    error: str | None = None
+
+
+class LeadTimeRow(BaseModel):
+    row_id: str
+    family: Literal["transformer", "switchgear", "switchboard"]
+    kva_min: float | None
+    kva_max: float | None
+    kv_min: float
+    kv_max: float
+    construction: Literal["liquid", "dry", "any", "na"]
+    supply: Literal["stock", "custom", "any"]
+    weeks_min: float = Field(ge=0)
+    weeks_max: float = Field(ge=0)
+    clock: ClockBasis
+    source: str
+    source_date: date
+    cite: Cite
+    band_cite: Cite | None = None
+    sha256: str
+    sha256_ok: bool = False
+
+
+class LeadTimeSource(BaseModel):
+    row_id: str
+    source: str
+    source_date: date
+    clock: ClockBasis
+    pdf: str
+    cite: Cite
+    sha256_ok: bool
+
+
+class LeadTimeEstimate(BaseModel):
+    item: str
+    basis: Literal["firm", "estimate", "unknown"]
+    weeks_min: float | None = None
+    weeks_max: float | None = None
+    clock: ClockBasis = "unknown"
+    quote: LeadTime | None = None
+    drivers: list[str] = Field(default_factory=list)
+    sources: list[LeadTimeSource] = Field(default_factory=list)
+    needs: list[str] = Field(default_factory=list)
+    confidence: float = Field(ge=0, le=1)
+
+
+class LeadTimeRun(BaseModel):
+    estimates: list[LeadTimeEstimate] = Field(default_factory=list)
+    date_items: list[DateItem] = Field(default_factory=list)
+    run: RunInfo
+    error: str | None = None
+
+
+# ---- find_equivalents (K1 §1.3). Tool output only: never sent to a model, so the prompt freeze is untouched.
+
+EquivalentState = Literal["supported", "needs_human", "falls_short"]
+
+
+class LibraryEntry(BaseModel):
+    """One sheet in a candidate library (library.json)."""
+    id: str
+    doc: str = Field(description="A .pdf path relative to the library folder, or a bare id resolved in data/raw.")
+    type: PackageType
+    manufacturer: str = ""
+    model: str = ""
+    sample: bool
+    sha256: str
+
+
+class OpenRow(BaseModel):
+    kind: Literal["finding", "screen"]
+    ref: str = Field(description="Requirement id or 'rule:from->to'.")
+    state: str = Field(description="Verdict or State as produced.")
+    reason: str
+    confidence: float | None = Field(None, description="The finding's or screen's own confidence.")
+    cite: Cite | None = Field(None, description="The candidate's own quote and page.")
+
+
+class EquivalentCandidate(BaseModel):
+    id: str
+    doc: str = Field(description="File name only.")
+    manufacturer: str = ""
+    model: str = ""
+    sample: bool
+    state: EquivalentState
+    rank: int | None = Field(None, description="1 = best.")
+    open_rows: int = Field(description="Full count of open rows.")
+    unchecked_rows: int = Field(0, description="Findings whose reason starts 'not checked:', plus 1 when a package "
+                                               "note starts 'package not checked:'.")
+    rows: list[OpenRow] = Field(default_factory=list, description="Every deviates finding and every non-PASS applicable "
+                                                                   "screen, never truncated; then other open rows up to 25 in total.")
+    gate: str = Field("", description="substitute_gate text, verbatim.")
+    blockers: list[str] = Field(default_factory=list, description="Every other reason it is not supported; "
+                                                                  "supported <=> gate == '' and not blockers.")
+    warnings: list[str] = Field(default_factory=list, description="The check's needs_human lines and the needs of "
+                                                                  "each applicable screen.")
+    package: PackageRecord | None = None
+    screens: list[InterfaceResult] = Field(default_factory=list, description="Applicable screens only.")
+    confidence: float = Field(ge=0, le=1)
+    error: str | None = None
+
+
+class EquivalentsResult(BaseModel):
+    package: str
+    package_type: PackageType
+    library: str = Field(description="Folder name only.")
+    verdict: Literal["equivalent_found", "no_verified_equivalent"]
+    candidates: list[EquivalentCandidate] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list, description="'<id>: <reason>'.")
+    needs_human: list[str] = Field(default_factory=list)
     run: RunInfo
     error: str | None = None

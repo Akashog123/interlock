@@ -29,6 +29,8 @@ def slug(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", name).strip("-.")[:40] or "project"
 
 folder: ContextVar[Path | None] = ContextVar("manifest_folder", default=None)
+# Offer indexes whose doc or substitute doc leaves the manifest folder. Set only for that project run.
+manifest_escapes: ContextVar[frozenset[int]] = ContextVar("manifest_escapes", default=frozenset[int]())
 
 
 PACKAGE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")  # package names become parts of output file names
@@ -48,11 +50,24 @@ def input_roots() -> list[Path]:
     return [config.data_dir().resolve(), *doc_roots()]
 
 
+# Two leading separators (\\host\share, //host/share, \\?\, \\.\) or the NT prefix \??\ name another machine or a device.
+_REMOTE = re.compile(r"[\\/]{2}|[\\/]\?\?[\\/]")
+
+
+def refused(path: str | Path) -> bool:
+    """True for a path refused on its spelling alone, before anything resolves, stats or opens it (K1 R9):
+    a UNC or device path, since on Windows touching one opens an SMB connection (and can send the account's
+    NTLM hash) before any containment check; a drive-relative "C:name"; and on a non-Windows host, any drive."""
+    text = str(path)
+    windows = PureWindowsPath(text)
+    return docs.foreign_absolute(text) or bool(_REMOTE.match(text)) or bool(windows.drive and not windows.root)
+
+
 def resolve_doc(doc: str | Path) -> str:
     """Allow bare ids or resolved paths inside the configured and manifest roots."""
     if not isinstance(doc, (str, Path)) or not str(doc).strip():
         raise InputError("document is missing")
-    if docs.foreign_absolute(doc):
+    if refused(doc):
         raise InputError("document outside allowed folders")
     path = docs.doc_path(doc)
     if len(path.parts) == 1 and not path.suffix and str(path) not in (".", "..") and not path.drive:
@@ -70,19 +85,42 @@ def resolve_doc(doc: str | Path) -> str:
     return str(resolved)
 
 
+def within_manifest(doc: object) -> bool:
+    """A local manifest's offer or damages file must resolve strictly inside the manifest folder.
+
+    Links are followed before the check, as for the equivalents library. Outside a project run there is
+    no manifest folder, and this check does not apply. A bare document id, a path that leaves the folder,
+    and a link that leaves it are outside. A lexically refused path is outside and is not resolved.
+    """
+    root = folder.get()
+    if root is None:
+        return True
+    if not isinstance(doc, (str, Path)) or not str(doc).strip() or refused(doc):
+        return False
+    base = root.resolve()
+    candidate = docs.doc_path(doc)
+    # A bare id is read from the data library, not from a file under this folder.
+    if (len(candidate.parts) == 1 and not candidate.suffix and str(candidate) not in {".", ".."}
+            and not candidate.drive):
+        return False
+    joined = candidate if candidate.is_absolute() else base / candidate
+    try:
+        resolved = joined.resolve()
+    except (OSError, ValueError):
+        return False
+    return resolved != base and resolved.is_relative_to(base)
+
+
 MAX_SIDE_FILE = 1_000_000  # bytes, CSV and JSON side inputs (a 500-row schedule is about 40 kB)
+MAX_UPLOAD = 100 * 1024 * 1024  # bytes, one PDF; a 500-page scanned spec is about 60 MB
 
 
 def _side_path(path: str | Path, missing: str) -> Path:
     if not isinstance(path, (str, Path)) or not str(path).strip():
         raise InputError(missing)
-    # A UNC or device path (\\host\share, \\?\, \\.\) is refused before anything touches it: on Windows,
-    # resolving one opens it, so an SMB connection (and the account's NTLM hash) could leave the machine.
-    if docs.foreign_absolute(path) or PureWindowsPath(str(path)).drive.startswith(("\\\\", "//")):
+    if refused(path):  # UNC, device or drive-relative: refused before anything touches it
         raise InputError("file outside allowed folders")
     candidate = docs.doc_path(path)
-    if candidate.drive and not candidate.is_absolute():  # "C:x.csv" is relative to another drive's folder
-        raise InputError("file outside allowed folders")
     if str(candidate) == "." or ".." in candidate.parts:
         raise InputError("file outside allowed folders")
     return candidate
@@ -140,6 +178,9 @@ def resolve_dir(path: str | Path) -> Path:
 
 def resolve_out_dir(out_dir: str | Path) -> Path:
     """Tools may write only under the runs folder or an allowed folder (MCP callers pick the path)."""
+    outside = "output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS"
+    if refused(out_dir):
+        raise InputError(outside)
     roots = [config.runs_dir()]
     roots.extend(config.allowed_dirs())
     try:
@@ -147,7 +188,7 @@ def resolve_out_dir(out_dir: str | Path) -> Path:
     except (OSError, ValueError):  # a null byte or an unusable name: the caller's input, not our error
         raise InputError("output folder is not a valid path") from None
     if not inside(resolved, roots):
-        raise InputError("output folder must be inside the runs folder (INTERLOCK_RUNS) or INTERLOCK_ALLOWED_DIRS")
+        raise InputError(outside)
     return resolved
 
 

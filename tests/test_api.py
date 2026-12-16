@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -458,6 +459,105 @@ def test_uploaded_project_documents_must_be_its_own_uploads(client, monkeypatch,
     assert started == []
 
 
+def _outside_open(text: str) -> bool:
+    """A path the upload check must not open: another project, a parent step, UNC, or a drive-relative name."""
+    if "sentinel" in text.lower() or text.startswith(("\\\\", "//")):
+        return True
+    try:
+        path = PureWindowsPath(text)
+    except ValueError:
+        return False
+    return ".." in path.parts or bool(path.drive and not path.root)
+
+
+def _guard_opens(monkeypatch):
+    """Record opens of a path the upload must refuse, the way the integration probe does."""
+    import builtins
+    import io
+    seen: list[str] = []
+    original = builtins.open
+
+    def probe(file, *args, **kwargs):
+        raw = file
+        if isinstance(raw, (str, bytes, os.PathLike)):
+            text = os.fsdecode(raw)
+            if _outside_open(text):
+                seen.append(text)
+        return original(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", probe)
+    monkeypatch.setattr(io, "open", probe)
+    return seen
+
+
+def test_upload_refuses_gold_before_any_document_check(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    seen = _guard_opens(monkeypatch)
+    bad = own_manifest(spec, t1) | {
+        "gold": "../../eval/gold/ours_demo",
+        "dates": [{"item": "t1", "cite": {"doc": "../sentinel.pdf", "page": 1, "quote": "x"}}],
+    }
+    with pytest.raises(api.service.InputError, match="^labelled scoring needs a local manifest$"):
+        api.service.validate_manifest(bad)
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": bad})
+    assert got.status_code == 400 and got.json()["error"] == "labelled scoring needs a local manifest"
+    assert started == [] and seen == []
+    assert not (tmp_path / "data/uploads/site-a/project_r1.json").exists()
+
+
+@pytest.mark.parametrize("field", ["cite", "review_cite"])
+@pytest.mark.parametrize("kind", ["other_project", "absolute", "dotdot", "unc", "drive"])
+def test_upload_refuses_a_date_cite_outside_this_project(client, monkeypatch, tmp_path, field, kind):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    other = tmp_path / "data/uploads/p2"
+    other.mkdir(parents=True)
+    sentinel = other / "sentinel_other_project.pdf"
+    sentinel.write_bytes(PDF)
+    outside = tmp_path / "sentinel_outside.pdf"
+    outside.write_bytes(PDF)
+    doc = {"other_project": str(sentinel), "absolute": str(outside), "dotdot": "../sentinel.pdf",
+           "unc": r"\\sentinel-host\share\x.pdf", "drive": "C:x"}[kind]
+    seen = _guard_opens(monkeypatch)
+    manifest = own_manifest(spec, t1, dates=[{"item": "t1", field: {"doc": doc, "page": 1, "quote": "x"}}])
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": manifest})
+    assert got.status_code == 400 and "not an uploaded PDF in this project" in got.json()["error"]
+    assert repr(str(doc)[:120]) in got.json()["error"]
+    assert started == [] and seen == []
+    assert not (tmp_path / "data/uploads/site-a/project_r1.json").exists()
+
+
+def test_upload_accepts_a_date_cite_of_its_own_pdf(client, monkeypatch, tmp_path):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    manifest = own_manifest(spec, t1, dates=[{
+        "item": "t1", "package": "t1", "required_on_site": "2027-09-20",
+        "lead_time_weeks_min": 30, "lead_time_weeks_max": 38,
+        "cite": {"doc": spec, "page": 1, "quote": "30 to 38 weeks"},
+        "review_cite": {"doc": t1, "page": 1, "quote": "21 days"},
+    }])
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": manifest})
+    assert got.status_code == 202 and len(started) == 1
+    assert json.loads((tmp_path / "data/uploads/site-a/project_r1.json").read_text(encoding="utf-8")) == manifest
+
+
+@pytest.mark.parametrize("key", ["lead_time_cite", "premium_cite", "valid_cite"])
+def test_upload_refuses_an_offer_cite_outside_this_project(client, monkeypatch, tmp_path, key):
+    started: list = []
+    no_thread(monkeypatch, started)
+    spec, t1 = uploaded(client)
+    seen = _guard_opens(monkeypatch)
+    manifest = own_manifest(spec, t1) | {"offers": [{key: {"doc": "../sentinel.pdf", "page": 1, "quote": "x"}}]}
+    got = client.post("/api/uploads/site-a/run", json={"name": "r1", "manifest": manifest})
+    assert got.status_code == 400 and "not an uploaded PDF in this project" in got.json()["error"]
+    assert started == [] and seen == []
+    assert not (tmp_path / "data/uploads/site-a/project_r1.json").exists()
+
+
 @pytest.mark.parametrize("package", [{"type": "spaceship", "name": "t1"}, {"type": "transformer", "name": "x/../../out"},
                                      {"type": "transformer", "name": ".."}])
 def test_uploaded_project_manifest_shape_is_checked_before_work(client, monkeypatch, tmp_path, package):
@@ -706,7 +806,8 @@ def test_mcp_info_lists_the_live_tools_and_a_config_for_this_checkout(client):
     tools = {tool["name"]: tool for tool in got["tools"]}
     assert set(tools) == {"extract_requirements", "check_submittal", "build_package", "check_interfaces",
                           "check_changes", "level_bids", "date_consequence", "run_project", "list_documents",
-                          "check_documents"}
+                          "check_documents", "estimate_lead_time",
+                          "find_equivalents"}
     assert all(tool["structured_output"] and tool["summary"] for tool in tools.values())
     assert {"name": "doc", "required": True, "type": "string"} in tools["extract_requirements"]["inputs"]
 
@@ -792,13 +893,25 @@ def test_download_opens_on_open_decisions_and_follows_recorded_decisions(client,
     summary = [tuple(row) for row in book["Summary"].iter_rows(values_only=True)]
     assert any(row[1] and row[1].startswith("Open decisions as of") and row[2] == len(expected) for row in summary)
     screen = next(key for key in expected if key.startswith("interface:fault_duty"))
+    recovery = next(key for key in expected if key.startswith("recovery:"))
+    hold = "before paying for the expedite"
     saved = client.post("/api/runs/ref/reviews", json={"key": screen, "decision": "resolve", "reviewer": "Riddhi K",
                                                        "note": "Study updated by the engineer of record."})
     assert saved.status_code == 201
+    # The recovery hold still needs R014 and its own sign-off. Closing the fault-duty screen leaves it open.
     assert client.get("/api/runs/ref/open").json() == {"open": len(expected) - 1}
     sheet = workbook(client.get("/api/runs/ref/report.xlsx"))["Open decisions"]
     assert sheet.max_row - 1 == len(expected) - 1
-    assert not any("fault duty" in str(row[1]) for row in sheet.iter_rows(min_row=2, values_only=True))
+    items = [row[1] for row in sheet.iter_rows(min_row=2, values_only=True)]
+    assert not any(str(item).startswith("fault duty") for item in items)
+    assert any(hold in str(item) for item in items)
+    closed = client.post("/api/runs/ref/reviews", json={"key": recovery, "decision": "resolve", "reviewer": "Riddhi K",
+                                                        "note": "R014 cleared and the expedite signed off."})
+    assert closed.status_code == 201 and closed.json()["key"] == recovery
+    assert client.get("/api/runs/ref/open").json() == {"open": len(expected) - 2}
+    after = workbook(client.get("/api/runs/ref/report.xlsx"))["Open decisions"]
+    assert after.max_row - 1 == len(expected) - 2
+    assert not any(hold in str(row[1]) for row in after.iter_rows(min_row=2, values_only=True))
 
 
 def test_an_old_run_that_no_longer_validates_keeps_its_as_run_file(client, tmp_path):

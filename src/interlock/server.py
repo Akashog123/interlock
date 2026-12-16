@@ -8,7 +8,7 @@ import json
 import logging
 from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -21,11 +21,14 @@ from interlock.schema import (
     ChangeResult,
     DateItem,
     DateRun,
+    EquivalentsResult,
     ExtractResult,
     Finding,
     FxRate,
     InterfaceResult,
     InterfaceRun,
+    LeadTime,
+    LeadTimeRun,
     LevelResult,
     Link,
     PackageRecord,
@@ -99,6 +102,29 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
 
 
 @mcp.tool()
+def find_equivalents(requirements: list[Requirement], library: str, package: str, package_type: str,
+                     connected: list[PackageRecord] | None = None, links: list[Link] | None = None,
+                     utility: PackageRecord | None = None, series_forbidden: bool = False, iec: bool = False,
+                     exclude_docs: list[str] | None = None) -> EquivalentsResult:
+    """Look for an equivalent unit in a library of data sheets for one package (e.g. a late transformer).
+
+    Input: the package's requirements (from extract_requirements), library (a folder inside the allowed
+    folders holding library.json), the package name and type, the connected packages' records and the
+    declared links (as for check_interfaces), and exclude_docs (the package's submittal, the old and new
+    documents of its changes, and the spec and its revisions, as listed in the project manifest; required: without them
+    no sheet is `supported`, so the incumbent is never offered as itself; trusted: naming any document
+    other than the spec or a spec revision lifts the guard).
+    Each sheet of the same type is checked alone, as check_submittal and check_interfaces would, and
+    is `supported` only when every requirement complies with a verified quote and every screen on a
+    declared link to the package is PASS; `falls_short` names the deviation or INVESTIGATE screen;
+    anything else is `needs_human` with its blockers. SAMPLE sheets are marked sample. A supported sheet
+    is a candidate for an engineer, not an approval. Next: a person reviews the ranked candidates.
+    """
+    return service.find_equivalents(requirements, library, package, package_type, connected, links, utility,
+                                    series_forbidden, iec, exclude_docs)
+
+
+@mcp.tool()
 def check_changes(old_doc: str, new_doc: str, findings: Annotated[list[Finding] | None, BeforeValidator(service.change_findings)] = None,
                   old_packages: list[PackageRecord] | None = None, new_packages: list[PackageRecord] | None = None,
                   links: list[Link] | None = None, previous: list[InterfaceResult] | None = None,
@@ -160,10 +186,26 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
     With offers (expedite, substitute, resequence, air freight) the buyer already holds, `recovery` picks
     the lowest quoted or approved premiums that bring every late item back on time: each offer needs a
     quoted lead time; a substitute must comply with the findings and PASS the screens it names. An
-    unpriced offer that would work, or an estimate, sends the plan to a person. ld_per_day, a quoted
-    liquidated-damages rate, adds a premium-against-damages line.
+    unpriced offer that would work, or an estimate, sends the plan to a person, and a plan that costs
+    money waits for whoever made the offer to confirm the whole price. ld_per_day, a quoted
+    liquidated-damages clause, adds a premium-against-damages line for each quoted pick only when its
+    quote is one plain daily rate, the whole line on its page; otherwise the plan says why it made none.
     """
     return service.date_consequence(items, today, offers, findings, screens, ld_per_day)
+
+
+@mcp.tool()
+def estimate_lead_time(package: PackageRecord, quote: LeadTime | None = None,
+                       supply: Literal["stock", "custom", "unknown"] = "unknown",
+                       required_on_site: date | None = None, review_days: int = 0,
+                       today: date | None = None) -> LeadTimeRun:
+    """Check a supplier quote or estimate weeks from matching published sources up to 365 days old.
+
+    Supply a cited package and optionally a required-on-site date for date_consequence.
+    Only a verified supplier quote is firm. Published estimates cannot qualify recovery offers.
+    Check that low-voltage evidence describes the equipment itself, not a secondary or control circuit.
+    """
+    return service.estimate_lead_time(package, quote, supply, required_on_site, review_days, today)
 
 
 @mcp.tool()

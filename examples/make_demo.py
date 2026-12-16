@@ -20,6 +20,24 @@ EDITOR_NOTE = "NOTE TO SPECIFIER: Select enclosure finish before issuing this se
 ADMIN = "Transmit submittals through the document register for review before procurement."
 ADDED = "The transformer shall include a permanent oil sampling port."
 MINIMUM = {"page": 1, "quote": "Guaranteed minimum impedance 6.25 percent", "value": 6.25}
+# MSB-1 states ground-fault protection of equipment on its main (K1 4.2(1)), so the ground_fault screen can decide.
+GFP_LINE = "Ground-fault protection of equipment is provided on the main breaker."
+# A supplier's substitute offer for T1 (K1 3.1, R6): it cites a library sheet that is not the incumbent's
+# submittal, so the recovery gate screens it (and rejects it on fault duty into MSB-1).
+OFFER_DOC = "offers/ours_t1_substitute.pdf"
+SUBSTITUTE_DOC = "library/sample_t1_alt_b.pdf"
+OFFER = {"lead": "Lead time for the ALT-B substitute: 24 to 26 weeks after receipt of order",
+         "premium": "Substitution premium: USD 18,500", "valid": "This offer is valid until 15 January 2027."}
+# The supplier's expedite offer for the incumbent T1 (K1 R11 open gap): 34 weeks brings t1 back on time
+# (spare -15 -> 13 days from 2026-12-01), and USD 24,000 is set against 15 days of damages (USD 37,500).
+# Its quotes are checked by code only, with no model request, so the recording does not change.
+EXPEDITE_DOC = "offers/ours_t1_expedite.pdf"
+EXPEDITE = {"lead": "Expedited lead time for T1: 28 to 34 weeks after approved submittals",
+            "premium": "Expedite premium: USD 24,000", "valid": "This offer is valid until 31 December 2026."}
+# The spec PDF stays untouched (its extraction request must not change, K1 R10.7), so the
+# liquidated-damages rate is cited from a one-page purchase-order excerpt.
+PO_DOC = "contract/ours_po_excerpt.pdf"
+LD_QUOTE = "Liquidated damages: USD 2,500 per calendar day of late delivery"
 
 T1_WORDS = [
     ("windings", "Windings shall be copper."),
@@ -248,6 +266,8 @@ def generate(root: Path) -> None:
             pages[0].extend(["Required on site: 2027-09-20", "Lead time: 30 to 38 weeks", "Review cycle: 21 days"])
         if bidder == "C":
             pages[2].append(INJECTION)
+        if package == "switchboard":
+            pages[0].append(GFP_LINE)
         write_pdf(demo / f"{doc}.pdf", pages, blank_page=3 if package == "switchboard" else None)
 
     manifest = {"project": "Interlock team synthetic electrical room",
@@ -260,15 +280,45 @@ def generate(root: Path) -> None:
                     "changes": [{"old": "ours_spec.pdf", "new": "ours_spec_rev1.pdf"},
                                 {"old": "ours_t1_submittal_rev0.pdf", "new": "ours_t1_submittal_rev1_substitution.pdf", "package": "t1"}],
                     "bids": {"package": "t1", "bids": bids},
+                    # ours_schedule.csv needs t1 by 2027-09-20, the same date typed below, so spare days do not move.
+                    "schedule": "ours_schedule.csv",
                     "dates": [{"item": "t1", "required_on_site": "2027-09-20", "lead_time_weeks_min": 30,
                                 "lead_time_weeks_max": 38, "review_days": 21,
                                 "lead_time_page": 1, "lead_time_quote": "Lead time: 30 to 38 weeks",
                                 "review_page": 1, "review_quote": "Review cycle: 21 days"}],
+                    "offers": [{"item": "t1", "kind": "substitute", "party": "supplier", "doc": OFFER_DOC,
+                                "lead_time_weeks_min": 24, "lead_time_weeks_max": 26,
+                                "lead_time_page": 1, "lead_time_quote": OFFER["lead"],
+                                "premium": 18500, "currency": "USD", "premium_page": 1, "premium_quote": OFFER["premium"],
+                                "valid_until": "2027-01-15", "valid_page": 1, "valid_quote": OFFER["valid"],
+                                "substitute_doc": SUBSTITUTE_DOC,
+                                "substitute_findings": ["R014"], "substitute_screens": ["fault_duty:t1->msb1"]},
+                               # Second, so the substitute stays offer 1 (step recovery_sub_1_*).
+                               {"item": "t1", "kind": "expedite", "party": "supplier", "doc": EXPEDITE_DOC,
+                                "lead_time_weeks_min": 28, "lead_time_weeks_max": 34,
+                                "lead_time_page": 1, "lead_time_quote": EXPEDITE["lead"],
+                                "premium": 24000, "currency": "USD", "premium_page": 1,
+                                "premium_quote": EXPEDITE["premium"],
+                                "valid_until": "2026-12-31", "valid_page": 1, "valid_quote": EXPEDITE["valid"]}],
+                    "ld_per_day": {"value": 2500, "currency": "USD", "doc": PO_DOC, "page": 1, "quote": LD_QUOTE},
+                    # Discovery reads the committed SAMPLE library (examples/make_library.py), local manifests only.
+                    "equivalents": {"package": "t1", "library": "library"},
                     # A fixed evaluation date, so the replay shows the same dates on any day.
                     "as_of": "2026-12-01",
                     # Every run of this project scores itself against our labels for it.
                     "gold": "../../eval/gold/ours_demo"}
     write_json(demo / "project.json", manifest)
+    (demo / "offers").mkdir(exist_ok=True)
+    write_pdf(demo / OFFER_DOC, [["Supplier A | Substitute offer for T1 after supply interruption",
+                                  "Offered unit: SAMPLE Model ALT-B pad-mounted transformer, 3000 kVA",
+                                  OFFER["lead"], OFFER["premium"], OFFER["valid"]]])
+    write_pdf(demo / EXPEDITE_DOC, [["Supplier A | Expedite offer for T1",
+                                     "Offered: a priority factory slot for the submitted Model X-3000, 3000 kVA",
+                                     EXPEDITE["lead"], EXPEDITE["premium"], EXPEDITE["valid"]]])
+    (demo / "contract").mkdir(exist_ok=True)
+    write_pdf(demo / PO_DOC, [["Purchase order excerpt | Transformer T1, Supplier A",
+                               "Article 12 - Delivery and liquidated damages", LD_QUOTE,
+                               "Excerpt only: the other purchase order terms are not part of this sample."]])
     write_json(gold / "set.json", {"set": "ours_demo", "blind": False, "labelled_by": "make_demo.py (synthetic)",
                "checked_by": "Riddhi", "date": "2026-11-17", "spec": {"doc": "ours_spec", "first_page": 1, "last_page": 6},
                "submittals": [case[0] for case in cases],
@@ -286,9 +336,11 @@ def generate(root: Path) -> None:
         # C57.12.00's -7.5% impedance tolerance applies, not the unstated-construction -10%. For rev0 the
         # guaranteed minimum impedance is used instead, so its result does not depend on the tolerance.
         source["dry_type"] = 0
+        source["secondary_ln_v"] = 277.0  # the wye rating 480Y/277 V, read for the ground_fault screen
         load = {key: float(facts[board_doc][key]["value"]) for key in
                 ("sccr_ka", "voltage_v", "phases", "hz", "main_breaker_a")}
         load["series_rated"] = 0
+        load["gfp"] = 1
         citations = {}
         for name, doc, values in [("t1", source_doc, source), ("msb1", board_doc, load)]:
             citations[name] = {}
@@ -296,10 +348,17 @@ def generate(root: Path) -> None:
                 if key == "dry_type":
                     citations[name][key] = {"doc": doc, "page": 2, "quote": "Provide natural ester insulating fluid."}
                     continue
+                if key == "gfp":
+                    citations[name][key] = {"doc": doc, "page": 1, "quote": GFP_LINE}
+                    continue
+                if key == "secondary_ln_v":
+                    fact = facts[doc]["secondary_v"]
+                    citations[name][key] = {"doc": doc, "page": fact["page"], "quote": fact["quote"]}
+                    continue
                 fact = facts[doc].get(key)
                 citations[name][key] = {"doc": doc, "page": fact["page"] if fact else 1,
                                            "quote": fact["quote"] if fact else MINIMUM["quote"]}
-        for rule in ("fault_duty", "voltage_match", "secondary_protection"):
+        for rule in ("fault_duty", "voltage_match", "secondary_protection", "ground_fault"):
             interface_cases.append(dict(id=f"{revision}_{rule}", rule=rule, **{"from": "t1", "to": "msb1"},
                 inputs={"t1": dict(type="transformer", **source), "msb1": dict(type="switchboard", **load)},
                 citations=citations, series_forbidden=True,

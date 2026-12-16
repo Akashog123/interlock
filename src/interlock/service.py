@@ -29,9 +29,10 @@ from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -39,9 +40,12 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from interlock import (
     changes,
     dates,
+    discovery,
     docs,
     interfaces,
+    lead_time,
     leveling,
+    paths,
     recovery,
     review,
     submittal,
@@ -63,6 +67,7 @@ from interlock.inputs import packages as _packages
 from interlock.inputs import price_cite as _price_cite
 from interlock.inputs import quoted as _quoted
 from interlock.inputs import requirements as _requirements
+from interlock.inputs import verify_cite
 from interlock.llm import LLM
 from interlock.manifest import DocumentPackage as DocumentPackage  # noqa: PLC0414
 from interlock.manifest import PackageLink as PackageLink  # noqa: PLC0414
@@ -99,12 +104,16 @@ from interlock.schema import (
     Coverage,
     DateItem,
     DateRun,
+    EquivalentCandidate,
+    EquivalentsResult,
     Evidence,
     ExtractResult,
     Finding,
     FxRate,
     InterfaceResult,
     InterfaceRun,
+    LeadTimeRow,
+    LeadTimeRun,
     LevelResult,
     Link,
     PackageRecord,
@@ -226,6 +235,127 @@ def check_interfaces(packages: list[PackageRecord], links: list[Link], utility: 
         output.study_update_request = _study_request(results, project)
         return output
     return _call("check_interfaces", inputs, InterfaceRun(run=RunInfo(tool="check_interfaces")), action)
+
+
+def _identity(doc: str) -> set[str]:
+    """What makes two documents the same one: resolved path (or bare id), file sha256, and sha256 of the
+    docs.norm page texts, so a re-rendered copy that differs only in whitespace or typography matches.
+    The one identity rule for find_equivalents and the recovery substitute check (_same_document)."""
+    resolved, pages = _load(doc)
+    path = Path(resolved)
+    found = {"path:" + str(path.resolve()) if path.suffix else "id:" + path.name}
+    if any(page.strip() for page in pages):  # pages with no text layer say nothing about identity
+        text = json.dumps([docs.norm(page) for page in pages], ensure_ascii=False)
+        found.add("text:" + hashlib.sha256(text.encode("utf-8")).hexdigest())
+    source = path if path.suffix else settings_config.data_dir() / "raw" / f"{path.name}.pdf"
+    if source.is_file():
+        found.add("bytes:" + docs.sha256(source))
+    return found
+
+
+def find_equivalents(requirements: list[Requirement], library: str, package: str, package_type: str,
+                     connected: list[PackageRecord] | None = None, links: list[Link] | None = None,
+                     utility: PackageRecord | None = None, series_forbidden: bool = False,
+                     iec: bool = False, exclude_docs: list[str] | None = None) -> EquivalentsResult:
+    """Check each library sheet of the package's type as if it were the package's submittal, alone, and
+    say which one is supported by its own verified findings and declared-link screens (K1 §1).
+    exclude_docs: the incumbent's submittal, its revisions and spec revisions; with the spec itself they
+    are never offered as an equivalent (compared by path, file bytes and page text). A caller with a
+    manifest can derive them with discovery.incumbent_docs (run_project will, K1 §3.8). Without one document that is not the spec, no
+    candidate is supported: nothing would stop the incumbent being offered as its own equivalent.
+    Trust boundary: the list is trusted. Any listed document that is not the spec and does not repeat most
+    of the spec's sentences (discovery.spec_revision) is taken as the incumbent and lifts that guard, even
+    an unrelated one; the caller, not this function, vouches that the incumbent is among them.
+    The library limit counts candidates kept after the identity skip, so excluded copies take no slot."""
+    inputs = {"requirements": requirements, "library": library, "package": package, "package_type": package_type,
+              "connected": connected, "links": links, "utility": utility, "series_forbidden": series_forbidden,
+              "iec": iec, "exclude_docs": exclude_docs}
+    empty = EquivalentsResult(package=str(package), package_type=package_type if package_type in PARAMS else "other",
+                              library=docs.doc_name(library) if isinstance(library, str) else "",
+                              verdict="no_verified_equivalent", run=RunInfo(tool="find_equivalents"))
+
+    def action() -> EquivalentsResult:
+        result = empty.model_copy(deep=True)
+        if not isinstance(package, str) or not package.strip() or package_type not in PARAMS:
+            raise InputError("package name or type is missing or unknown")
+        reqs = [Requirement.model_validate(r) for r in requirements]
+        if not reqs:
+            raise InputError("no requirements supplied")
+        others = [PackageRecord.model_validate(p) for p in connected or []]
+        names = [p.package for p in others]
+        if len(set(names)) != len(names) or package in names:
+            raise InputError("connected package names must be unique and must not include the package")
+        declared = _links(links or [])
+        folder = discovery.resolve_dir(library)
+        result.library = folder.name
+        entries = discovery.load_library(folder)
+        specs = list(dict.fromkeys(r.doc for r in reqs))
+        spec_ids: set[str] = set().union(*(_identity(doc) for doc in specs))
+        spec_pages = [_load(doc)[1] for doc in specs]
+        excluded = set(spec_ids)
+        incumbent_named = False
+        for doc in dict.fromkeys(exclude_docs or []):
+            found = _identity(doc)
+            excluded |= found
+            # The spec, or a document repeating most of it (a spec revision), names no incumbent.
+            if not (found & spec_ids) and not any(discovery.spec_revision(_load(doc)[1], s) for s in spec_pages):
+                incumbent_named = True
+        same = sorted((e for e in entries if e.type == package_type), key=lambda e: e.id)
+        result.skipped = [f"{e.id}: different equipment type" for e in entries if e.type != package_type]
+        if not same:
+            result.needs_human.append(f"no verified equivalent: the library holds no {package_type} sheet")
+            return result
+        ids = [r.id for r in reqs]
+        linked = any(package in (link.from_package, link.to_package) for link in declared)
+        runs: list[RunInfo] = []
+        candidates: list[EquivalentCandidate] = []
+        for entry in same:
+            if len(candidates) >= discovery.MAX_CANDIDATES:  # counted after the identity skip below
+                result.skipped.append(f"{entry.id}: not evaluated: library limit")
+                continue
+            try:
+                path = discovery.candidate_pdf(folder, entry)
+            except InputError as exc:
+                name = entry.doc if entry.doc.lower().endswith(".pdf") else f"{entry.doc}.pdf"
+                candidates.append(discovery.unchecked(entry, name, str(exc)))
+                continue
+            try:
+                resolved, pages = _load(str(path))
+                found = _identity(resolved)
+            except Exception as exc:  # one unreadable sheet must not stop the others
+                logging.getLogger(__name__).exception("Contained service error")
+                reason = str(exc) if isinstance(exc, InputError) else "document could not be read"
+                candidates.append(discovery.unchecked(entry, path.name, reason))
+                continue
+            if found & excluded:
+                result.skipped.append(f"{entry.id}: {discovery.NOT_A_CANDIDATE}")
+                continue
+            if "bytes:" + entry.sha256 not in found:
+                candidates.append(discovery.unchecked(entry, resolved, discovery.CHANGED, pages[0]))
+                continue
+            checked = check_submittal(reqs, resolved, package, package_type)
+            runs.append(checked.run)
+            screened = None
+            if linked and checked.package is not None:
+                screened = check_interfaces([checked.package, *others], declared, utility, series_forbidden, iec)
+                runs.append(screened.run)
+                result.needs_human.extend(line for line in discovery.unlinked(screened.results, declared)
+                                          if line not in result.needs_human)
+            candidates.append(discovery.evaluate(entry, checked, screened, ids, package, declared,
+                                                 set(names), pages[0], incumbent_named=incumbent_named))
+        result.candidates = discovery.rank(candidates)
+        if any(c.state == "supported" for c in result.candidates):
+            result.verdict = "equivalent_found"
+        if not result.candidates:
+            result.needs_human.append(f"no verified equivalent: every {package_type} sheet in the library was skipped")
+        result.run.model = next((r.model for r in runs if r.model), None)
+        result.run.input_tokens = sum(r.input_tokens for r in runs)
+        result.run.output_tokens = sum(r.output_tokens for r in runs)
+        result.run.cost_usd = sum(r.cost_usd for r in runs)
+        result.run.cost_known = all(r.cost_known for r in runs)
+        result.run.cache_hits = sum(r.cache_hits for r in runs)
+        return result
+    return _call("find_equivalents", inputs, empty, action)
 
 
 def _key(result: InterfaceResult) -> str:
@@ -492,11 +622,22 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                 item.cite = _number_cite(item.cite, [item.lead_time_weeks_min, item.lead_time_weeks_max])
             if item.review_cite:
                 item.review_cite = _number_cite(item.review_cite, [item.review_days], "days")
+        # R8: one index for cited items and offers. A table-page cite keeps the date math but counts as uncited.
+        index = _lead_index() if offers or any(item.cite for item in checked) else None
+        # §2.5: lead-time folder absent (no rows, no digests) -> no R8 effect at all.
+        published = [_published_lead(index, item.cite) if index and index.active and item.cite else None
+                     for item in checked]
+        for item, why in zip(checked, published, strict=True):
+            if why and item.cite:
+                item.cite = _unverified(item.cite)
         when = today or date.today()
         try:
             results = dates.date_consequence(checked, when)
         except ValueError:
             raise InputError("invalid lead-time range or order-by date") from None
+        for result, why in zip(results, published, strict=True):
+            if why:
+                result.drivers.append(why)
         plan = None
         if offers is not None:
             evidence = None if offer_evidence is None else {
@@ -504,13 +645,20 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                     [_check_screen(InterfaceResult.model_validate(s)) for s in results_for_offer])
                 for n, (rows, results_for_offer) in offer_evidence.items()
             }
-            plan = recovery.plan(checked, results, when, [_check_offer(RecoveryOffer.model_validate(o)) for o in offers],
+            checked_ld, ld_reason = _check_ld(ld_per_day)
+            plan = recovery.plan(checked, results, when,
+                                 [_check_offer(RecoveryOffer.model_validate(o), index) for o in offers],
                                  [_check_finding(Finding.model_validate(f)) for f in findings or []],
                                  [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
-                                 _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
+                                 checked_ld, evidence=evidence, joint=joint_check, ld_reason=ld_reason,
+                                 ld_checked=checked_ld is not None and ld_reason is None and checked_ld.cite.verified)
             # Name each failing finding and screen on a plan a person must review. A firm plan carries no
             # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
-            if evidence and plan.state == "needs_human":
+            # A plan held only so open findings clear, or so the supplier confirms the price, is the same
+            # case: the loss stays in the lines.
+            owed = [text for text in plan.open_items
+                    if not text.startswith(recovery.CLEARANCE) and recovery.WHOLE_PRICE not in text]
+            if evidence and plan.state == "needs_human" and owed:
                 for n, offer in enumerate(offers, 1):
                     if offer.kind != "substitute" or n not in evidence:
                         continue
@@ -522,33 +670,16 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                         if row.state != "PASS" and _key(row) in offer.substitute_screens:
                             reason = f"{offer.item}: substitute offer {n}: {_key(row)} is {row.state}"
                             plan.open_items.append(reason)
+            if offers and index and not index.usable and plan.state != "firm":
+                plan.open_items.append(_INDEX_ERROR)
         return DateRun(results=results, run=RunInfo(tool="date_consequence"), recovery=plan)
     return _call("date_consequence", inputs, DateRun(run=RunInfo(tool="date_consequence")), action)
 
 
-def _document_file(doc: str) -> Path:
-    """Resolve a bare document id to the same backing file used by docs.load."""
-    path = Path(resolve_doc(doc))
-    if path.is_absolute():
-        return path
-    pages = docs.DATA / "text" / f"{path.name}.pages.json"
-    return pages if pages.exists() else docs.DATA / "raw" / f"{path.name}.pdf"
-
-
 def _same_document(doc: str, originals: list[str]) -> bool:
-    candidate = _document_file(doc)
-    paths = [_document_file(original) for original in originals]
-    if candidate in paths:
-        return True
-    digest = docs.sha256(candidate)
-    if any(docs.sha256(path) == digest for path in paths):
-        return True
-
-    def page_hash(path: Path) -> bytes:
-        return hashlib.sha256(_json(docs.load(path)).encode("utf-8")).digest()
-
-    pages = page_hash(candidate)
-    return any(page_hash(path) == pages for path in paths)
+    """The substitute is one of the originals by path, file bytes or docs.norm page text (_identity)."""
+    found = _identity(doc)
+    return any(found & _identity(original) for original in originals)
 
 
 def _applicable(results: list[InterfaceResult], links: list[Link], package: str) -> list[InterfaceResult]:
@@ -561,28 +692,40 @@ def _unverified(cite: Cite) -> Cite:
     return cite.model_copy(update={"verified": False})
 
 
-def _check_offer(offer: RecoveryOffer) -> RecoveryOffer:
-    """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount."""
+def _check_offer(offer: RecoveryOffer, index: _LeadIndex | None = None) -> RecoveryOffer:
+    """Re-check an offer's quotes: the lead time must print its weeks and the premium its amount.
+    A document outside the manifest folder is left unverified and is not opened."""
     offer = offer.model_copy(deep=True)
-    try:
-        offer.lead_time_cite = _number_cite(offer.lead_time_cite,
-                                            [offer.lead_time_weeks_min, offer.lead_time_weeks_max])
-    except InputError:
+    if not paths.within_manifest(offer.lead_time_cite.doc):
         offer.lead_time_cite = _unverified(offer.lead_time_cite)
+    else:
+        try:
+            offer.lead_time_cite = _supplier_cite(index or _lead_index(), offer.lead_time_cite,
+                                                  offer.lead_time_weeks_min, offer.lead_time_weeks_max)
+        except (ValueError, OSError, RuntimeError):
+            offer.lead_time_cite = _unverified(offer.lead_time_cite)
     if offer.premium_cite is not None:
-        try:
-            if offer.premium is None or not offer.currency:
-                raise InputError("no premium to check")
-            offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency)
-        except InputError:
+        if not paths.within_manifest(offer.premium_cite.doc):
             offer.premium_cite = _unverified(offer.premium_cite)
+        else:
+            try:
+                if offer.premium is None or not offer.currency:
+                    raise InputError("no premium to check")
+                # A premium is one payment: a rate per week or per unit is not compared as one.
+                offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency, total=True,
+                                                  premium=True)
+            except InputError:
+                offer.premium_cite = _unverified(offer.premium_cite)
     if offer.valid_cite is not None:
-        try:
-            if offer.valid_until is None:
-                raise InputError("no validity date to check")
-            offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
-        except InputError:
+        if not paths.within_manifest(offer.valid_cite.doc):
             offer.valid_cite = _unverified(offer.valid_cite)
+        else:
+            try:
+                if offer.valid_until is None:
+                    raise InputError("no validity date to check")
+                offer.valid_cite = _date_cite(offer.valid_cite, offer.valid_until)
+            except InputError:
+                offer.valid_cite = _unverified(offer.valid_cite)
     return offer
 
 
@@ -608,16 +751,220 @@ def _check_screen(screen: InterfaceResult) -> InterfaceResult:
     return screen if screen.inputs else screen.model_copy(update={"state": "INDETERMINATE"})
 
 
-def _check_ld(ld: PackageValue | None) -> PackageValue | None:
-    """A liquidated-damages rate counts only when its quote prints the amount."""
+def _offer_escapes(rows: object) -> frozenset[int]:
+    """Offer indexes whose document or substitute document is outside the manifest folder."""
+    if not isinstance(rows, list):
+        return frozenset()
+    found: list[int] = []
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            continue
+        named = [row.get("doc")]
+        if row.get("kind") == "substitute":
+            named.append(row.get("substitute_doc"))
+        if any(not paths.within_manifest(doc) for doc in named):
+            found.append(number)
+    return frozenset(found)
+
+
+def _check_ld(ld: PackageValue | None) -> tuple[PackageValue | None, str | None]:
+    """A liquidated-damages rate counts only when its quote prints the amount as a daily rate.
+
+    A document outside the manifest folder is left unverified and is not opened. The second
+    value is why a plan withholds the damages line when this check did not pass."""
     if ld is None:
-        return None
+        return None, None
     ld = ld.model_copy(deep=True)
-    try:
-        ld.cite = _price_cite(ld.cite, ld.value, ld.unit)
-    except InputError:
+    if not paths.within_manifest(ld.cite.doc):
         ld.cite = _unverified(ld.cite)
-    return ld
+        return ld, recovery.OUTSIDE_MANIFEST
+    try:
+        ld.cite = _price_cite(ld.cite, ld.value, ld.unit, daily=True)
+    except InputError as exc:
+        ld.cite = _unverified(ld.cite)
+        text = str(exc)
+        if text.startswith("damages quote "):
+            return ld, text
+        return ld, "quote not verified"
+    return ld, None
+
+
+_INDEX_ERROR = "lead-time sources could not be indexed"
+
+
+@dataclass
+class _LeadIndex:
+    root: Path
+    rows: list[LeadTimeRow]
+    files: dict[Path, str]
+    digests: set[str]
+    usable: bool = True
+    # R8 page evidence from every indexed PDF: sha256(docs.norm(page)) and the docs.norm page texts.
+    pages: set[str] = field(default_factory=set)
+    texts: list[str] = field(default_factory=list)
+
+    @property
+    def active(self) -> bool:
+        """False only when the folder is absent (§2.5): no rows and no digests means no R8 effect."""
+        return not self.usable or bool(self.rows or self.digests)
+
+
+def _page_print(text: str) -> str:
+    return hashlib.sha256(docs.norm(text).encode("utf-8")).hexdigest()
+
+
+def _lead_index() -> _LeadIndex:
+    folder = settings_config.data_dir() / "leadtime"
+    try:
+        try:
+            folder.lstat()
+        except FileNotFoundError:
+            return _LeadIndex(folder.resolve(), [], {}, set())
+        root = folder.resolve(strict=True)
+        path = resolve_file(root / "table.csv", (".csv",), MAX_SIDE_FILE, within=root)
+        rows = lead_time.parse_table(path.read_text(encoding="utf-8"))
+        files = {}
+        texts: list[str] = []
+        pending = [root]
+        while pending:
+            for entry in pending.pop().iterdir():
+                if entry.suffix.lower() == ".pdf":
+                    pdf = resolve_file(entry, (".pdf",), paths.MAX_UPLOAD, within=root)
+                    files[entry] = docs.sha256(pdf)
+                    # R8: every page, read once per build, so a copy that holds no row quote still matches.
+                    texts.extend(docs.norm(page) for page in docs.load(pdf))
+                elif not entry.is_symlink() and not entry.is_junction() and entry.is_dir():  # never follow a link out
+                    pending.append(entry)
+        texts = [t for t in texts if t]  # an empty page carries no quote and must not match every empty page
+        pages = {hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts}
+        return _LeadIndex(root, rows, files, {r.sha256 for r in rows} | set(files.values()), pages=pages, texts=texts)
+    except (ValueError, OSError, RuntimeError):
+        return _LeadIndex(folder, [], {}, set(), usable=False)
+
+
+_PUBLISHED = "published lead time cannot serve as a supplier quote"
+
+
+def _table_page(index: _LeadIndex, cite: Cite) -> bool:
+    """R8 "table page": any page of a PDF in the digest index or inside data/leadtime, a page that
+    carries a table row's quote, or a page whose normalized text is a page of an indexed PDF (a renamed,
+    re-saved, padded or retyped copy). A quote of 20 or more normalized characters printed on any indexed
+    page is published wherever it is cited. The cite has passed number_cite."""
+    if not index.active:
+        return False
+    q = docs.norm(cite.quote)
+    if len(q) >= 20 and any(q in t for t in index.texts):
+        return True
+    doc = resolve_doc(cite.doc)
+    pdf = docs._pdf_for(doc)
+    if pdf is not None:
+        path = pdf.resolve(strict=True)
+        if path.stat().st_size > paths.MAX_UPLOAD:
+            raise InputError("lead-time quote document is too large to check against published sources")
+        if path.is_relative_to(index.root) or docs.sha256(path) in index.digests:
+            return True
+    elif Path(doc).is_relative_to(index.root):
+        return True
+    page = _load(doc)[1][cite.page - 1]
+    return _page_print(page) in index.pages or any(docs.on_page(r.cite.quote, page) for r in index.rows)
+
+
+def _published_lead(index: _LeadIndex, cite: Cite) -> str | None:
+    """Why a verified DateItem lead-time cite cannot count as a quote (R8), or None when it can."""
+    if not index.usable:
+        return _INDEX_ERROR
+    try:
+        if not _table_page(index, cite):
+            return None
+    except (ValueError, OSError, RuntimeError):
+        return "lead time quote could not be checked against published sources"
+    return f"lead time is a published estimate ({Path(cite.doc).name} p. {cite.page}), not a supplier quote"
+
+
+def _supplier_cite(index: _LeadIndex, cite: Cite, low: float, high: float) -> Cite:
+    if not index.usable:
+        raise InputError(_INDEX_ERROR)
+    if not 0 <= low <= high < float("inf"):
+        raise InputError("invalid supplier lead-time range")
+    # A table row's quote is published, whatever file carries it (cheap text check first).
+    q = docs.norm(cite.quote)
+    if any((t := docs.norm(r.cite.quote)) in q or (len(q) >= 20 and q in t) for r in index.rows):
+        raise InputError(_PUBLISHED)
+    checked = _number_cite(cite, [low, high])
+    if _table_page(index, checked):
+        raise InputError(_PUBLISHED)
+    return checked
+
+
+def _verified_rows(index: _LeadIndex, notes: list[str]) -> list[LeadTimeRow]:
+    if not index.usable:
+        notes.append(_INDEX_ERROR)
+        return []
+    if not index.files:
+        notes.append("source not on this machine")
+    verified = []
+    for row in index.rows:
+        path = index.root / row.cite.doc
+        if path not in index.files:
+            if index.files:
+                notes.append(f"{row.row_id}: source not on this machine")
+            continue
+        if index.files[path] != row.sha256:
+            notes.append(f"{row.row_id}: source digest mismatch")
+            continue
+        try:
+            doc = str(path.resolve(strict=True))
+            cite = _number_cite(row.cite.model_copy(update={"doc": doc}), [row.weeks_min, row.weeks_max])
+            if cite.page != row.cite.page:
+                raise InputError("wrong lead-time page")
+            if row.band_cite:
+                band = verify_cite(row.band_cite.model_copy(update={"doc": doc}))
+                if band.page != row.band_cite.page:
+                    raise InputError("wrong voltage evidence page")
+                row.band_cite = band
+            row.cite, row.sha256_ok = cite, True
+            verified.append(row)
+        except (ValueError, OSError, RuntimeError):
+            notes.append(f"{row.row_id}: source quote not verified")
+    return verified
+
+
+def estimate_lead_time(package: PackageRecord, quote: LeadTime | None = None,
+                       supply: Literal["stock", "custom", "unknown"] = "unknown",
+                       required_on_site: date | None = None, review_days: int = 0,
+                       today: date | None = None) -> LeadTimeRun:
+    inputs = {"package": package, "quote": quote, "supply": supply, "required_on_site": required_on_site,
+              "review_days": review_days, "today": today}
+
+    def action() -> LeadTimeRun:
+        index = _lead_index()
+        notes: list[str] = []
+        record = PackageRecord.model_validate(package).model_copy(deep=True)
+        for name in ("primary_v", "voltage_v", "kva", "dry_type"):
+            value = record.values.get(name)
+            # _packages does not enforce the canonical unit; a driver in another unit is unknown.
+            if value and name in PARAMS[record.type] and value.unit != PARAMS[record.type][name]:
+                record.values[name] = None
+                notes.append(f"{name}: confirm the rating in the required unit")
+        checked, = _packages([record])
+        firm = None
+        if quote and index.usable:
+            try:
+                if not quote.cite:
+                    raise InputError("supplier quote has no citation")
+                cite = _supplier_cite(index, quote.cite, quote.weeks_min, quote.weeks_max)
+                firm = quote.model_copy(update={"cite": cite})
+            except InputError as exc:
+                notes.append(str(exc))
+            except (OSError, ValueError, RuntimeError):
+                notes.append("supplier quote not verified")
+        # A firm quote skips row matching, so table notes would only be noise on it.
+        rows = _verified_rows(index, notes) if firm is None else []
+        est = lead_time.estimate(checked, rows, today or date.today(), firm, supply, notes)
+        item = lead_time.to_date_item(est, required_on_site, review_days) if required_on_site else None
+        return LeadTimeRun(estimates=[est], date_items=[item] if item else [], run=RunInfo(tool="estimate_lead_time"))
+
+    return _call("estimate_lead_time", inputs, LeadTimeRun(run=RunInfo(tool="estimate_lead_time")), action)
 
 
 def _save_proof(dest: Path, summary: ProjectSummary, name: str, report: dict) -> None:
@@ -643,6 +990,8 @@ def _scorecard(dest: Path, manifest: Path | None, config: dict, summary: Project
             step["skipped"] = "no labelled set for this project"
         elif not isinstance(config["gold"], str) or not config["gold"].strip():
             step["skipped"] = "labelled folder is missing"
+        elif paths.refused(config["gold"]):  # UNC, device or drive-relative: refused before it is resolved
+            step["skipped"] = "labelled folder outside allowed folders"
         else:
             assert manifest is not None
             gold = (manifest.parent / config["gold"]).resolve()
@@ -728,7 +1077,7 @@ class ProjectSummary(TypedDict):
     results: NotRequired[ProjectResults]
 
 
-type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun
+type ToolResult = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | LeadTimeRun | EquivalentsResult
 
 
 def _attempt[T: ToolResult](empty: T, action: Callable[[], T]) -> T:
@@ -757,10 +1106,18 @@ def _validate_project_manifest(config: dict, uploaded_docs: list[object] | None 
         _manifest_adjustments(bid, f"bid {index}")
 
 
+LOCAL_DISCOVERY = "discovery needs a local manifest"
+LOCAL_GOLD = "labelled scoring needs a local manifest"
+
+
 def validate_manifest(config: object) -> None:
     """Validate a UI manifest, whose document fields have been checked against the project's uploads."""
     if not isinstance(config, dict):
         raise InputError("manifest must be an object")
+    if "equivalents" in config:  # K1 §3.8: until a library can live inside a project's uploads
+        raise InputError(LOCAL_DISCOVERY)
+    if "gold" in config:  # labelled scoring can name the repository's eval/gold; an upload must not
+        raise InputError(LOCAL_GOLD)
     _validate_project_manifest(config, uploaded_docs=manifest_docs(config))
 
 
@@ -788,6 +1145,21 @@ def _claim_folder(dest: Path) -> Path:
             claim.unlink(missing_ok=True)  # left by a crashed run
     raise InputError(f"another run is writing to this output folder; wait for it or choose another folder "
                      f"(a crashed run's claim, {RUN_CLAIM}, expires after {RUN_CLAIM_STALE_SECONDS // 3600} h)")
+
+
+def _library_within(library: str, root: Path) -> Path:
+    """The equivalents library: a folder strictly beneath the manifest's folder after links are resolved.
+    manifest.library_path has already refused drives, roots, UNC and parent steps on the spelling."""
+    base = root.resolve()
+    try:
+        folder = (base / library).resolve()
+    except (OSError, ValueError):
+        raise InputError("folder not found") from None
+    if folder == base or not folder.is_relative_to(base):
+        raise InputError("folder outside allowed folders")
+    if not folder.is_dir():
+        raise InputError("folder not found")
+    return folder
 
 
 class _Project:
@@ -1135,6 +1507,28 @@ class _Project:
             (self.dest / "changes.json").write_text(_json(self.combined), encoding="utf-8")
             self.summary["paths"].append(str(self.dest / "changes.json"))
 
+    def equivalents(self) -> None:
+        """Discovery (K1 §3.8): check each library sheet as if it were the package's submittal, against the
+        other current packages. Reads project state and writes none; saved as equivalents.json."""
+        if "equivalents" not in self.config:
+            return
+        assert self.manifest is not None
+        name, library = self.config["equivalents"]["package"], self.config["equivalents"]["library"]
+        if not self.requirements.get(name):
+            self.skip("equivalents", "find_equivalents", f"no requirements for package {name}")
+            return
+        try:
+            folder = _library_within(library, self.manifest.parent)
+        except InputError as exc:
+            self.skip("equivalents", "find_equivalents", str(exc))
+            return
+        self.save("equivalents", find_equivalents(
+            self.requirements[name], str(folder), name, self.definitions[name]["type"],
+            connected=[p for p in self.packages if p.package != name], links=self.links,
+            series_forbidden=self.config.get("series_forbidden", False), iec=self.config.get("iec", False),
+            # Relative to the manifest folder: resolved by the paths.folder context run_project holds.
+            exclude_docs=discovery.incumbent_docs(self.config, name)))
+
     def spec_revision_gaps(self, name: str, doc: str, revision: ChangeResult) -> list[str]:
         """Turn substantive spec edits into review items for bids checked against the original issue."""
         doc_name = docs.doc_name(doc)
@@ -1267,6 +1661,7 @@ class _Project:
             return date_consequence(items, self.today)
 
         offers = [manifest_offer(row) for row in self.config["offers"]]
+        escaped = _offer_escapes(self.config["offers"])
         ld = manifest_ld(self.config["ld_per_day"]) if "ld_per_day" in self.config else None
         packages = {item.item: item.package or item.item for item in items}
         evidence: recovery.OfferEvidence = {}
@@ -1280,7 +1675,7 @@ class _Project:
                              iec=self.config.get("iec", False), project=self.config.get("project", "")))
 
         for n, offer in enumerate(offers, 1):
-            if offer.kind != "substitute":
+            if offer.kind != "substitute" or n in escaped:
                 continue
             evidence[n] = ([], [])
             package = packages[offer.item]
@@ -1345,8 +1740,12 @@ class _Project:
                                 f"{key} is not screened; compare them by hand")
             return ""
 
-        return date_consequence(items, self.today, offers, ld_per_day=ld,
-                                offer_evidence=evidence, joint_check=joint)
+        token = paths.manifest_escapes.set(escaped)
+        try:
+            return date_consequence(items, self.today, offers, ld_per_day=ld,
+                                    offer_evidence=evidence, joint_check=joint)
+        finally:
+            paths.manifest_escapes.reset(token)
 
     def date_item(self, entry: dict[str, Any]) -> DateItem:
         """One dates entry with verified quotes and its package's open findings. The run's own latest
@@ -1414,6 +1813,8 @@ class _Project:
     def prepare(self, manifest_path: str | Path, out_dir: str | Path, *, require_allowed_manifest: bool = False) -> None:
         """Validate the manifest before any project document is read."""
         dest = resolve_out_dir(out_dir)
+        if require_allowed_manifest and paths.refused(manifest_path):  # before resolve() can open it
+            raise InputError("manifest outside allowed folders")
         self.manifest = Path(manifest_path).resolve()
         if require_allowed_manifest and not inside(self.manifest, input_roots()):
             raise InputError("manifest outside allowed folders")
@@ -1493,7 +1894,7 @@ def _run_reference(folder: Path) -> str | None:
 
 
 def _resolve_saved_run(run: str) -> Path | None:
-    if not isinstance(run, str) or not run.strip() or docs.foreign_absolute(run) or Path(run).is_absolute():
+    if not isinstance(run, str) or not run.strip() or paths.refused(run) or Path(run).is_absolute():
         return None
     root = _runs_root()
     folder = (root / run).resolve()
@@ -1552,6 +1953,7 @@ def run_project(manifest_path: str | Path, out_dir: str | Path, *, require_allow
         project.packages_step()
         project.interfaces()
         project.changes()
+        project.equivalents()
         project.bids()
         project.dates()
     except Exception as exc:
@@ -1604,7 +2006,7 @@ def list_documents(folder: str) -> DocumentList:
     """The PDFs in one allowed folder, so an agent can map "the supplier's data sheet" to a file.
     Never raises: an unreadable PDF is listed with 0 pages and the reason as its title."""
     def action() -> _Listing:
-        if not isinstance(folder, str) or not folder.strip() or docs.foreign_absolute(folder):
+        if not isinstance(folder, str) or not folder.strip() or paths.refused(folder):
             raise InputError("folder outside allowed folders")
         try:
             path = Path(folder)

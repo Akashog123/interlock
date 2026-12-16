@@ -7,6 +7,9 @@ export const ruleIds = ['fault_duty', 'voltage_match', 'secondary_protection', '
 export const packageTypes = ['transformer', 'switchboard', 'switchgear', 'panelboard', 'ups', 'chiller', 'feeder', 'generator', 'utility', 'ats', 'other'] as const
 export type PackageType = typeof packageTypes[number]
 export const dateStates = ['on_track', 'at_risk', 'past_order_by'] as const
+export const equivalentStates = ['supported', 'needs_human', 'falls_short'] as const
+export type EquivalentState = typeof equivalentStates[number]
+export const equivalentVerdicts = ['equivalent_found', 'no_verified_equivalent'] as const
 export interface Cite { doc: string; page: number; quote: string; verified: boolean }
 export interface Evidence extends Cite { value: string | null; unit: string | null }
 export interface Requirement extends Cite {
@@ -59,13 +62,55 @@ export interface ChangeResult extends Output {
 }
 export interface LedgerRow { bidder: string; currency: string; base: number | null; firm: number; estimate: number; unknown_items: string[]; allowances: string[]; known_total: number | null; notes: string[]; converted_total?: number | null }
 export interface Award { state: 'recommend' | 'needs_human'; bidder: string | null; reasons: string[]; open_items: string[]; confidence: number; ledger?: LedgerRow[]; questions?: string[] }
+export type RecoveryKind = 'expedite' | 'substitute' | 'resequence' | 'air_freight'
+export type RecoveryParty = 'supplier' | 'engineer' | 'buyer'
+/** An offer the buyer already holds. The saved plan stores picks, not these objects (`schema.py` RecoveryOffer). */
+export interface RecoveryOffer {
+  item: string; kind: RecoveryKind; party: RecoveryParty
+  lead_time_weeks_min: number; lead_time_weeks_max: number; lead_time_cite: Cite
+  premium?: number | null; currency?: string | null; premium_cite?: Cite | null
+  approved_by?: string | null; approved_on?: string | null
+  valid_until?: string | null; valid_cite?: Cite | null
+  substitute_findings?: string[]; substitute_screens?: string[]
+}
+/** Cheapest supplied offers that bring late items back on time. `picks` are `<item>: <kind> offer <n>`. */
+export interface RecoveryPlan {
+  state: 'firm' | 'needs_human'
+  picks: string[]
+  total_premium: number | null
+  currency: string | null
+  lines: string[]
+  open_items: string[]
+  confidence: number
+}
 export interface DateResult {
   item: string; order_by_earliest: string; order_by_latest: string; spare_days_min: number; spare_days_max: number
   state: typeof dateStates[number]; calc: string; confidence?: number | null
   approve_by?: string | null; submit_by?: string | null; cycles?: number; drivers?: string[]; action?: string; rank?: number | null
 }
 export interface LevelResult extends Output { rows: { requirement_id: string; cells: { bidder: string; finding: Finding }[]; shared_gap: boolean }[]; award: Award | null; delivery?: DateResult[] }
-export interface DateRun extends Output { results: DateResult[] }
+export interface DateRun extends Output { results: DateResult[]; recovery?: RecoveryPlan | null }
+/** One parsed schedule.csv row. `row` is the spreadsheet row (the header is row 1, so the first record is row 2). Activity is stored raw. */
+export interface ScheduleRow { row: number; activity: string; need_by: string; item: string }
+export interface ScheduleStep { rows: ScheduleRow[] }
+/** One open finding or non-PASS screen on a library sheet (`schema.py` OpenRow). */
+export interface OpenRow {
+  kind: 'finding' | 'screen'; ref: string; state: string; reason: string
+  confidence: number | null; cite: Cite | null
+}
+/** One library sheet judged on its own check and its own screens (`schema.py` EquivalentCandidate). */
+export interface EquivalentCandidate {
+  id: string; doc: string; manufacturer: string; model: string; sample: boolean
+  state: EquivalentState; rank: number | null; open_rows: number; unchecked_rows: number
+  rows: OpenRow[]; gate: string; blockers: string[]; warnings: string[]
+  package: PackageRecord | null; screens: InterfaceResult[]; confidence: number; error: string | null
+}
+/** find_equivalents (`schema.py` EquivalentsResult). A supported sheet is a candidate, not an approval. */
+export interface EquivalentsResult extends Output {
+  package: string; package_type: PackageType; library: string
+  verdict: typeof equivalentVerdicts[number]
+  candidates: EquivalentCandidate[]; skipped: string[]; needs_human: string[]
+}
 export interface Reverify {
   total: number; found: number; summary: string
   failures: { file: string; location: string; doc?: string | null; page?: number | null; reason: string }[]
@@ -84,7 +129,9 @@ export interface Scorecard {
   reliability?: { count: number; uncalibrated: boolean; buckets: { band: string; count: number; accuracy: number | null; mean_confidence: number | null; within_target: boolean | null }[] }
 }
 export type ToolStep = ExtractResult | SubmittalResult | InterfaceRun | ChangeResult | LevelResult | DateRun | Bid[]
-export type Step = ToolStep | Reverify | Scorecard
+export type Step = ToolStep | Reverify | Scorecard | ScheduleStep | EquivalentsResult
+/** A3a substitute evidence: recovery_sub_<n>_check, recovery_sub_<n>_interfaces, recovery_joint_interfaces. */
+export const recoveryStepKey = (key: string) => /^recovery_sub_\d+_check$/.test(key) || /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
 export interface Review { key: string; decision: 'accept' | 'override' | 'resolve' | 'reopen'; note: string; reviewer: string; time: string }
 export interface StepIssue { step: string; tool?: string; error?: string; skipped?: boolean | string; reason?: string }
 export interface RevisionSource { old: string; new: string; package?: string | null }

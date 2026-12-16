@@ -1,5 +1,5 @@
 /** Owns validation of untrusted API payloads before they reach screens. */
-import { verdicts, ruleIds, interfaceStates, dateStates } from '../domain/types.ts'
+import { verdicts, ruleIds, interfaceStates, dateStates, packageTypes, equivalentStates, equivalentVerdicts } from '../domain/types.ts'
 export const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 export const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
 const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string')
@@ -38,6 +38,63 @@ const dateResult = (row: unknown) => object(row) && typeof row.item === 'string'
 const leadTime = (value: unknown) => value == null || (object(value) && finite(value.weeks_min) && finite(value.weeks_max)
   && Number(value.weeks_min) >= 0 && Number(value.weeks_max) >= Number(value.weeks_min)
   && ['approval', 'order', 'unknown'].includes(String(value.basis)) && (value.cite == null || cite(value.cite)))
+export { recoveryStepKey } from '../domain/types.ts'
+const recoveryCheck = (key: string) => /^recovery_sub_\d+_check$/.test(key)
+const recoveryInterfaces = (key: string) => /^recovery_sub_\d+_interfaces$/.test(key) || key === 'recovery_joint_interfaces'
+/** String enum member. Unlike a String() coercion, a one-element array is not a member. */
+const literal = (list: readonly string[], value: unknown) => typeof value === 'string' && list.includes(value)
+const packageValue = (value: unknown) => value == null || (object(value) && finite(value.value) && typeof value.unit === 'string' && cite(value.cite) && fraction(value.confidence))
+const equivalentPackage = (value: unknown) => value == null || (object(value) && typeof value.package === 'string' && literal(packageTypes, value.type) && typeof value.doc === 'string' && typeof value.supplier_doc === 'boolean' && object(value.values) && Object.values(value.values).every(packageValue))
+const equivalentScreen = (value: unknown) => object(value) && literal(ruleIds, value.rule) && literal(interfaceStates, value.state) && interfaceResult(value) && fraction(value.confidence)
+const openRow = (value: unknown) => object(value) && (value.kind === 'finding' || value.kind === 'screen') && typeof value.ref === 'string' && typeof value.state === 'string' && typeof value.reason === 'string' && (value.confidence == null || fraction(value.confidence)) && (value.cite == null || cite(value.cite))
+/** discovery.evaluate sets supported only with no error, an empty gate, no blockers, no unchecked rows, and every screen PASS with nothing needed. */
+function supportedCandidate(value: unknown): boolean {
+  if (!object(value)) return false
+  if (value.state !== 'supported') return true
+  const screens = value.screens
+  if (value.error != null || value.gate !== '' || !Array.isArray(value.blockers) || value.blockers.length > 0 || value.unchecked_rows !== 0) return false
+  // discovery.evaluate also leaves a supported sheet with no open or listed rows, no warnings, a package
+  // record, and a confidence no higher than any of its screens (it takes the minimum).
+  if (value.open_rows !== 0 || !Array.isArray(value.rows) || value.rows.length > 0 || !Array.isArray(value.warnings) || value.warnings.length > 0 || !object(value.package)) return false
+  const confidence = value.confidence
+  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0 && screen.confidence === 0.9 /* CONFIDENCE.screen_pass */ && typeof confidence === 'number' && confidence <= screen.confidence)
+}
+/** discovery.rank: supported, needs_human, falls_short; then fewer open rows; then id. Ranks run 1..n in that order. */
+const stateOrder: Record<string, number> = { supported: 0, needs_human: 1, falls_short: 2 }
+function ranked(candidates: unknown[]): boolean {
+  return candidates.every((candidate, index) => {
+    if (!object(candidate) || candidate.rank !== index + 1) return false
+    if (index === 0) return true
+    const before = candidates[index - 1] as Record<string, unknown>
+    const order = [stateOrder[String(before.state)], Number(before.open_rows), String(before.id)]
+    const here = [stateOrder[String(candidate.state)], Number(candidate.open_rows), String(candidate.id)]
+    return order[0] < here[0] || (order[0] === here[0] && (order[1] < here[1] || (order[1] === here[1] && String(order[2]) <= String(here[2]))))
+  })
+}
+const equivalentCandidate = (value: unknown) => object(value) && typeof value.id === 'string' && typeof value.doc === 'string' && typeof value.manufacturer === 'string' && typeof value.model === 'string' && typeof value.sample === 'boolean' && literal(equivalentStates, value.state) && (value.rank == null || (finite(value.rank) && Number.isInteger(value.rank))) && count(value.open_rows) && count(value.unchecked_rows) && rows(value.rows, openRow) && typeof value.gate === 'string' && strings(value.blockers) && strings(value.warnings) && equivalentPackage(value.package) && rows(value.screens, equivalentScreen) && fraction(value.confidence) && (value.error == null || typeof value.error === 'string') && supportedCandidate(value)
+/** service.py: verdict is equivalent_found iff at least one candidate is supported. */
+function equivalents(value: Record<string, unknown>): boolean {
+  const run = value.run
+  if (typeof value.package !== 'string' || !literal(packageTypes, value.package_type) || typeof value.library !== 'string' || !literal(equivalentVerdicts, value.verdict)) return false
+  if (!rows(value.candidates, equivalentCandidate) || !strings(value.skipped) || !strings(value.needs_human) || !(value.error == null || typeof value.error === 'string')) return false
+  if (!object(run) || !count(run.input_tokens) || !count(run.output_tokens) || !finite(run.cost_usd) || !finite(run.seconds) || !count(run.cache_hits) || (run.cost_known !== undefined && typeof run.cost_known !== 'boolean')) return false
+  // service.find_equivalents stops at discovery.MAX_CANDIDATES (12).
+  if (!Array.isArray(value.candidates) || value.candidates.length > 12 || !ranked(value.candidates)) return false
+  // service.find_equivalents returns no candidates with an error; load_library rejects repeated ids.
+  if (value.error != null && value.candidates.length > 0) return false
+  if (new Set(value.candidates.map(candidate => object(candidate) ? candidate.id : null)).size !== value.candidates.length) return false
+  // A supported sheet was evaluated as the run's package: its record is that package, at least NEEDS_HUMAN_BELOW
+  // (0.70) sure, and every screen it passed names that package as an end or an input (discovery.applicable).
+  const target = value.package
+  const applies = (screen: unknown) => object(screen) && (screen.from_package === target || screen.to_package === target
+    || (Array.isArray(screen.inputs) && screen.inputs.some(input => object(input) && input.package === target)))
+  if (value.candidates.some(candidate => object(candidate) && candidate.state === 'supported' && (
+    !object(candidate.package) || candidate.package.type !== value.package_type || candidate.package.package !== target
+    || typeof candidate.confidence !== 'number' || candidate.confidence < 0.7
+    || !Array.isArray(candidate.screens) || !candidate.screens.every(applies)))) return false
+  const supported = value.candidates.some(candidate => object(candidate) && candidate.state === 'supported')
+  return (value.verdict === 'equivalent_found') === supported
+}
 export function validStep(key: string, value: unknown): boolean {
   if (key === 'bids') return rows(value, row => object(row) && typeof row.bidder === 'string' && typeof row.doc === 'string' && leadTime(row.lead_time) && rows(row.qualifications, cite) && (row.price == null || (object(row.price) && finite(row.price.value) && typeof row.price.unit === 'string' && cite(row.price.cite))))
   if (!object(value)) return false
@@ -46,10 +103,11 @@ export function validStep(key: string, value: unknown): boolean {
   if (typeof value.error === 'string' && value.error.trim()) return true
   if (!object(value.run) || typeof value.run.tool !== 'string' || (value.run.cost_known !== undefined && typeof value.run.cost_known !== 'boolean')) return false
   if (key === 'extract') return rows(value.requirements, row => cite(row) && object(row) && typeof row.id === 'string' && typeof row.parameter === 'string' && (row.confidence == null || fraction(row.confidence))) && object(value.coverage) && finite(value.coverage.units) && finite(value.coverage.accounted) && strings(value.needs_human) && typeof value.doc === 'string'
-  if (key.startsWith('package_') || key.startsWith('submittal_')) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
+  if (key.startsWith('package_') || key.startsWith('submittal_') || recoveryCheck(key)) return typeof value.doc === 'string' && rows(value.findings, finding) && strings(value.needs_human) && packageRecord(value.package)
   if (key.startsWith('changes')) return (value.study_update_request == null || typeof value.study_update_request === 'string') && typeof value.same_document === 'boolean' && typeof value.addendum_like === 'boolean' && changes(value.changes) && rows(value.repointed, row => object(row) && typeof row.id === 'string' && Number.isInteger(row.old_page) && (row.new_page === null || Number.isInteger(row.new_page)) && ['unchanged', 'moved', 'stale', 'removed'].includes(String(row.status))) && rows(value.rerun, interfaceResult) && strings(value.untouched) && strings(value.needs_human)
-  if (key === 'interfaces' || key === 'interfaces_current') return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
+  if (key === 'interfaces' || key === 'interfaces_current' || recoveryInterfaces(key)) return rows(value.results, interfaceResult) && (value.study_update_request == null || typeof value.study_update_request === 'string')
   if (key === 'dates') return rows(value.results, dateResult)
   if (key === 'level') return (value.delivery === undefined || rows(value.delivery, dateResult)) && rows(value.rows, row => object(row) && typeof row.requirement_id === 'string' && typeof row.shared_gap === 'boolean' && rows(row.cells, cell => object(cell) && typeof cell.bidder === 'string' && finding(cell.finding))) && (value.award == null || (object(value.award) && ['recommend', 'needs_human'].includes(String(value.award.state)) && finite(value.award.confidence) && (value.award.bidder == null || typeof value.award.bidder === 'string') && strings(value.award.reasons) && strings(value.award.open_items) && (value.award.questions == null || strings(value.award.questions))))
+  if (key === 'equivalents') return equivalents(value)
   return false
 }

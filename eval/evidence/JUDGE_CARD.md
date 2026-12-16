@@ -18,6 +18,10 @@ grader credited a row that truly complies to the label for the whole clause. Rea
 exceed the wall-clock times in that table. The vre_gen final folder replayed answers recorded the same day (USD 0.58),
 so it shows USD 0.
 
+Quote counts use today's re-check. Since 16 Dec it reads "±5%" as -5 to 5 and a printed VAC as V, so three counts are above those first published:
+ups_wpg 149 and 186 became 158 and 195, ats_osu 138 became 139. It also reads "±a to b" as a span, which it refuses.
+The quotes it still refuses are listed in [README.md](README.md).
+
 ## ups_wpg (blind)
 
 | Measure | First run | Post-fix |
@@ -29,7 +33,7 @@ so it shows USD 0.
 | Dangerous errors (cleared when not met or unclear) | 2 | 3 |
 | Compliant rows cleared | 19/37 (51.4%) | 16/38 (42.1%) |
 | Reviewer items | 193 | 248 |
-| Quotes re-found | 149 of 164 quotes re-found | 186 of 200 quotes re-found |
+| Quotes re-found | 158 of 164 quotes re-found | 195 of 200 quotes re-found |
 | USD | 0.194 | 0.221 |
 | Seconds | 195.8 | 211.1 |
 
@@ -48,7 +52,7 @@ Post-fix strict recall by scope: equipment 63.1%; execution 100.0%
 | Dangerous errors (cleared when not met or unclear) | 0 | 1 |
 | Compliant rows cleared | 5/48 (10.4%) | 14/47 (29.8%) |
 | Reviewer items | 241 | 305 |
-| Quotes re-found | 138 of 140 quotes re-found | 166 of 166 quotes re-found |
+| Quotes re-found | 139 of 140 quotes re-found | 166 of 166 quotes re-found |
 | USD | 0.409 | 0.496 |
 | Seconds | 279.8 | 343.8 |
 

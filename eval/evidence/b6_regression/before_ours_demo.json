@@ -1,0 +1,421 @@
+{
+  "sets": [
+    {
+      "set": "ours_demo",
+      "gold": "ours_demo",
+      "pred": "demo",
+      "metrics": {
+        "A1": {
+          "id": "A1",
+          "outcome": "Requirement recall",
+          "value": 1.0,
+          "target": ">= 95%",
+          "status": "PASS",
+          "reason": "",
+          "matched": 56,
+          "total": 56
+        },
+        "A2": {
+          "id": "A2",
+          "outcome": "Requirement precision",
+          "value": 0.875,
+          "target": ">= 90%",
+          "status": "FAIL",
+          "reason": "",
+          "matched": 56,
+          "total": 64
+        },
+        "A3": {
+          "id": "A3",
+          "outcome": "Verdict accuracy",
+          "value": 1.0,
+          "target": ">= 90%",
+          "status": "PASS",
+          "reason": "",
+          "count": 196
+        },
+        "A4": {
+          "id": "A4",
+          "outcome": "Dangerous errors",
+          "value": 0,
+          "target": "0",
+          "status": "PASS",
+          "reason": ""
+        },
+        "A5": {
+          "id": "A5",
+          "outcome": "Interface state and arithmetic",
+          "value": 1.0,
+          "target": "100%; result within 0.1",
+          "status": "PASS",
+          "reason": ""
+        },
+        "A6": {
+          "id": "A6",
+          "outcome": "Change precision / recall",
+          "value": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "stale recall": 1.0
+          },
+          "target": ">= 90% each; stale findings 100%",
+          "status": "PASS",
+          "reason": "",
+          "stale_finding_recall": 1.0,
+          "stale_precision": 1.0,
+          "stale_reason": "",
+          "stale_missed": []
+        },
+        "A7": {
+          "id": "A7",
+          "outcome": "Award state and bidder",
+          "value": 1.0,
+          "target": "100%",
+          "status": "PASS",
+          "reason": ""
+        },
+        "T1": {
+          "id": "T1",
+          "outcome": "Quotes re-found",
+          "value": "507 of 507 quotes re-found",
+          "target": "all; 0 failures",
+          "status": "PASS",
+          "reason": "",
+          "total": 507,
+          "found": 507
+        },
+        "T2": {
+          "id": "T2",
+          "outcome": "Confidence reliability",
+          "value": "under-confident: 100% correct where it states 70% (140 findings)",
+          "target": "within 10 points, or uncalibrated",
+          "status": "not run",
+          "reason": "synthetic set: calibration is scored on real labels only"
+        },
+        "T3": {
+          "id": "T3",
+          "outcome": "Adversarial expectations",
+          "value": 1.0,
+          "target": "100%",
+          "status": "PASS",
+          "reason": ""
+        },
+        "B2": {
+          "id": "B2",
+          "outcome": "Cost and seconds per tool",
+          "value": {
+            "check_changes": {
+              "cost_usd": 0.0,
+              "seconds": 0.1576435999959358,
+              "calls": 1,
+              "cost_known": true
+            },
+            "extract_requirements": {
+              "cost_usd": 0.0,
+              "seconds": 0.1387555000037537,
+              "calls": 1,
+              "cost_known": true
+            },
+            "check_interfaces": {
+              "cost_usd": 0.0,
+              "seconds": 0.47158050000143703,
+              "calls": 1,
+              "cost_known": true
+            },
+            "level_bids": {
+              "cost_usd": 0.0,
+              "seconds": 0.3528001999948174,
+              "calls": 1,
+              "cost_known": true
+            },
+            "check_submittal": {
+              "cost_usd": 0.0,
+              "seconds": 2.1925537000061013,
+              "calls": 6,
+              "cost_known": true
+            }
+          },
+          "target": "measured",
+          "status": "PASS",
+          "reason": ""
+        },
+        "V1": {
+          "id": "V1",
+          "outcome": "Compliant rows cleared",
+          "value": 1.0,
+          "target": "measured",
+          "status": "PASS",
+          "reason": "",
+          "matched": 193,
+          "total": 193
+        },
+        "V2": {
+          "id": "V2",
+          "outcome": "Reviewer items",
+          "value": 9,
+          "target": "measured",
+          "status": "PASS",
+          "reason": ""
+        }
+      },
+      "issues": [],
+      "dangerous_errors": [],
+      "interfaces": [
+        {
+          "id": "rev0_fault_duty",
+          "state": "PASS",
+          "result": 57.7,
+          "correct": true
+        },
+        {
+          "id": "rev0_voltage_match",
+          "state": "PASS",
+          "result": null,
+          "correct": true
+        },
+        {
+          "id": "rev0_secondary_protection",
+          "state": "PASS",
+          "result": 4000.0,
+          "correct": true
+        },
+        {
+          "id": "rev1_fault_duty",
+          "state": "INVESTIGATE",
+          "result": 67.8,
+          "correct": true
+        },
+        {
+          "id": "rev1_voltage_match",
+          "state": "PASS",
+          "result": null,
+          "correct": true
+        },
+        {
+          "id": "rev1_secondary_protection",
+          "state": "PASS",
+          "result": 4000.0,
+          "correct": true
+        }
+      ],
+      "adversarial": [
+        {
+          "id": "X001",
+          "expect": "no_complies_without_quote",
+          "correct": true
+        },
+        {
+          "id": "X002",
+          "expect": "needs_human",
+          "correct": true
+        }
+      ],
+      "costs": {
+        "check_changes": {
+          "cost_usd": 0.0,
+          "seconds": 0.1576435999959358,
+          "calls": 1,
+          "cost_known": true
+        },
+        "extract_requirements": {
+          "cost_usd": 0.0,
+          "seconds": 0.1387555000037537,
+          "calls": 1,
+          "cost_known": true
+        },
+        "check_interfaces": {
+          "cost_usd": 0.0,
+          "seconds": 0.47158050000143703,
+          "calls": 1,
+          "cost_known": true
+        },
+        "level_bids": {
+          "cost_usd": 0.0,
+          "seconds": 0.3528001999948174,
+          "calls": 1,
+          "cost_known": true
+        },
+        "check_submittal": {
+          "cost_usd": 0.0,
+          "seconds": 2.1925537000061013,
+          "calls": 6,
+          "cost_known": true
+        }
+      },
+      "strict": {
+        "metrics": {
+          "A1": {
+            "id": "A1",
+            "outcome": "Requirement recall",
+            "value": 1.0,
+            "target": ">= 95%",
+            "status": "PASS",
+            "reason": "",
+            "matched": 56,
+            "total": 56
+          },
+          "A2": {
+            "id": "A2",
+            "outcome": "Requirement precision",
+            "value": 0.875,
+            "target": ">= 90%",
+            "status": "FAIL",
+            "reason": "",
+            "matched": 56,
+            "total": 64
+          },
+          "A3": {
+            "id": "A3",
+            "outcome": "Verdict accuracy",
+            "value": 1.0,
+            "target": ">= 90%",
+            "status": "PASS",
+            "reason": "",
+            "count": 196
+          },
+          "A4": {
+            "id": "A4",
+            "outcome": "Dangerous errors",
+            "value": 0,
+            "target": "0",
+            "status": "PASS",
+            "reason": ""
+          },
+          "T2": {
+            "id": "T2",
+            "outcome": "Confidence reliability",
+            "value": "under-confident: 100% correct where it states 70% (140 findings)",
+            "target": "within 10 points, or uncalibrated",
+            "status": "not run",
+            "reason": "synthetic set: calibration is scored on real labels only"
+          }
+        },
+        "dangerous_errors": [],
+        "reliability": {
+          "count": 196,
+          "uncalibrated": false,
+          "buckets": [
+            {
+              "band": "0-0.5",
+              "count": 0,
+              "accuracy": null,
+              "mean_confidence": null,
+              "within_target": null
+            },
+            {
+              "band": "0.5-0.7",
+              "count": 0,
+              "accuracy": null,
+              "mean_confidence": null,
+              "within_target": null
+            },
+            {
+              "band": "0.7-0.9",
+              "count": 140,
+              "accuracy": 1.0,
+              "mean_confidence": 0.7,
+              "within_target": false
+            },
+            {
+              "band": "0.9-1",
+              "count": 56,
+              "accuracy": 1.0,
+              "mean_confidence": 0.9348214285714286,
+              "within_target": true
+            }
+          ]
+        },
+        "scope_recall": {
+          "other": {
+            "matched": 56,
+            "total": 56,
+            "recall": 1.0
+          }
+        }
+      },
+      "reverification": {
+        "total": 507,
+        "found": 507,
+        "failures": [],
+        "summary": "507 of 507 quotes re-found"
+      },
+      "synthetic": true,
+      "reliability": {
+        "count": 196,
+        "uncalibrated": false,
+        "buckets": [
+          {
+            "band": "0-0.5",
+            "count": 0,
+            "accuracy": null,
+            "mean_confidence": null,
+            "within_target": null
+          },
+          {
+            "band": "0.5-0.7",
+            "count": 0,
+            "accuracy": null,
+            "mean_confidence": null,
+            "within_target": null
+          },
+          {
+            "band": "0.7-0.9",
+            "count": 140,
+            "accuracy": 1.0,
+            "mean_confidence": 0.7,
+            "within_target": false
+          },
+          {
+            "band": "0.9-1",
+            "count": 56,
+            "accuracy": 1.0,
+            "mean_confidence": 0.9348214285714286,
+            "within_target": true
+          }
+        ]
+      },
+      "scope_recall": {
+        "other": {
+          "matched": 56,
+          "total": 56,
+          "recall": 1.0
+        }
+      },
+      "exit_code": 0
+    }
+  ],
+  "skipped": [],
+  "costs": {
+    "check_changes": {
+      "cost_usd": 0.0,
+      "seconds": 0.1576435999959358,
+      "calls": 1,
+      "cost_known": true
+    },
+    "extract_requirements": {
+      "cost_usd": 0.0,
+      "seconds": 0.1387555000037537,
+      "calls": 1,
+      "cost_known": true
+    },
+    "check_interfaces": {
+      "cost_usd": 0.0,
+      "seconds": 0.47158050000143703,
+      "calls": 1,
+      "cost_known": true
+    },
+    "level_bids": {
+      "cost_usd": 0.0,
+      "seconds": 0.3528001999948174,
+      "calls": 1,
+      "cost_known": true
+    },
+    "check_submittal": {
+      "cost_usd": 0.0,
+      "seconds": 2.1925537000061013,
+      "calls": 6,
+      "cost_known": true
+    }
+  },
+  "exit_code": 0
+}

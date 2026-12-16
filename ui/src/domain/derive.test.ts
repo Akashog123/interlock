@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileName, interfaceKey, latestInterfaces, latestReview, packages, openItems, projectFinding, studyRequest, verdictCounts, signed, wordDiff, reviewItems, revisions, bidMatrix, priceGroups, toolUsage, runIssues, reasonParts, updatedWords, demoName, errorCount, complianceRows, findingTarget, findingKey, label, runNotes, replayed, runCost, projectName, submittals } from './derive.ts'
-import type { RunData, InterfaceResult, InterfaceRun, ChangeResult, LevelResult } from './types.ts'
+import type { RunData, InterfaceResult, InterfaceRun, ChangeResult, LevelResult, Step, DateRun } from './types.ts'
 import { href, parseRoute } from '../state/router.ts'
 import { changeClassLabel, problemsFirst } from './derive.ts'
 {
@@ -12,7 +12,7 @@ import { changeClassLabel, problemsFirst } from './derive.ts'
   assert.equal(rows[0].id, 1, 'input order is not changed')
 }
 import { scheduleRows, requiredOnSite, scheduleFindings, scheduleScreens, deliveryOptions } from './derive.ts'
-import type { DateRun, DateResult } from './types.ts'
+import type { DateResult } from './types.ts'
 
 for (const [kind, name] of [['layout', 'Layout'], ['value', 'Value'], ['wording', 'Wording']] as const) {
   assert.equal(changeClassLabel({ class: kind, requirement: false }), name)
@@ -33,7 +33,7 @@ for (const row of rows) assert.deepEqual(row.counts, steps[row.step].counts, row
 const revisedFault = (steps.changes_1 as ChangeResult).rerun.find(r => r.rule === 'fault_duty')!.result
 const interfaces = latestInterfaces(run)
 assert.equal(interfaces.length, 4)
-assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'INDETERMINATE', 'protection not stated on a 4000 A 480Y/277 V main')
+assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'PASS', 'MSB-1 states ground-fault protection on the 4000 A main')
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, revisedFault)
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.state, 'INVESTIGATE')
 assert.match(interfaces.find(r => r.rule === 'fault_duty')?.revision ?? '', /rev1_substitution.pdf/)
@@ -46,7 +46,7 @@ const parts = Map.groupBy(items, item => item.tool)
 assert.equal(items.length, [...parts.values()].reduce((sum, part) => sum + part.length, 0))
 assert.ok(items.some(item => item.title.toLowerCase().includes('winding material')))
 assert.deepEqual(new Set(interfaces.map(interfaceKey)), sourceKeys)
-assert.equal(items.length, 10, 'The revised demo has ten open decisions')
+assert.equal(items.length, 11, 'The revised demo has eleven open decisions')
 assert.ok(projectFinding(run).includes('1 interface needs a fault-study update'))
 assert.ok(projectFinding(run).includes('award awaiting review'))
 assert.equal(steps.level.award.state, 'needs_human')
@@ -155,12 +155,14 @@ assert.equal(revisions({ ...run, summary: { ...run.summary, revisions: undefined
 assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'private/new.pdf' }] })[0].old, 'old.pdf')
 const all = reviewItems(run)
 assert.deepEqual(all.map(item => item.key), [
-  'interface:fault_duty:t1->msb1', 'interface:ground_fault:t1->msb1',
+  'interface:fault_duty:t1->msb1',
   'finding:submittal_ours_bid_b:R037', 'finding:submittal_ours_bid_c:R012',
   'finding:submittal_ours_t1_submittal_rev1_substitution:R014', 'dates:t1',
+  `recovery:${encodeURIComponent((steps.dates as DateRun).recovery!.open_items[0])}`,
   ...steps.level.award.open_items.map((note: string) => `award:${encodeURIComponent(note)}`),
   'changes_0:stale:R012', 'changes_1:stale:R014',
-], 'Review order matches interlock.review, including indeterminate screens before deviations')
+  'finding:submittal_ours_msb1_submittal:R046',
+], 'Review order matches interlock.review: fault duty, then deviations, the recovery hold, and R046')
 // One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
 assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
   'reviewItems keys match ui/fixtures/demo_run/open_items.json (written by scripts/refresh_fixture.py)')
@@ -508,7 +510,7 @@ console.log('Derive checks passed: three states, rank, action, stated dates, fin
 // Batch B: extracted display rules preserve their boundary and empty-input cases.
 import { awardText, percent, scoreValue, savedCost, mergeDiffRun, interfaceLabel, stripPrefix,
   selectInterface, worstState, packageRecords, spareDays, itemTarget, coverageText, modelLabel,
-  complianceSelection, bidsOf, levelOf, clock, short, tokens, live, cost } from './derive.ts'
+  complianceSelection, bidsOf, levelOf, clock, short, tokens, live, cost, toolSteps, recoveryEvidence } from './derive.ts'
 import { stamp } from './project.ts'
 import type { Change, ScoreMetric, TraceRecord } from './types.ts'
 assert.equal(awardText('398500 USD; R013: deviates: model reading: deviates; check'), 'USD 398,500; R013 deviates \u00b7 check')
@@ -606,3 +608,194 @@ const beforeAwardItems = reviewItems(mutableRun).length
 assert.ok(reviewItems(mutableRun).length > beforeAwardItems, 'in-place step edits update decision counts')
 assert.equal(itemTarget('ours', { ...all[0], requirement: 'R1', step: undefined, pkg: 'p1' }, 'needs'), href('ours', 'compliance', { step: '', pkg: 'p1', req: 'R1' }))
 assert.equal(itemTarget('ours', { ...all[0], requirement: undefined, step: undefined, key: 'change', tool: 'Changes' }, 'needs'), href('ours', 'changes'))
+
+// Parity with review.review_items for the reviewer's dates fixture: release text, recovery key, owner, priority, fallback.
+const parityOpen = [
+  'Supplier: confirm the substitute for t1 complies (R014, fault_duty:t1->msb1): those verdicts were supplied with the offer, not decided here',
+  'Engineer: please price the expedite for t1 (offer.pdf p1): it meets the date and could cost less than the pick',
+  'Buyer: please confirm a firm price for the air freight for msb1; the plan uses a buyer estimate',
+  'gen: no priced, eligible offer brings it back on time',
+  't1: substitute offer 2: fault_duty:t1->msb1 is INVESTIGATE',
+  'substitutes for t1 and t2 pass alone but not together: fault_duty:t1->msb1 is INVESTIGATE; compare them by hand',
+  'premiums in different currencies (EUR, USD): compare them by hand',
+  'SUPPLIER: upper case prefix',
+  'Supplier : space before colon',
+  ' Supplier: leading space',
+  'Buyer',
+  ':leading colon',
+  "safe set -_.!~*'() and A-Z a-z 0-9",
+  "reserved /?#[]@!$&'()*+,;=% and space",
+  'unicode ü é 日本 😀 \u00a0nbsp',
+  'tab\tnewline\nCR\r end',
+  'Supplier: confirm the substitute for t1 complies (R014, fault_duty:t1->msb1): those verdicts were supplied with the offer, not decided here',
+]
+const parityOwners = ['supplier', 'engineer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer', 'buyer']
+const parityDates = {
+  run: { tool: 'date_consequence' },
+  results: [
+    { item: 't1', order_by_earliest: '2027-01-04', order_by_latest: '2027-02-15', spare_days_min: -10, spare_days_max: 20, state: 'at_risk', calc: 'c', submit_by: '2026-12-20', action: 'submit by 2027-02-15', rank: 1 },
+    { item: 'msb1', order_by_earliest: '2026-10-01', order_by_latest: '2026-11-01', spare_days_min: -60, spare_days_max: -30, state: 'past_order_by', calc: 'c', submit_by: '2026-09-01', action: 'order now', rank: 2 },
+    { item: 'gen', order_by_earliest: '2027-05-01', order_by_latest: '2027-06-01', spare_days_min: 10, spare_days_max: 40, state: 'on_track', calc: 'c', submit_by: '2027-04-01', rank: 3 },
+    { item: 'legacy', order_by_earliest: '2027-01-04', spare_days_min: -10, spare_days_max: 20, state: 'at_risk', calc: 'c', submit_by: '2026-12-21', action: 'old' },
+    { item: 'legacy2', order_by_earliest: '2027-01-04', order_by_latest: '', spare_days_min: -10, spare_days_max: 20, state: 'past_order_by', calc: 'c', submit_by: '2026-12-22', action: 'old2' },
+    { item: 'nothing', order_by_earliest: '2027-01-04', spare_days_min: -10, spare_days_max: 20, state: 'at_risk', calc: 'c', action: 'none' },
+  ],
+  recovery: {
+    state: 'needs_human', picks: ['t1: substitute offer 2', 'msb1: air_freight offer 3'], total_premium: 18500, currency: 'USD',
+    lines: ['Supplier: confirm the 26-week substitute for t1 at USD 18,500 (offer.pdf p1)'],
+    open_items: parityOpen, confidence: 0.4,
+  },
+}
+const parityRun: RunData = { ...empty, steps: { dates: parityDates as DateRun } }
+const parityItems = reviewItems(parityRun)
+const parityDatesItems = parityItems.filter(item => item.tool === 'Dates')
+const parityRecovery = parityItems.filter(item => item.tool === 'Recovery')
+const parityUnique = parityOpen.filter((text, index) => parityOpen.indexOf(text) === index)
+assert.deepEqual(parityDatesItems.map(item => [item.key, item.release_consequence, item.owner, item.priority]), [
+  ['dates:t1', 'submit by 2027-02-15', 'buyer', 2],
+  ['dates:msb1', 'order-by date passed (2026-11-01)', 'buyer', 2],
+  ['dates:legacy', 'order-by 2026-12-21', 'buyer', 2],
+  ['dates:legacy2', 'order-by 2026-12-22', 'buyer', 2],
+  ['dates:nothing', '', 'buyer', 2],
+])
+assert.ok(!parityItems.some(item => item.key === 'dates:gen'), 'on_track has no release line')
+assert.deepEqual(parityRecovery.map(item => item.key), parityUnique.map(text => `recovery:${encodeURIComponent(text)}`))
+assert.equal(parityRecovery.find(item => item.reason.startsWith('safe set'))?.key, "recovery:safe%20set%20-_.!~*'()%20and%20A-Z%20a-z%200-9")
+assert.equal(parityRecovery.find(item => item.reason.startsWith('reserved'))?.key, "recovery:reserved%20%2F%3F%23%5B%5D%40!%24%26'()*%2B%2C%3B%3D%25%20and%20space")
+assert.deepEqual(parityRecovery.map(item => item.owner), parityOwners)
+assert.ok(parityRecovery.every(item => item.priority === 2 && item.release_consequence === '' && item.where === 'Recovery' && item.title === `Recovery: ${item.reason}`))
+assert.equal(parityRecovery.length, parityUnique.length, 'a repeated open item keeps one key')
+assert.ok(parityItems.findIndex(item => item.tool === 'Recovery') > parityItems.findIndex(item => item.key === 'dates:nothing'))
+const firmParity = structuredClone(parityRun)
+const firmRecovery = (firmParity.steps.dates as DateRun).recovery!
+firmRecovery.state = 'firm'
+firmRecovery.open_items = ['Supplier: still written, but the plan is firm']
+assert.deepEqual(reviewItems(firmParity).filter(item => item.key.startsWith('recovery:')), [])
+const messyParity = structuredClone(parityRun)
+;(messyParity.steps.dates as DateRun).recovery!.open_items = ['Supplier: keep this line', 3 as unknown as string, null as unknown as string, '', 'not a party: leftover']
+assert.deepEqual(reviewItems(messyParity).filter(item => item.tool === 'Recovery').map(item => [item.owner, item.key]), [
+  ['supplier', `recovery:${encodeURIComponent('Supplier: keep this line')}`],
+  ['buyer', `recovery:${encodeURIComponent('not a party: leftover')}`],
+])
+const evidenceRun = structuredClone(run)
+const substitute = structuredClone(steps.submittal_ours_t1_submittal_rev0)
+substitute.run.log_id = 'recovery-evidence-only'
+evidenceRun.steps.recovery_sub_2_check = substitute
+evidenceRun.steps.recovery_sub_2_interfaces = steps.interfaces
+evidenceRun.steps.recovery_joint_interfaces = steps.interfaces
+evidenceRun.steps.recovery_sub_9_check = { error: 'This step could not be read. Please retry.' } as unknown as Step
+evidenceRun.summary = { ...evidenceRun.summary, steps: [...(evidenceRun.summary.steps ?? []), { step: 'recovery_sub_2_check', error: 'nope' }] }
+assert.equal(errorCount(evidenceRun.summary, evidenceRun.steps), errorCount(run.summary, run.steps))
+assert.ok(!toolSteps(evidenceRun.steps).some(([key]) => key.startsWith('recovery_')))
+assert.equal(packageRecords(evidenceRun).length, packageRecords(run).length)
+assert.equal(reviewItems(evidenceRun).length, reviewItems(run).length)
+assert.ok(!runIssues(evidenceRun).some(row => row.step.startsWith('recovery_')))
+assert.equal(toolUsage(evidenceRun).find(row => row.tool === 'check_submittal')?.calls, (toolUsage(run).find(row => row.tool === 'check_submittal')?.calls ?? 0) + 1)
+assert.deepEqual(
+  toolUsage(evidenceRun).filter(row => row.tool !== 'check_submittal').map(row => [row.tool, row.calls]),
+  toolUsage(run).filter(row => row.tool !== 'check_submittal').map(row => [row.tool, row.calls]),
+)
+assert.equal(replayed(evidenceRun.summary, evidenceRun.steps), true)
+assert.equal(runCost(evidenceRun.summary, evidenceRun.steps), runCost(run.summary, run.steps))
+;(evidenceRun.steps.dates as DateRun).recovery = {
+  state: 'firm', picks: ['t1: substitute offer 2'], total_premium: null, currency: null, lines: [], open_items: [], confidence: 1,
+}
+// Offer 1 is the fixture's own substitute check (sample_t1_alt_b) and its fault-duty INVESTIGATE screen.
+const recordedRecovery = [
+  'Offer 1 substitute check: sample_t1_alt_b.pdf',
+  'Offer 1 interface check: 4 screens on t1, 1 not PASS',
+]
+assert.deepEqual(recoveryEvidence(run), recordedRecovery)
+assert.deepEqual(recoveryEvidence(evidenceRun), [
+  ...recordedRecovery,
+  'Offer 2 substitute check: ours_t1_submittal_rev0.pdf',
+  'Offer 2 substitute check skipped: nope',
+  'Offer 2 interface check: 4 screens on t1, 0 not PASS',
+  'Offer 9 substitute check failed: This step could not be read. Please retry.',
+  'Joint interface check: 4 screens, 0 not PASS',
+])
+const scopedRun = structuredClone(evidenceRun)
+scopedRun.steps.recovery_sub_2_interfaces = structuredClone(steps.interfaces)
+scopedRun.steps.recovery_joint_interfaces = structuredClone(steps.interfaces)
+const stray = {
+  ...(steps.interfaces as InterfaceRun).results[0],
+  rule: 'generator_ats' as const, from_package: 'gen', to_package: 'ats', state: 'INVESTIGATE' as const, inputs: [],
+}
+;(scopedRun.steps.recovery_sub_2_interfaces as InterfaceRun).results.push(stray)
+;(scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.push(structuredClone(stray))
+assert.equal((scopedRun.steps.recovery_sub_2_interfaces as InterfaceRun).results.length, 5)
+assert.equal((scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.filter(row => row.state !== 'PASS').length, 1)
+assert.deepEqual(recoveryEvidence(scopedRun), recoveryEvidence(evidenceRun), 'an unrelated gen->ats INVESTIGATE row must not count')
+const jointRun = structuredClone(scopedRun)
+const offerFor = (name: string, doc: string) => {
+  const step = structuredClone(steps.submittal_ours_t1_submittal_rev0)
+  step.package = { ...step.package, package: name }
+  step.doc = doc
+  return step
+}
+jointRun.steps.recovery_sub_8_check = offerFor('ats', 'examples/demo/ats_offer.pdf')
+jointRun.steps.recovery_sub_5_check = offerFor('ups', 'examples/demo/ups_offer.pdf')
+const upsOnly = {
+  ...(steps.interfaces as InterfaceRun).results[0],
+  rule: 'ups_bypass' as const, from_package: 'ups', to_package: 'chiller', state: 'INVESTIGATE' as const, inputs: [],
+}
+;(jointRun.steps.recovery_joint_interfaces as InterfaceRun).results.push(upsOnly)
+const jointPlan = (jointRun.steps.dates as DateRun).recovery
+assert.ok(jointPlan)
+jointPlan.picks = ['t1: substitute offer 2', 'ats: substitute offer 8']
+const jointLines = recoveryEvidence(jointRun)
+assert.equal(jointLines.find(line => line.startsWith('Offer 2 interface check')), 'Offer 2 interface check: 4 screens on t1, 0 not PASS')
+assert.equal((jointRun.steps.recovery_joint_interfaces as InterfaceRun).results.length, 6)
+assert.equal(jointLines.find(line => line.startsWith('Joint interface check')), 'Joint interface check: 5 screens, 1 not PASS', 'rows of the unchosen ups package must not count')
+const failedRun = structuredClone(run)
+const failedCheck = structuredClone(steps.submittal_ours_t1_submittal_rev0)
+failedCheck.error = 'check_submittal failed: document unreadable'
+failedRun.steps.recovery_sub_3_check = failedCheck
+assert.deepEqual(recoveryEvidence(failedRun), [
+  ...recordedRecovery,
+  'Offer 3 substitute check failed: check_submittal failed: document unreadable',
+])
+assert.equal(errorCount(failedRun.summary, failedRun.steps), errorCount(run.summary, run.steps))
+assert.equal(reviewItems(failedRun).length, reviewItems(run).length)
+assert.ok(!runIssues(failedRun).some(row => row.step.startsWith('recovery_')))
+const failedInterfaces = structuredClone(run)
+failedInterfaces.steps.recovery_sub_4_interfaces = { error: 'check_interfaces failed: inputs missing' } as unknown as Step
+assert.deepEqual(recoveryEvidence(failedInterfaces), [
+  ...recordedRecovery,
+  'Offer 4 interface check failed: check_interfaces failed: inputs missing',
+])
+assert.equal(errorCount(failedInterfaces.summary, failedInterfaces.steps), errorCount(run.summary, run.steps))
+assert.equal(reviewItems(failedInterfaces).length, reviewItems(run).length)
+assert.ok(!runIssues(failedInterfaces).some(row => row.step.startsWith('recovery_')))
+const skippedRun = structuredClone(run)
+skippedRun.summary = { ...skippedRun.summary, steps: [...(skippedRun.summary.steps ?? []), { step: 'recovery_sub_4_check', tool: 'check_submittal', skipped: "substitute document is the incumbent's submittal or the spec" }, { step: 'recovery_sub_5_check', reason: 'could not verify substitute document identity' }, { step: 'recovery_sub_6_check', error: 'document outside allowed folders' }] }
+assert.deepEqual(recoveryEvidence(skippedRun), [
+  ...recordedRecovery,
+  "Offer 4 substitute check skipped: substitute document is the incumbent's submittal or the spec",
+  'Offer 5 substitute check skipped: could not verify substitute document identity',
+  'Offer 6 substitute check skipped: document outside allowed folders',
+])
+assert.equal(errorCount(skippedRun.summary, skippedRun.steps), errorCount(run.summary, run.steps))
+assert.equal(reviewItems(skippedRun).length, reviewItems(run).length)
+assert.ok(!runIssues(skippedRun).some(row => row.step.startsWith('recovery_')))
+const liveRun = structuredClone(run)
+const fresh = structuredClone(steps.submittal_ours_t1_submittal_rev0)
+fresh.run.log_id = 'fresh-substitute-check'
+fresh.run.cost_usd = 0.2
+fresh.run.cache_hits = 0
+// The fixture already has recovery_sub_1_check. A live call is a further offer, so that step stays.
+liveRun.steps.recovery_sub_10_check = fresh
+assert.equal(replayed(liveRun.summary, liveRun.steps), false, 'A fresh uncached substitute check counts as live')
+assert.equal(runCost(liveRun.summary, liveRun.steps), 'USD 0.000')
+const beforeUsage = toolUsage(run).find(row => row.tool === 'check_submittal')
+const liveUsage = toolUsage(liveRun).find(row => row.tool === 'check_submittal')
+assert.equal(liveUsage?.calls, (beforeUsage?.calls ?? 0) + 1)
+assert.ok(beforeUsage && liveUsage && Math.abs((liveUsage.cost ?? 0) - (beforeUsage.cost ?? 0) - 0.2) < 1e-9)
+assert.equal(errorCount(liveRun.summary, liveRun.steps), errorCount(run.summary, run.steps))
+assert.ok(!runIssues(liveRun).some(row => row.step.startsWith('recovery_')))
+assert.equal(reviewItems(liveRun).length, reviewItems(run).length)
+fresh.run.cost_known = false
+assert.equal(runCost(liveRun.summary, liveRun.steps), 'unknown (price not set)')
+assert.equal(toolUsage(liveRun).find(row => row.tool === 'check_submittal')?.costKnown, false)
+assert.equal(errorCount(liveRun.summary, liveRun.steps), errorCount(run.summary, run.steps))
+console.log('Recovery parity passed: release text, key, owner, priority, fallback, and substitute checks stay off the review queue.')

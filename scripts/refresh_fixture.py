@@ -2,10 +2,11 @@
 
     uv run python scripts/replay_demo.py && uv run python scripts/refresh_fixture.py
 
-Copies runs/demo_replay/*.json into ui/fixtures/demo_run with this machine's folder removed from every
-path, and writes ui/fixtures/demo_run/open_items.json: the keys of every item that needs a person, as
-interlock.review computes them. The UI check (npm run check) compares derive.reviewItems against the same
-file, so the Python and browser definitions of "needs a person" cannot drift apart unnoticed.
+Copies every runs/demo_replay/*.json step into ui/fixtures/demo_run (equivalents.json, schedule.json,
+recovery_sub_*, and the rest) with this machine's folder removed from every path, and writes
+ui/fixtures/demo_run/open_items.json and owners.json from interlock.review. The UI check (npm run check)
+compares derive.reviewItems against the same files, so the Python and browser definitions of "needs a
+person" and who owns each item cannot drift apart unnoticed.
 """
 from __future__ import annotations
 
@@ -33,9 +34,15 @@ def main() -> int:
         steps[path.stem] = json.loads(text)
         (TARGET / path.name).write_text(text, encoding="utf-8")
     steps.pop("summary", None)
-    keys = sorted(item["key"] for item in review.review_items(steps))
+    items = review.review_items(steps)
+    keys = sorted(item["key"] for item in items)
+    # Same map tests/test_review.py and derive.test.ts compare against the shared file.
+    owners = {item["key"]: item["owner"] for item in items}
     (TARGET / "open_items.json").write_text(json.dumps(keys, indent=1) + "\n", encoding="utf-8")
+    (TARGET / "owners.json").write_text(json.dumps(owners, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    copied = sorted(path.name for path in files)
     print(f"{len(files)} files copied to {TARGET.relative_to(ROOT)}; {len(keys)} review items in open_items.json")
+    print("copied:", ", ".join(copied))
     return 0
 
 

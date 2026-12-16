@@ -55,7 +55,7 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp
 
 from interlock import config as settings_config
-from interlock import docs, review, server, service
+from interlock import docs, paths, review, server, service
 from interlock.llm import LLM
 from interlock.manifest import ScheduleError, parse_schedule
 from interlock.manifest import manifest_docs as _manifest_docs
@@ -75,7 +75,7 @@ from interlock.runs import used_by_a_run as _used_by_a_run
 ROOT = settings_config.repo_root()
 DIST = settings_config.ui_dist()
 HIGHLIGHT = (0.114, 0.373, 0.749)  # #1d5fbf, the sheet's one chart hue
-MAX_UPLOAD = 100 * 1024 * 1024  # a 500-page scanned spec is about 60 MB
+MAX_UPLOAD = paths.MAX_UPLOAD  # bound here so tests can lower the upload limit alone
 MAX_PAGES = 2000  # a whole project manual is rarely over 1,500 pages
 MAX_TEXT = 20_000_000  # characters of text layer; bounds memory for a small PDF with huge text streams
 MAX_PREVIEW_PIXELS = 16_000_000  # Limit: about 64 MB of RGB per page preview
@@ -226,6 +226,8 @@ async def start_run(request: Request) -> JSONResponse:
             raise service.InputError("request must be an object")
         name, manifest = str(body.get("name", "")), str(body.get("manifest", ""))
         folder = _run_dir(name)
+        if paths.refused(manifest):  # before the repository join below can rewrite "F:x.json" or resolve() runs
+            raise service.InputError("document outside allowed folders")
         if manifest.endswith(".json") and not Path(manifest).is_absolute():
             manifest = str(ROOT / manifest)  # "examples/demo/project.json" means the repository's copy
         manifest_path = Path(service.resolve_doc(manifest)) if manifest.endswith(".json") else None
@@ -350,6 +352,10 @@ async def start_upload_run(request: Request) -> JSONResponse:
         run_folder = _run_dir(name)
         if not isinstance(manifest, dict):
             raise service.InputError("manifest must be an object")
+        if "equivalents" in manifest:  # K1 §3.8: discovery reads a library folder, which uploads cannot hold
+            raise service.InputError(service.LOCAL_DISCOVERY)
+        if "gold" in manifest:  # labelled scoring can name the repository's eval/gold; an upload must not
+            raise service.InputError(service.LOCAL_GOLD)
         for doc in _manifest_docs(manifest):
             if not isinstance(doc, str) or not _FILE_NAME.fullmatch(doc) or not (folder / doc).is_file():
                 raise service.InputError(f"document {str(doc)[:120]!r} is not an uploaded PDF in this project")
@@ -631,9 +637,13 @@ async def api_not_found(_: Request) -> JSONResponse:
 async def spa(request: Request) -> Response:
     """The built UI; any non-API path returns index.html so client routes reload."""
     rel = request.path_params.get("path", "")
-    target = (DIST / rel).resolve()
-    if rel and target.is_file() and target.is_relative_to(DIST.resolve()):
-        return FileResponse(target)
+    # R9: the path comes from the URL, so a page the user visits can ask for /%5C%5Chost%5Cshare. Refuse it on
+    # its spelling and require a lexical child of DIST before resolve() or is_file() can open an SMB connection.
+    joined = DIST / rel
+    if rel and not paths.refused(rel) and joined.is_relative_to(DIST):
+        target = joined.resolve()
+        if target.is_relative_to(DIST.resolve()) and target.is_file():
+            return FileResponse(target)
     index = DIST / "index.html"
     if index.exists():
         return FileResponse(index)
