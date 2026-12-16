@@ -57,7 +57,7 @@ function supportedCandidate(value: unknown): boolean {
   // record, and a confidence no higher than any of its screens (it takes the minimum).
   if (value.open_rows !== 0 || !Array.isArray(value.rows) || value.rows.length > 0 || !Array.isArray(value.warnings) || value.warnings.length > 0 || !object(value.package)) return false
   const confidence = value.confidence
-  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0 && typeof screen.confidence === 'number' && typeof confidence === 'number' && confidence <= screen.confidence)
+  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0 && screen.confidence === 0.9 /* CONFIDENCE.screen_pass */ && typeof confidence === 'number' && confidence <= screen.confidence)
 }
 /** discovery.rank: supported, needs_human, falls_short; then fewer open rows; then id. Ranks run 1..n in that order. */
 const stateOrder: Record<string, number> = { supported: 0, needs_human: 1, falls_short: 2 }
@@ -78,7 +78,8 @@ function equivalents(value: Record<string, unknown>): boolean {
   if (typeof value.package !== 'string' || !literal(packageTypes, value.package_type) || typeof value.library !== 'string' || !literal(equivalentVerdicts, value.verdict)) return false
   if (!rows(value.candidates, equivalentCandidate) || !strings(value.skipped) || !strings(value.needs_human) || !(value.error == null || typeof value.error === 'string')) return false
   if (!object(run) || !count(run.input_tokens) || !count(run.output_tokens) || !finite(run.cost_usd) || !finite(run.seconds) || !count(run.cache_hits) || (run.cost_known !== undefined && typeof run.cost_known !== 'boolean')) return false
-  if (!Array.isArray(value.candidates) || !ranked(value.candidates)) return false
+  // service.find_equivalents stops at discovery.MAX_CANDIDATES (12).
+  if (!Array.isArray(value.candidates) || value.candidates.length > 12 || !ranked(value.candidates)) return false
   // service.find_equivalents returns no candidates with an error; load_library rejects repeated ids.
   if (value.error != null && value.candidates.length > 0) return false
   if (new Set(value.candidates.map(candidate => object(candidate) ? candidate.id : null)).size !== value.candidates.length) return false
