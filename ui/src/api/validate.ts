@@ -53,7 +53,23 @@ function supportedCandidate(value: unknown): boolean {
   if (value.state !== 'supported') return true
   const screens = value.screens
   if (value.error != null || value.gate !== '' || !Array.isArray(value.blockers) || value.blockers.length > 0 || value.unchecked_rows !== 0) return false
-  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0)
+  // discovery.evaluate also leaves a supported sheet with no open or listed rows, no warnings, a package
+  // record, and a confidence no higher than any of its screens (it takes the minimum).
+  if (value.open_rows !== 0 || !Array.isArray(value.rows) || value.rows.length > 0 || !Array.isArray(value.warnings) || value.warnings.length > 0 || !object(value.package)) return false
+  const confidence = value.confidence
+  return Array.isArray(screens) && screens.length > 0 && screens.every(screen => object(screen) && screen.state === 'PASS' && Array.isArray(screen.needs) && screen.needs.length === 0 && typeof screen.confidence === 'number' && typeof confidence === 'number' && confidence <= screen.confidence)
+}
+/** discovery.rank: supported, needs_human, falls_short; then fewer open rows; then id. Ranks run 1..n in that order. */
+const stateOrder: Record<string, number> = { supported: 0, needs_human: 1, falls_short: 2 }
+function ranked(candidates: unknown[]): boolean {
+  return candidates.every((candidate, index) => {
+    if (!object(candidate) || candidate.rank !== index + 1) return false
+    if (index === 0) return true
+    const before = candidates[index - 1] as Record<string, unknown>
+    const order = [stateOrder[String(before.state)], Number(before.open_rows), String(before.id)]
+    const here = [stateOrder[String(candidate.state)], Number(candidate.open_rows), String(candidate.id)]
+    return order[0] < here[0] || (order[0] === here[0] && (order[1] < here[1] || (order[1] === here[1] && String(order[2]) <= String(here[2]))))
+  })
 }
 const equivalentCandidate = (value: unknown) => object(value) && typeof value.id === 'string' && typeof value.doc === 'string' && typeof value.manufacturer === 'string' && typeof value.model === 'string' && typeof value.sample === 'boolean' && literal(equivalentStates, value.state) && (value.rank == null || (finite(value.rank) && Number.isInteger(value.rank))) && count(value.open_rows) && count(value.unchecked_rows) && rows(value.rows, openRow) && typeof value.gate === 'string' && strings(value.blockers) && strings(value.warnings) && equivalentPackage(value.package) && rows(value.screens, equivalentScreen) && fraction(value.confidence) && (value.error == null || typeof value.error === 'string') && supportedCandidate(value)
 /** service.py: verdict is equivalent_found iff at least one candidate is supported. */
@@ -62,7 +78,9 @@ function equivalents(value: Record<string, unknown>): boolean {
   if (typeof value.package !== 'string' || !literal(packageTypes, value.package_type) || typeof value.library !== 'string' || !literal(equivalentVerdicts, value.verdict)) return false
   if (!rows(value.candidates, equivalentCandidate) || !strings(value.skipped) || !strings(value.needs_human) || !(value.error == null || typeof value.error === 'string')) return false
   if (!object(run) || !count(run.input_tokens) || !count(run.output_tokens) || !finite(run.cost_usd) || !finite(run.seconds) || !count(run.cache_hits) || (run.cost_known !== undefined && typeof run.cost_known !== 'boolean')) return false
-  const supported = Array.isArray(value.candidates) && value.candidates.some(candidate => object(candidate) && candidate.state === 'supported')
+  if (!Array.isArray(value.candidates) || !ranked(value.candidates)) return false
+  if (value.candidates.some(candidate => object(candidate) && candidate.state === 'supported' && (!object(candidate.package) || candidate.package.type !== value.package_type))) return false
+  const supported = value.candidates.some(candidate => object(candidate) && candidate.state === 'supported')
   return (value.verdict === 'equivalent_found') === supported
 }
 export function validStep(key: string, value: unknown): boolean {

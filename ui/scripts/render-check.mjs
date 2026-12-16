@@ -918,6 +918,18 @@ const malformedEquivalents = [
   ['(f) state ["supported"]', step => { step.candidates[0].state = ['supported'] }],
   ['(g) no_verified_equivalent while a supported candidate exists', step => { step.verdict = 'no_verified_equivalent' }],
   ['(h) a screen with needs on a supported candidate', step => { step.candidates[0].screens[0].needs = ['confirm the tap'] }],
+  ['(i) supported with no package', step => { step.candidates[0].package = null }],
+  ['(j) supported with an open row count', step => { step.candidates[0].open_rows = 1 }],
+  ['(k) supported with a listed row', step => { step.candidates[0].rows = [{ kind: 'finding', ref: 'R014', state: 'deviates', reason: 'aluminum windings' }] }],
+  ['(l) supported with a warning', step => { step.candidates[0].warnings = ['impedance_min_pct: not found; confirm the parameter'] }],
+  ['(m) supported above its weakest screen', step => { step.candidates[0].confidence = 1 }],
+  ['(n) supported package of another type', step => { step.candidates[0].package.type = step.package_type === 'switchboard' ? 'transformer' : 'switchboard' }],
+  ['(o) falls_short ranked above supported', step => { step.candidates.reverse() }],
+  ['(p) rank starting at 0', step => { step.candidates.forEach((c, i) => { c.rank = i }) }],
+  ['(q) falls_short edited to supported, warnings kept', step => {
+    const b = step.candidates[1]; b.state = 'supported'; b.gate = ''; b.blockers = []
+    b.screens.forEach(screen => { screen.state = 'PASS'; screen.needs = [] })
+  }],
 ]
 for (const [label, mutate] of malformedEquivalents) {
   const payload = structuredClone(equivalentsPayload)
