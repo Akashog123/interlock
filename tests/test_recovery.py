@@ -130,13 +130,13 @@ def test_expired_offer_is_listed_not_used():
 def test_liquidated_damages_line_only_with_a_verified_clause():
     items, offers, _, _ = scenario({"offers": [{"premium": 10000}]})
     results = dates.date_consequence(items, TODAY)
-    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True))
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day", verified=True))
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld, ld_checked=True)
     # Late by 35 days at the long lead time (spare -35): avoided LD 35 x 500 = 17,500.
     assert ("T1: premium USD 10,000 vs liquidated damages USD 500/day × 35 days avoided = USD 17,500 "
-            "(contract p9)") in plan.lines
+            "(contract p9; a person confirms the clause has no cap, condition or tier)") in plan.lines
     ld.cite.verified = False
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld, ld_checked=True)
     bare = recovery.plan(items, results, TODAY, offers)
     assert not any("vs liquidated damages" in line for line in plan.lines)
     assert "liquidated damages not compared: quote not verified" in plan.lines
@@ -270,14 +270,14 @@ def test_expedite_on_open_findings_keeps_the_pick_and_asks_the_engineer():
     items = [item().model_copy(update={"open_findings": ["R014", "R015"]})]
     offers = [offer({"premium": 10000})]
     results = dates.date_consequence(items, TODAY)
-    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True))
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day", verified=True))
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld, ld_checked=True)
     assert plan.state == "needs_human" and plan.confidence == CONFIDENCE["award_needs_human"]
     assert plan.picks == ["T1: expedite offer 1"] and plan.total_premium == 10000
     assert plan.open_items == [
         "Engineer: clear R014, R015 on T1 before paying for the expedite: the dates assume 1 resubmittal round"]
     assert ("T1: premium USD 10,000 vs liquidated damages USD 500/day × 35 days avoided = USD 17,500 "
-            "(contract p9)") in plan.lines
+            "(contract p9; a person confirms the clause has no cap, condition or tier)") in plan.lines
 
 
 def test_open_findings_use_plural_rounds():
@@ -343,11 +343,11 @@ def test_verified_weekly_quote_prints_no_damages_line():
     results = dates.date_consequence(items, TODAY)
     bare = recovery.plan(items, results, TODAY, offers)
     ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per week", verified=True))
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld, ld_checked=True)
     assert plan.picks
     assert not any("vs liquidated damages" in line for line in plan.lines)
     assert ("liquidated damages not compared: damages quote is not one plain daily rate "
-            "(an amount per day and nothing else): compare by hand") in plan.lines
+            '("Liquidated damages: <amount> per day" and nothing else): compare by hand') in plan.lines
     assert plan.state == bare.state and plan.open_items == bare.open_items and plan.picks == bare.picks
 
 
@@ -355,13 +355,13 @@ def test_damages_not_compared_when_currency_differs_or_the_premium_is_an_estimat
     items, offers, _, _ = scenario({"offers": [{"premium": 10000}]})
     results = dates.date_consequence(items, TODAY)
     bare = recovery.plan(items, results, TODAY, offers)
-    other = PackageValue(value=500, unit="EUR", cite=Cite(doc="contract", page=9, quote="EUR 500 per day", verified=True))
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=other)
+    other = PackageValue(value=500, unit="EUR", cite=Cite(doc="contract", page=9, quote="Liquidated damages: EUR 500 per day", verified=True))
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=other, ld_checked=True)
     assert "liquidated damages not compared: currency differs from the premiums" in plan.lines
     assert not any("vs liquidated damages" in line for line in plan.lines)
     assert plan.state == bare.state and plan.open_items == bare.open_items and plan.picks == bare.picks
     outside = recovery.plan(items, results, TODAY, offers, ld_per_day=PackageValue(
-        value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True)),
+        value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day", verified=True)), ld_checked=True,
         ld_reason=recovery.OUTSIDE_MANIFEST)
     assert "liquidated damages not compared: document outside the manifest folder" in outside.lines
     assert not any("vs liquidated damages" in line for line in outside.lines)
@@ -369,9 +369,9 @@ def test_damages_not_compared_when_currency_differs_or_the_premium_is_an_estimat
     items, offers, _, _ = scenario({"offers": [{"premium": 9000, "basis": "estimate"}]})
     results = dates.date_consequence(items, TODAY)
     bare = recovery.plan(items, results, TODAY, offers)
-    estimate = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day",
+    estimate = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day",
                                                              verified=True))
-    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=estimate)
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=estimate, ld_checked=True)
     assert plan.picks
     assert "liquidated damages not compared: the pick's premium is an estimate" in plan.lines
     assert not any("vs liquidated damages" in line for line in plan.lines)
@@ -404,7 +404,7 @@ def test_damages_line_needs_a_daily_quote(tmp_path, monkeypatch, quote, prints):
     if not prints:
         assert result.recovery.picks  # the offer still stands; only the damages line is withheld
         assert [line for line in result.recovery.lines if line.startswith("liquidated damages not compared:")] == [
-            "liquidated damages not compared: damages quote is not one plain daily rate (an amount per day and nothing else): compare by hand"]
+            'liquidated damages not compared: damages quote is not one plain daily rate ("Liquidated damages: <amount> per day" and nothing else): compare by hand']
         plain = service.date_consequence(items, TODAY, offers=[offered])
         assert plain.recovery is not None
         assert result.recovery.state == plain.recovery.state
@@ -416,8 +416,8 @@ def test_damages_line_is_only_for_a_quoted_pick():
     items = [item("T1"), item("G1")]
     firm = offer({"item": "T1", "premium": 10000})
     estimate = offer({"item": "G1", "premium": 8000, "basis": "estimate"})
-    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="USD 500 per day", verified=True))
-    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, [firm, estimate], ld_per_day=ld)
+    ld = PackageValue(value=500, unit="USD", cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day", verified=True))
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, [firm, estimate], ld_per_day=ld, ld_checked=True)
     damages = [line for line in plan.lines if "vs liquidated damages" in line]
     assert plan.picks == ["T1: expedite offer 1", "G1: expedite offer 2"]
     assert len(damages) == 1 and damages[0].startswith("T1:")

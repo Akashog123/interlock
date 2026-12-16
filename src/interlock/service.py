@@ -650,7 +650,8 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                                  [_check_offer(RecoveryOffer.model_validate(o), index) for o in offers],
                                  [_check_finding(Finding.model_validate(f)) for f in findings or []],
                                  [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
-                                 checked_ld, evidence=evidence, joint=joint_check, ld_reason=ld_reason)
+                                 checked_ld, evidence=evidence, joint=joint_check, ld_reason=ld_reason,
+                                 ld_checked=checked_ld is not None and ld_reason is None and checked_ld.cite.verified)
             # Name each failing finding and screen on a plan a person must review. A firm plan carries no
             # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
             # A plan held only so open findings clear before a paid pick is the same case: the loss stays in the lines.
