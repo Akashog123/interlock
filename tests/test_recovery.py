@@ -165,7 +165,7 @@ def test_service_rechecks_offer_cites(tmp_path, monkeypatch):
     from interlock import service
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     path = tmp_path / "ours_offer.json"
-    path.write_text(json.dumps([("Expedite: 14 weeks after approval. Expedite premium USD 18,000. "
+    path.write_text(json.dumps([("Expedite: 14 weeks after approval.\nExpedite premium USD 18,000.\n"
                                  "Offer valid until 20 December 2026.")]), encoding="utf-8")
     doc = str(path)
 
@@ -245,7 +245,7 @@ def test_service_validity_quote_must_print_the_date(tmp_path, monkeypatch):
     from interlock import service
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     path = tmp_path / "ours_offer.json"
-    path.write_text(json.dumps([("Expedite: 14 weeks after approval. Expedite premium USD 18,000. "
+    path.write_text(json.dumps([("Expedite: 14 weeks after approval.\nExpedite premium USD 18,000.\n"
                                 "Offer valid until 1 December 2026.")]), encoding="utf-8")
     doc = str(path)
 
@@ -389,7 +389,7 @@ def test_damages_line_needs_a_daily_quote(tmp_path, monkeypatch, quote, prints):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
     page = tmp_path / "ours_contract.json"
-    page.write_text(json.dumps([f"14 to 14 weeks. Expedite premium USD 10,000.\n{quote}"]), encoding="utf-8")
+    page.write_text(json.dumps([f"14 to 14 weeks.\nExpedite premium USD 10,000.\n{quote}"]), encoding="utf-8")
     doc = str(page)
     items = [item().model_copy(update={"cite": None})]
     offered = RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,

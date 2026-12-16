@@ -63,16 +63,41 @@ def daily_damages(quote: str, value: float, currency: str) -> None:
         raise InputError(f"damages quote is not in {unit}")
 
 
-def whole_clause(quote: str, page_text: str) -> None:
+def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> None:
     """Raise unless the quote is a whole line of its page, and every copy of it on the page is.
 
     This stops a whole-token excerpt cut from a longer line ("... per day for up to 20 days").
     It does not read neighbouring lines: PDF text order is not layout order, so a condition, a
     cap or a tier on another line or in another clause is left to the person the comparison line
     names (recovery.py)."""
+    refused = NOT_WHOLE if what == "damages quote" else f"{what} is not a whole line of its page: compare by hand"
     want = docs.norm(quote).rstrip(". ")
     lines = [line for line in page_text.split("\n") if line.strip()]
     whole = sum(docs.norm(line).rstrip(". ") == want for line in lines)
-    # Every copy on the page, found across line breaks and hyphen breaks, must be one of the whole lines.
-    if not whole or len(docs.quote_spans(want, page_text)) != whole:
-        raise InputError(NOT_WHOLE)
+    # Every copy on the page, found across line breaks and hyphen breaks, must be one of the whole lines;
+    # and with the whole lines taken out, no copy may remain (a hyphen join can hide a whole line).
+    rest = "\n".join(line for line in lines if docs.norm(line).rstrip(". ") != want)
+    if not whole or len(docs.quote_spans(want, page_text)) != whole or docs.on_page(want, rest):
+        raise InputError(refused)
+
+
+# A premium is one payment. Any rate or period word in its line ("per week", "every week",
+# "Weekly expedite premium", "per unit", "/day") makes it a comparison for a person.
+_RATE_WORDS = re.compile(
+    r"/|\b(?:per|each|every|weekly|monthly|daily|hourly|yearly|annually|annual|annum|week|weeks|wk|wks|"
+    r"month|months|day|days|hour|hours|hr|hrs|year|years|unit|units|piece|pieces|item|items)\b",
+    re.IGNORECASE,
+)
+NOT_ONE_PAYMENT = "premium quote names a rate or a period, not one payment: compare by hand"
+
+
+def one_payment(quote: str) -> None:
+    """Raise when the premium quote names a rate or a period anywhere in it."""
+    if _RATE_WORDS.search(docs.norm(quote, lower=False)):
+        raise InputError(NOT_ONE_PAYMENT)
+
+
+def currency_code(token: str) -> str:
+    """A unit as a currency code: a qualified sign such as US$ is read as USD."""
+    code = docs.norm(token).upper()
+    return _CURRENCY_SYMBOLS.get(code, code)

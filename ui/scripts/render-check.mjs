@@ -377,8 +377,9 @@ assert.equal((map.match(/data-connection=/g) ?? []).length, 1)
 assert.equal((map.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.equal((map.match(/aria-pressed="true"/g) ?? []).length, 1)
 assert.match(map, /no numeric limit/)
-// Ground fault now PASSes, and every reference screen is PASS or INVESTIGATE with a result.
-// "inputs missing" is only the label for an INDETERMINATE screen that has no result, and this map has none.
+// Ground fault now PASSes, so no reference screen is INDETERMINATE (voltage and ground fault PASS with no
+// numeric result). "inputs missing" labels only an INDETERMINATE screen with no result, so it must not appear.
+assert.doesNotMatch(map, /inputs missing/)
 assert.match(map, /4,000 \/ 5,000/)
 assert.match(map, /Screened value/)
 assert.match(map, /90% PASS line/)

@@ -19,7 +19,7 @@ from typing import TypeGuard
 from interlock import dates
 from interlock.docs import norm
 from interlock.paths import InputError, manifest_escapes
-from interlock.prices import daily_damages
+from interlock.prices import currency_code, daily_damages
 from interlock.schema import (
     CONFIDENCE,
     NEEDS_HUMAN_BELOW,
@@ -154,7 +154,7 @@ def _damages_withheld(ld: PackageValue, currency: str, chosen: tuple[tuple[int, 
         return "quote not verified"
     if not checked:
         return "the clause was not checked on its page"
-    if norm(ld.unit).upper() != currency:
+    if currency_code(ld.unit) != currency_code(currency):
         return "currency differs from the premiums"
     if not any(basis == "firm" for _, _, basis in chosen):
         return "the pick's premium is an estimate"
