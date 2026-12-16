@@ -64,7 +64,8 @@ def make_config(folder, case):
         if offer["kind"] == "substitute":
             offer.update(substitute_doc=page(folder, f"sub{n}", RATING),
                          substitute_findings=spec.get("findings", []), substitute_screens=spec.get("screens", []))
-        offer["doc"] = page(folder, f"offer{n}", ". ".join(v for k, v in offer.items() if k.endswith("_quote")))
+        # One quote per line, as an offer letter prints them: a premium is firm only as a whole line.
+        offer["doc"] = page(folder, f"offer{n}", ".\n".join(v for k, v in offer.items() if k.endswith("_quote")) + ".\n")
         config["offers"].append(offer)
     if any(o["kind"] == "substitute" for o in config["offers"]):
         for name in ("T1", "T2", "MSB1"):

@@ -208,7 +208,11 @@ def test_daily_damages_reads_a_qualified_unit():
     daily_damages("Liquidated damages: USD 2,500 per day", 2500, "US$")
 
 
-@pytest.mark.parametrize("premium_quote", ["Expedite premium USD 10,000 per week", "Expedite premium USD 10,000 per unit"])
+@pytest.mark.parametrize("premium_quote", [
+    "Expedite premium USD 10,000 per week", "Expedite premium USD 10,000 per unit",
+    "Weekly expedite premium: USD 10,000", "Expedite premium: USD 10,000 per working day",
+    "USD 10,000 for each week of acceleration", "USD 10,000 every week", "USD 10,000 per working week",
+])
 def test_a_periodic_premium_is_not_a_quoted_one_off(tmp_path, monkeypatch, premium_quote):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
@@ -225,3 +229,49 @@ def test_a_periodic_premium_is_not_a_quoted_one_off(tmp_path, monkeypatch, premi
     assert result.error is None and result.recovery is not None
     assert result.recovery.state == "needs_human"
     assert not any("vs liquidated damages" in line for line in result.recovery.lines)
+
+
+
+def _premium_plan(tmp_path, monkeypatch, page_lines, premium_quote, ld_unit="USD"):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    path = tmp_path / "offer.pdf"
+    _pdf(path, page_lines)
+    doc = str(path)
+    items = [DateItem(item="T1", required_on_site=ROS, lead_time_weeks_min=20, lead_time_weeks_max=30)]
+    amount = int(re.search(r"\d[\d,]*", premium_quote)[0].replace(",", ""))
+    offer = RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,
+                          lead_time_weeks_max=14, lead_time_cite=Cite(doc=doc, page=1, quote="14 to 14 weeks"),
+                          premium=amount, currency="USD", premium_cite=Cite(doc=doc, page=1, quote=premium_quote))
+    ld = PackageValue(value=2500, unit=ld_unit, cite=Cite(doc=doc, page=1, quote=DEMO))
+    result = service.date_consequence(items, TODAY, offers=[offer], ld_per_day=ld)
+    assert result.error is None and result.recovery is not None
+    return result.recovery
+
+
+def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
+    plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", "Expedite premium: USD 10,000 per week", DEMO],
+                         "Expedite premium: USD 10,000")
+    assert plan.state == "needs_human"
+    assert not any("vs liquidated damages" in line for line in plan.lines)
+
+
+@pytest.mark.parametrize("premium_quote", ["Expedite premium: USD 24,000", "Substitution premium: USD 18,500",
+                                           "Lump sum USD 9,200", "USD 9,200 total", "Air freight surcharge USD 9,200"])
+def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
+    plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
+    assert plan.state == "firm" and plan.picks
+    assert any("vs liquidated damages" in line for line in plan.lines)
+
+
+def test_a_qualified_damages_unit_is_compared_end_to_end(tmp_path, monkeypatch):
+    plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", "Expedite premium: USD 10,000", DEMO],
+                         "Expedite premium: USD 10,000", ld_unit="US$")
+    assert any("vs liquidated damages" in line for line in plan.lines), plan.lines
+
+
+def test_whole_clause_hyphen_join_does_not_hide_a_capped_copy():
+    page = "Terms of late-\n" + DEMO.lower() + "\nSummary: " + DEMO + " for up to 20 days only.\n"
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_WHOLE)}$"):
+        whole_clause(DEMO.lower(), page)

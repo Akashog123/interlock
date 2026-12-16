@@ -14,7 +14,9 @@ from interlock.prices import (
     _CURRENCY_SYMBOLS,
     _PRICE_NUMBER,
     _SIGN_FAMILIES,
+    currency_code,
     daily_damages,
+    one_payment,
     whole_clause,
 )
 from interlock.schema import (
@@ -56,13 +58,14 @@ _PER_PERIOD = re.compile(r"\s*(?:(?:/|per\b|an?\b)\s*(?:calendar\s+)?(?:month|mo
                          re.IGNORECASE)
 
 
-def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, daily: bool = False) -> Cite:
+def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, daily: bool = False,
+               premium: bool = False) -> Cite:
     """Verify the page and printed price; engineering unit conversion cannot parse currencies. A negated
     amount ("is not USD 100,000") never verifies; with total=True (a bid price), neither does a rate per
     period or per unit ("USD 100 per month"): turning it into a total would be our guess. With daily=True
     (liquidated damages), the quote must state this amount as one daily rate."""
     checked = verify_cite(cite)
-    currency = docs.norm(currency).upper()
+    currency = currency_code(currency)
     printed: set[str] = set()
     quote = docs.norm(cite.quote, lower=False)
     for amount in _PRICE_NUMBER.finditer(quote):
@@ -85,10 +88,16 @@ def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, 
             raise InputError("quote does not contain the value")
         if not any(q.unit is None or q.unit.upper() == currency for q in matches):
             raise InputError("price currency does not match the quote")
-    if daily:
-        daily_damages(cite.quote, value, currency)
+    if daily or premium:
         pages = load(cite.doc)[1]
-        whole_clause(cite.quote, pages[checked.page - 1] if 0 < checked.page <= len(pages) else "")
+        page = pages[checked.page - 1] if 0 < checked.page <= len(pages) else ""
+        if daily:
+            daily_damages(cite.quote, value, currency)
+            whole_clause(cite.quote, page)
+        if premium:
+            # A premium is firm only as one payment printed as a whole line (premium=True, recovery offers).
+            one_payment(cite.quote)
+            whole_clause(cite.quote, page, "premium quote")
     return checked
 
 
