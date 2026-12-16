@@ -47,7 +47,7 @@ CONFIDENCE = {
     "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)
     "code_calc_uncited": 0.75,  # code arithmetic on caller-typed inputs that carry no verified cite
     "award_estimate": 0.75,  # recommend whose total includes a buyer estimate: caller-typed, approved, not quoted
-    "recovery_firm": 0.90,  # recovery plan whose every premium and lead time is quoted and verified
+    "recovery_firm": 0.90,  # recovery plan that costs nothing and whose every lead time is quoted and verified
     "recovery_estimate": 0.75,  # recovery plan that rests on an approved buyer estimate
 }
 NEEDS_HUMAN_BELOW = 0.70
@@ -434,13 +434,13 @@ class RecoveryOffer(BaseModel):
     """An offer the buyer already holds for a late item (additive). Code decides feasibility and price."""
     item: str
     kind: Literal["expedite", "substitute", "resequence", "air_freight"]
-    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer.")
+    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer, and confirms its price with whoever made it.")
     lead_time_weeks_min: float = Field(ge=0)
     lead_time_weeks_max: float = Field(ge=0)
     lead_time_cite: Cite
     premium: float | None = Field(None, ge=0)
     currency: str | None = None
-    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: a firm amount.")
+    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: the amount, until the whole price is confirmed.")
     approved_by: str | None = Field(None, description="Buyer estimate of the premium: who approved it.")
     approved_on: date | None = None
     valid_until: date | None = None

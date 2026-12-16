@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from interlock import manifest, service
+from interlock import manifest, recovery, service
 from interlock.paths import InputError
 from interlock.schema import (
     Cite,
@@ -165,7 +165,9 @@ def test_manifest_recovery_cases(tmp_path, monkeypatch, case):
                                     "lead_time_weeks_min": 10, "lead_time_weeks_max": 15})
     plan = run(tmp_path, monkeypatch, config, case)
     expected = case["expect"]
-    assert (plan["state"], plan["picks"], plan["total_premium"]) == (
+    price_only = bool(plan["open_items"]) and all(recovery.WHOLE_PRICE in text for text in plan["open_items"])
+    state = "price_check" if price_only and plan["state"] == "needs_human" else plan["state"]
+    assert (state, plan["picks"], plan["total_premium"]) == (
         expected["state"], expected["picks"], expected["total"]), plan
     if case["name"] == "substitute with nothing checked":
         assert any("not eligible" in line and "R0 was not checked" in line for line in plan["lines"]), plan["lines"]
@@ -200,7 +202,7 @@ def test_names_nothing_with_links(tmp_path, monkeypatch, verdict):
         assert plan["picks"] == ["T1: substitute offer 1"] and plan["state"] == "needs_human"
     else:
         assert plan["picks"] == ["T1: expedite offer 2"]
-        assert plan["state"] == "firm" and plan["open_items"] == []
+        assert plan["state"] == "needs_human" and [recovery.WHOLE_PRICE in t for t in plan["open_items"]] == [True]
         assert any(f"R014 is {verdict}" in line for line in plan["lines"])
 
 

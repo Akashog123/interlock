@@ -2,7 +2,7 @@
 
 Code: `git archive` of `r2/gate2` (`ed3aaeab1aa0371ec9d5a755a77150bfeb78074f`). No stash. No fresh model call. `INTERLOCK_OFFLINE=1`.
 
-Recorded answers for the four labelled projects: `F:/Projects/Hackathons/interlock/.cache/llm`. The demo uses `examples/demo/recorded_cache`. `ours_selftest` is the saved predictions in `eval/gold/ours_selftest/predictions` (no model).
+Recorded answers for the four labelled projects: `.cache/llm`. The demo uses `examples/demo/recorded_cache`. `ours_selftest` is the saved predictions in `eval/gold/ours_selftest/predictions` (no model).
 
 Each real project also missed some recorded answers. The cache hits are the same requests before and after. On ats_osu, vre_gen, and bed_s0110 the misses are the same requests too. On ups_wpg the missed request hashes differ, because the two newly saved rows change locate batches that were already misses; no former hit became a miss. A miss is not treated as a pass. See `changed_findings.md`.
 

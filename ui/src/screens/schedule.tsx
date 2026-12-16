@@ -70,7 +70,7 @@ function RecoveryCard({ plan, run }: { plan: RecoveryPlan; run: RunData }) {
         {held && <StatusBadge value="needs_human" />}
         <h2>Recovery plan</h2>
       </div>
-      {held ? <p>Clear these lines before an offer is used.</p> : !!picks.length && <p>Firm: every chosen offer has a quoted price.</p>}
+      {held ? <p>Clear these lines before an offer is used.</p> : !!picks.length && <p>{premium ? 'Not confirmed yet: ask whether each quoted price is the whole price before paying.' : 'Firm: the chosen offers are quoted at no cost.'}</p>}
       {!held && !picks.length && <p>{quiet ?? 'No offer was chosen'}</p>}
     </div>
     {openList}
