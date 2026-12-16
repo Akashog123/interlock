@@ -286,7 +286,10 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Expediting fee: USD 10,000 (flat fee)",
                                            "One-time expediting charge: USD 10,000 (fixed price)",
                                            "Expedite premium: USD 10,000 one-time payment",
-                                           "Expedite premium: USD 10,000 (one time payment)"])
+                                           "Expedite premium: USD 10,000 (one time payment)",
+                                           "Expedite premium: USD 10,000 one time payment",
+                                           "Expedite premium: USD 10,000 one-off payment",
+                                           "Expedite premium: USD 10,000 (fixed-price)"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -448,6 +451,7 @@ def test_whole_clause_counts_a_copy_with_a_sign_that_folds_to_letters():
 @pytest.mark.parametrize("other", [
     "Expedite premium: US$ 10,000 per week", "Expedite premium: USD 10,000.00 per unit",
     "Weekly rate 10 000", "Rate: CHF 10\u02bc000 per week", "USD 10\u2009000 monthly",
+    "Expedite premium: USD10,000 per week", "Rate (item 7 10 000 USD/week), capped",
 ])
 def test_whole_clause_refuses_the_amount_anywhere_else(other):
     quote = "Expedite premium: USD 10,000"
@@ -475,3 +479,12 @@ def test_a_capped_damages_copy_keeps_its_reason_end_to_end(tmp_path, monkeypatch
                          ["14 to 14 weeks.", "Expedite premium: USD 10,000", DEMO, "Summary: " + DEMO + ", capped at 5%."],
                          "Expedite premium: USD 10,000")
     assert any(NOT_WHOLE in line for line in plan.lines), plan.lines
+
+
+def test_whole_clause_amount_rule_keeps_lines_apart_and_reads_glued_codes():
+    whole_clause("Expedite premium: USD10,000", "Expedite premium: USD10,000\n", "premium quote", value=10000)
+    quote = "Expedite premium: USD 10,000.00"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\nExpedite premium: USD10,000 per week\n", "premium quote", value=10000)
+    with pytest.raises(InputError):  # "Clause 4" then "500 USD ..." must not fold into 4500
+        whole_clause("LD: USD 500", "LD: USD 500\nSee clause 4\n500 USD per day, capped\n", value=500)
