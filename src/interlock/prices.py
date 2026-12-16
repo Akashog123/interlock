@@ -78,23 +78,32 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> Non
     # and with the whole lines taken out, no copy may remain (a hyphen join can hide a whole line).
     # A removed line leaves a "|" line behind, so a hyphen above it cannot join the next line's copy.
     rest = "\n".join("|" if docs.norm(line).rstrip(". ") == want else line for line in lines)
-    if not whole or len(docs.quote_spans(want, page_text)) != whole or docs.on_page(want, rest):
+    # Each line alone, too: a hyphen join to the line above can hide a longer copy from the page-wide count.
+    partial = any(docs.norm(line).rstrip(". ") != want and docs.on_page(want, line) for line in lines)
+    if not whole or partial or len(docs.quote_spans(want, page_text)) != whole or docs.on_page(want, rest):
         raise InputError(refused)
 
 
 # A premium is firm only in one of these plain one-payment forms, as the whole quote (an allow-list,
 # like _PLAIN_DAILY). Anything else ("fortnightly", "a shipment", "subject to approval", "up to",
 # "estimated", a second amount) is a comparison for a person.
-_PREMIUM_SIGNS = r"[$£¥\u20a0-\u20cf]"
-_PREMIUM_LABEL = (r"(?:(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
-                  r"resequencing|resequence|acceleration)\s+)?(?:premium|surcharge|charge|fee|cost|price)"
-                  r"|lump\s+sum|total|one-time\s+(?:premium|fee|charge)")
+# A bare $ or ¥ names a family of currencies, so the page would not say which one: refused, as for damages.
+_PREMIUM_SIGNS = r"[£\u20a0-\u20cf]"
+_PREMIUM_KIND = (r"(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
+                 r"resequencing|resequence|acceleration)")
+_PREMIUM_ONCE = r"(?:fixed|one-time|one-off|total)"
+# The label must say the amount is a premium: "Price: USD 2,000" may be a unit-price row.
+_PREMIUM_LABEL = (rf"(?:{_PREMIUM_ONCE}\s+)?(?:{_PREMIUM_KIND}\s+)?(?:premium|surcharge)"
+                  rf"|(?:{_PREMIUM_ONCE}\s+)?{_PREMIUM_KIND}\s+(?:fee|charge|cost)"
+                  rf"|{_PREMIUM_ONCE}\s+(?:fee|charge)|lump[\s-]+sum")
 _PREMIUM_AMOUNT = (rf"(?:(?:(?<!\w)(?:{_LETTER_CURRENCIES})|{_PREMIUM_SIGNS})\s*{units.NUMBER}"
                    rf"|{units.NUMBER}\s*(?:{_LETTER_CURRENCIES})(?!\w))")
-_PREMIUM_TAIL = (r"lump\s+sum|in\s+total|total|one-time|one-off|fixed|payable\s+once|"
-                 r"\((?:one-time|one-off|fixed|single\s+payment|lump\s+sum)\)|for\s+the\s+whole\s+order")
+_PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time|one-off|fixed|payable\s+once|"
+                 r"\((?:one-time|one-off|fixed|single\s+payment|lump[\s-]+sum)\)|for\s+the\s+whole\s+order")
 _ONE_PAYMENT = re.compile(
-    rf"(?:(?:{_PREMIUM_LABEL})(?:\s+of)?\s*:?\s*{_PREMIUM_AMOUNT}|{_PREMIUM_AMOUNT})(?:,?\s*(?:{_PREMIUM_TAIL}))?\s*\.?",
+    # Labelled ("Expedite premium: USD 24,000"), or a bare amount only with a one-payment tail ("USD 9,200 total").
+    rf"(?:(?:{_PREMIUM_LABEL})(?:\s+of)?\s*:?\s*{_PREMIUM_AMOUNT}(?:,?\s*(?:{_PREMIUM_TAIL}))?"
+    rf"|{_PREMIUM_AMOUNT},?\s*(?:{_PREMIUM_TAIL}))\s*\.?",
     re.IGNORECASE,
 )
 NOT_ONE_PAYMENT = ("premium quote is not one plain payment (\"Expedite premium: USD 24,000\" and nothing else): "

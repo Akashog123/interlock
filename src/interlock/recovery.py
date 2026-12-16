@@ -194,7 +194,8 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
         basis = _basis(offer)
         if basis == "unpriced":
             quoted = offer.premium is not None and offer.premium_cite is not None
-            why = ("its premium quote is not one plain payment found on its page" if quoted
+            why = ("its quoted premium could not be verified on its page as one payment in the offer's currency"
+                   if quoted
                    else "it meets the date and could cost less than the pick")
             open_items.append(f"{offer.party.capitalize()}: please price the {offer.kind.replace('_', ' ')} for "
                               f"{offer.item} ({_source(offer.lead_time_cite)}): {why}")

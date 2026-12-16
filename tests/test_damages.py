@@ -216,6 +216,7 @@ def test_daily_damages_reads_a_qualified_unit():
     "Expedite premium: USD 10,000 a shipment", "Expedite premium: USD 10,000 subject to approval",
     "Expedite premium: up to USD 10,000", "Estimated expedite premium: USD 10,000",
     "Expedite premium: USD 10,000 plus air freight at cost", "Expedite premium: USD 10,000 apiece",
+    "Expedite premium: $10,000", "Price: USD 10,000", "Fee: USD 10,000", "Total: USD 10,000", "USD 10,000",
 ])
 def test_a_periodic_premium_is_not_a_quoted_one_off(tmp_path, monkeypatch, premium_quote):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
@@ -264,7 +265,10 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
 @pytest.mark.parametrize("premium_quote", ["Expedite premium: USD 24,000", "Substitution premium: USD 18,500",
                                            "Lump sum USD 9,200", "USD 9,200 total", "Air freight surcharge USD 9,200",
                                            "Expedite premium: USD 24,000 (one-time)", "One-time fee: USD 9,200",
-                                           "Expedite premium of USD 24,000, payable once"])
+                                           "Expedite premium of USD 24,000, payable once",
+                                           "Fixed expedite fee: USD 10,000", "One-off surcharge: USD 10,000",
+                                           "Expedite premium: USD 10,000 (lump-sum)",
+                                           "Total expedite premium: USD 24,000"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -290,6 +294,32 @@ def test_whole_clause_removed_line_does_not_join_a_capped_copy():
         whole_clause(quote, page)
 
 
-def test_us_dollar_signs_are_one_currency_across_offers():
-    from interlock import recovery
-    assert recovery.currency_code("US$") == recovery.currency_code("usd") == "USD"
+def test_whole_clause_hyphen_join_does_not_hide_a_periodic_premium_copy():
+    quote = "expedite premium: USD 10,000"
+    page = quote + "\nOption B-\n" + quote + " per week\n"
+    with pytest.raises(InputError):
+        whole_clause(quote, page, "premium quote")
+
+
+def test_us_dollar_signs_are_one_currency_across_offers(tmp_path, monkeypatch):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    path = tmp_path / "offer.pdf"
+    _pdf(path, ["14 to 14 weeks.", "16 to 16 weeks.", "Expedite premium: USD 10,000", "Expedite premium: US$ 9,000",
+                DEMO])
+    doc = str(path)
+    items = [DateItem(item="T1", required_on_site=ROS, lead_time_weeks_min=20, lead_time_weeks_max=30)]
+
+    def offer(weeks: int, amount: int, currency: str, quote: str) -> RecoveryOffer:
+        return RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=weeks,
+                             lead_time_weeks_max=weeks,
+                             lead_time_cite=Cite(doc=doc, page=1, quote=f"{weeks} to {weeks} weeks"),
+                             premium=amount, currency=currency, premium_cite=Cite(doc=doc, page=1, quote=quote))
+
+    offers = [offer(14, 10000, "USD", "Expedite premium: USD 10,000"),
+              offer(16, 9000, "US$", "Expedite premium: US$ 9,000")]
+    ld = PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=DEMO))
+    plan = service.date_consequence(items, TODAY, offers=offers, ld_per_day=ld).recovery
+    assert plan is not None and plan.state == "firm", plan
+    assert plan.currency == "USD" and not any("different currencies" in item for item in plan.open_items)
