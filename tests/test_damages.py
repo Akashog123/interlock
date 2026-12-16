@@ -279,7 +279,10 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Expedite premium: USD 10,000 (all-in)",
                                            "Expedite premium: USD 10,000 (one-off payment)",
                                            "Expediting fee: USD 10,000 for the entire order",
-                                           "Fixed price expedite fee: USD 10,000"])
+                                           "Fixed price expedite fee: USD 10,000",
+                                           "Fixed-price expedite fee: USD 10,000",
+                                           "Expedite premium: USD 10,000 (one-time payment)",
+                                           "Expediting fee: USD 10,000 (flat fee)"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -397,14 +400,42 @@ def test_whole_clause_counts_lookalike_copies(hidden):
         whole_clause(quote, quote + "\n" + hidden + "\n", "premium quote")
 
 
-def test_whole_clause_keeps_distinct_currencies_and_non_ascii_names():
-    whole_clause("Expedite premium: \u00a310,000", "Expedite premium: \u00a310,000\nExpedite premium: \u20ac10,000\n",
-                 "premium quote")
-    whole_clause("Expedite premium: USD 24,000", "Siemens M\u00fcnchen GmbH, 10 k\u03a9\nExpedite premium: USD 24,000\n",
-                 "premium quote")
+@pytest.mark.parametrize("page", [
+    "Siemens M\u00fcnchen GmbH, Soci\u00e9t\u00e9 \u0160koda, 10 k\u03a9, 5 \u00b5s, 75 \u00b0C\n",
+    ("\u672c\u62a5\u4ef7\u5305\u62ec\u52a0\u6025\u751f\u4ea7\u7684\u5168\u90e8\u8d39\u7528\uff0c"
+    "\u4ef7\u683c\u5df2\u5305\u542b\u8fd0\u8f93\u548c\u4fdd\u9669\uff0c\u6709\u6548\u671f\u4e09\u5341\u5929\n"),
+    ("\u0397 \u03c0\u03c1\u03bf\u03c3\u03c6\u03bf\u03c1\u03ac \u03b9\u03c3\u03c7\u03cd\u03b5\u03b9 "
+    "\u03b3\u03b9\u03b1 \u03c4\u03c1\u03b9\u03ac\u03bd\u03c4\u03b1 \u03b7\u03bc\u03ad\u03c1\u03b5\u03c2\n"),
+])
+def test_whole_clause_keeps_non_ascii_text_beside_the_quote(page):
+    whole_clause("Expedite premium: USD 24,000", page + "Expedite premium: USD 24,000\n", "premium quote")
+
+
+@pytest.mark.parametrize("hidden", [
+    "Expedite premium: USD $2,000 per week", "Expedite premium: USD \U0001f4b22,000 per week",
+    "Expe\u3164dite premium: USD 2,000 per week",
+    "Expedite premium: USD \u4e8c,\u3007\u3007\u3007 per week",
+])
+def test_whole_clause_counts_copies_with_signs_or_fillers(hidden):
+    quote = "Expedite premium: USD 2,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\n" + hidden + "\n", "premium quote")
+
+
+def test_whole_clause_counts_a_sign_dropped_copy_of_a_pound_quote():
+    quote = "Expedite premium: \u00a32,000"
+    for hidden in ("Expedite premium: 2,000 per week", "Expedite premium: \u20a42,000 per week"):
+        with pytest.raises(InputError):
+            whole_clause(quote, quote + "\n" + hidden + "\n", "premium quote")
 
 
 def test_whole_clause_refuses_a_quote_with_non_ascii_digits():
     quote = "Expedite premium: USD \u0662,\u0660\u0660\u0660"
     with pytest.raises(InputError):
         whole_clause(quote, quote + "\nExpedite premium: USD 2,000 per week\n", "premium quote")
+
+
+def test_whole_clause_counts_a_copy_with_a_sign_that_folds_to_letters():
+    quote = "Expedite premium: INR 2,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\nExpedite premium: INR \u20a8 2,000 per week\n", "premium quote")

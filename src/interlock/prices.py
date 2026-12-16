@@ -39,7 +39,7 @@ _PLAIN_DAILY = re.compile(
 NOT_PLAIN = ("damages quote is not one plain daily rate (\"Liquidated damages: <amount> per day\" and nothing else): "
              "compare by hand")
 NOT_VALUE = "damages quote states a different daily amount"
-NOT_WHOLE = "damages quote is not the only copy on its page, as a whole line: compare by hand"
+NOT_WHOLE = "damages quote: not every copy on its page could be verified as a whole line: compare by hand"
 
 
 def _currency_of(token: str) -> set[str]:
@@ -68,42 +68,50 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> Non
     """Raise unless the quote is a whole line of its page, and every copy of it on the page is.
 
     This stops a whole-token excerpt cut from a longer line ("... per day for up to 20 days").
-    Copies are counted on the letters, digits and currency signs alone ("expeditepremiumusd24000"),
-    with every space, punctuation mark, hyphen and line break dropped, so no join, glue or break can
-    hide one. Characters are folded (NFKC, any decimal digit to 0-9), and any other non-ASCII letter
-    on the page may stand for any letter, so a copy written with lookalike letters or fullwidth or
-    Arabic-Indic digits still counts; a quote that itself holds a non-ASCII letter is refused. This
-    also counts a longer number ("USD 1,000" beside "USD 1,000.50") and a label and amount printed
-    on separate table lines as copies: refused, which is safe.
+    Copies are counted on the letters and digits alone ("expeditepremiumusd24000"), with every
+    space, punctuation mark, currency sign, hyphen, line break and invisible filler dropped, so no
+    join, glue, break or added sign ("USD $2,000") can hide one. Characters are folded (NFKC, any
+    decimal digit to 0-9, currency signs dropped first), a non-ASCII letter on the page may stand for
+    any letter and any other numeral (二, 〇) for any digit, so a copy written with lookalike letters,
+    ligatures, or fullwidth, Arabic-Indic or CJK digits still counts; a quote that itself holds a
+    non-ASCII letter or numeral is refused. Not covered: a lookalike
+    that is not a letter or digit (× for x, | for l, the letter O for a zero, a footnote mark inside
+    the copy). Refused, which is safe: a longer number ("USD 1,000" beside "USD 1,000.50"), a label
+    and amount on separate table lines, the same label and amount in another currency sign, and a
+    translation of the line that repeats the amount.
     It does not read layout: PDF text order is not layout order, and text placed on the same printed
     row can come out as its own line. A condition, a cap, a tier or a period beside the quote is
     left to the person the plan names: the supplier confirms the price on the pick line, and a
     person confirms the damages clause on the comparison line (recovery.py)."""
     refused = (NOT_WHOLE if what == "damages quote"
-               else f"{what} is not the only copy on its page, as a whole line: compare by hand")
+               else f"{what}: not every copy on its page could be verified as a whole line: compare by hand")
     want = docs.norm(quote).rstrip(". ")
     whole = sum(docs.norm(line).rstrip(". ") == want for line in page_text.split("\n") if line.strip())
     skeleton = _skeleton(want)
-    if not whole or not skeleton or _ANY in skeleton:
+    if not whole or not skeleton or _ANY in skeleton or _NUMERAL in skeleton:
         raise InputError(refused)
-    copy = re.compile("".join(f"[{re.escape(ch)}{_ANY}]" for ch in skeleton))
+    copy = re.compile("".join(f"[{re.escape(ch)}{_ANY if ch.isalpha() else _NUMERAL}]" for ch in skeleton))
     if len(copy.findall(_skeleton(page_text))) != whole:
         raise InputError(refused)
 
 
 _ANY = "\x00"  # a non-ASCII letter on the page: it may stand for any letter
+_NUMERAL = "\x01"  # a numeral that is not a decimal digit (二, 〇, Ⅻ): it may stand for any digit
+_FILLERS = frozenset("\u115f\u1160\u3164\uffa0")  # letters by category that print as blanks
 
 
 def _skeleton(text: str) -> str:
-    """Letters, digits and currency signs only, folded: nothing a join, a break or a lookalike can change."""
+    """Letters and digits only, folded: nothing a join, a break, a sign or a lookalike letter can change."""
     out = []
-    for ch in unicodedata.normalize("NFKC", docs.norm(text)).lower():
+    # Currency signs go before NFKC, which would turn some into letters (₨ into "Rs").
+    signless = "".join(ch for ch in docs.norm(text) if unicodedata.category(ch) != "Sc")
+    for ch in unicodedata.normalize("NFKC", signless).lower():
         if ch.isdecimal():
             out.append(str(unicodedata.decimal(ch)))
-        elif ch.isalnum():
+        elif ch.isnumeric():
+            out.append(_NUMERAL)
+        elif ch.isalnum() and ch not in _FILLERS:
             out.append(ch if ch.isascii() else _ANY)
-        elif unicodedata.category(ch) == "Sc":
-            out.append(ch)
     return "".join(out)
 
 
@@ -114,7 +122,7 @@ def _skeleton(text: str) -> str:
 _PREMIUM_SIGNS = r"[£\u20a0-\u20cf]"
 _PREMIUM_KIND = (r"(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
                  r"resequencing|resequence|acceleration)")
-_PREMIUM_ONCE = r"(?:fixed(?:\s+price)?|flat|one-time|one\s+time|one-off|total|lump[\s-]+sum)"
+_PREMIUM_ONCE = r"(?:fixed(?:[\s-]+price)?|flat|one-time|one\s+time|one-off|total|lump[\s-]+sum)"
 # The label must say the amount is a premium: "Price: USD 2,000" may be a unit-price row.
 _PREMIUM_LABEL = (rf"(?:{_PREMIUM_ONCE}\s+)?(?:{_PREMIUM_KIND}\s+)?(?:premium|surcharge)"
                   rf"|(?:{_PREMIUM_ONCE}\s+)?{_PREMIUM_KIND}\s+(?:fee|charge|cost)"
@@ -122,7 +130,7 @@ _PREMIUM_LABEL = (rf"(?:{_PREMIUM_ONCE}\s+)?(?:{_PREMIUM_KIND}\s+)?(?:premium|su
 _PREMIUM_AMOUNT = (rf"(?:(?:(?<!\w)(?:{_LETTER_CURRENCIES})|{_PREMIUM_SIGNS})\s*{units.NUMBER}"
                    rf"|{units.NUMBER}\s*(?:{_LETTER_CURRENCIES})(?!\w))")
 _PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time|one\s+time|one-off|fixed|flat|all-in|payable\s+once|"
-                 r"\((?:one-time|one\s+time|once|one-off(?:\s+payment)?|fixed|flat|total|all-in|single\s+payment|lump[\s-]+sum)\)|"
+                 r"\((?:one-time(?:\s+payment)?|one\s+time|once|one-off(?:\s+payment)?|fixed|flat(?:\s+fee)?|total|all-in|single\s+payment|lump[\s-]+sum)\)|"
                  r"for\s+the\s+(?:whole|entire)\s+order")
 _ONE_PAYMENT = re.compile(
     # Always labelled: "USD 9,200 total" alone may be a unit-price row, like "Total: USD 9,200".
