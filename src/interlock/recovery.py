@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TypeGuard
 
 from interlock import dates
-from interlock.docs import norm
 from interlock.paths import InputError, manifest_escapes
 from interlock.prices import currency_code, daily_damages
 from interlock.schema import (
@@ -127,7 +126,7 @@ def _basis(offer: RecoveryOffer) -> str:
 def _pick_line(offer: RecoveryOffer, basis: str) -> str:
     """Next party to act, what to confirm, the price and where it is printed."""
     assert offer.premium is not None
-    price = f"{norm(offer.currency or '').upper()} {_money(Decimal(str(offer.premium)))}"
+    price = f"{currency_code(offer.currency or '')} {_money(Decimal(str(offer.premium)))}"
     if basis == "firm":
         assert offer.premium_cite is not None
         price += f" ({_source(offer.premium_cite)})"
@@ -194,9 +193,11 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
             continue
         basis = _basis(offer)
         if basis == "unpriced":
+            quoted = offer.premium is not None and offer.premium_cite is not None
+            why = ("its premium quote is not one plain payment found on its page" if quoted
+                   else "it meets the date and could cost less than the pick")
             open_items.append(f"{offer.party.capitalize()}: please price the {offer.kind.replace('_', ' ')} for "
-                              f"{offer.item} ({_source(offer.lead_time_cite)}): it meets the date and could cost "
-                              "less than the pick")
+                              f"{offer.item} ({_source(offer.lead_time_cite)}): {why}")
             continue
         options[offer.item].append((number, offer, basis))
     open_items = [f"{name}: no priced, eligible offer brings it back on time"
@@ -207,7 +208,7 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                             confidence=CONFIDENCE["award_needs_human"])
 
     choices = [options[name] for name in late if options[name]]
-    currencies = {norm(offer.currency or "").upper() for choice in choices for _, offer, _ in choice}
+    currencies = {currency_code(offer.currency or "") for choice in choices for _, offer, _ in choice}
     if len(currencies) > 1:
         return held(f"premiums in different currencies ({', '.join(sorted(currencies))}): compare them by hand")
     if not choices:

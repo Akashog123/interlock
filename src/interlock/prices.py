@@ -76,24 +76,34 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> Non
     whole = sum(docs.norm(line).rstrip(". ") == want for line in lines)
     # Every copy on the page, found across line breaks and hyphen breaks, must be one of the whole lines;
     # and with the whole lines taken out, no copy may remain (a hyphen join can hide a whole line).
-    rest = "\n".join(line for line in lines if docs.norm(line).rstrip(". ") != want)
+    # A removed line leaves a "|" line behind, so a hyphen above it cannot join the next line's copy.
+    rest = "\n".join("|" if docs.norm(line).rstrip(". ") == want else line for line in lines)
     if not whole or len(docs.quote_spans(want, page_text)) != whole or docs.on_page(want, rest):
         raise InputError(refused)
 
 
-# A premium is one payment. Any rate or period word in its line ("per week", "every week",
-# "Weekly expedite premium", "per unit", "/day") makes it a comparison for a person.
-_RATE_WORDS = re.compile(
-    r"/|\b(?:per|each|every|weekly|monthly|daily|hourly|yearly|annually|annual|annum|week|weeks|wk|wks|"
-    r"month|months|day|days|hour|hours|hr|hrs|year|years|unit|units|piece|pieces|item|items)\b",
+# A premium is firm only in one of these plain one-payment forms, as the whole quote (an allow-list,
+# like _PLAIN_DAILY). Anything else ("fortnightly", "a shipment", "subject to approval", "up to",
+# "estimated", a second amount) is a comparison for a person.
+_PREMIUM_SIGNS = r"[$£¥\u20a0-\u20cf]"
+_PREMIUM_LABEL = (r"(?:(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
+                  r"resequencing|resequence|acceleration)\s+)?(?:premium|surcharge|charge|fee|cost|price)"
+                  r"|lump\s+sum|total|one-time\s+(?:premium|fee|charge)")
+_PREMIUM_AMOUNT = (rf"(?:(?:(?<!\w)(?:{_LETTER_CURRENCIES})|{_PREMIUM_SIGNS})\s*{units.NUMBER}"
+                   rf"|{units.NUMBER}\s*(?:{_LETTER_CURRENCIES})(?!\w))")
+_PREMIUM_TAIL = (r"lump\s+sum|in\s+total|total|one-time|one-off|fixed|payable\s+once|"
+                 r"\((?:one-time|one-off|fixed|single\s+payment|lump\s+sum)\)|for\s+the\s+whole\s+order")
+_ONE_PAYMENT = re.compile(
+    rf"(?:(?:{_PREMIUM_LABEL})(?:\s+of)?\s*:?\s*{_PREMIUM_AMOUNT}|{_PREMIUM_AMOUNT})(?:,?\s*(?:{_PREMIUM_TAIL}))?\s*\.?",
     re.IGNORECASE,
 )
-NOT_ONE_PAYMENT = "premium quote names a rate or a period, not one payment: compare by hand"
+NOT_ONE_PAYMENT = ("premium quote is not one plain payment (\"Expedite premium: USD 24,000\" and nothing else): "
+                   "compare by hand")
 
 
 def one_payment(quote: str) -> None:
-    """Raise when the premium quote names a rate or a period anywhere in it."""
-    if _RATE_WORDS.search(docs.norm(quote, lower=False)):
+    """Raise unless the whole premium quote is one plain payment."""
+    if _ONE_PAYMENT.fullmatch(docs.norm(quote, lower=False).strip()) is None:
         raise InputError(NOT_ONE_PAYMENT)
 
 
