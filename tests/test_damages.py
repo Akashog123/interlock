@@ -66,6 +66,9 @@ REFUSED += [
     "Liquidated damages: ¢2,500 per day",
     "Liquidated damages: 2,500¢ per day",
     "Liquidated damages: ¤2,500 per day",
+    # Round 5: a bare $ or ¥ names a family of currencies, not the premiums' one.
+    "Liquidated damages: $2,500 per day",
+    "Liquidated damages: ¥250,000 per day",
 ]
 ACCEPTED = [
     DEMO,
@@ -73,7 +76,7 @@ ACCEPTED = [
     "Liquidated damages: 2,500 USD per day",
     "Liquidated damages USD 2,500/day",
     "Liquidated damages: USD2,500/day",
-    "Liquidated damages: $2,500 per day",
+    "Liquidated damages: US$2,500 per day",
     "Liquidated damages: USD 2,500 for each day of delay",
     "Liquidated damages shall be USD 2,500 per day.",
 ]
@@ -115,6 +118,9 @@ def test_whole_clause_accepts_the_demo_line():
     "Unless waived in writing, " + DEMO + "\n",
     DEMO + ", capped at 10%.\n",
     DEMO + "\nSummary: " + DEMO + ", capped at USD 50,000.\n",
+    DEMO + ".\nSummary: " + DEMO + " for up to 20 days only.\n",
+    DEMO + "\nLiquidated damages: USD 2,500\nper calendar day of late delivery for up to 20 days only.\n",
+    DEMO + "\nLiquidated dam-\nages: USD 2,500 per calendar day of late delivery for 20 days only.\n",
     "No such clause here.\n",
     "",
 ])
@@ -189,3 +195,33 @@ def test_date_consequence_names_why_a_weekly_quote_is_not_compared(tmp_path, mon
     assert weekly.picks == plain.picks and weekly.state == plain.state and weekly.open_items == plain.open_items
     assert not any("vs liquidated damages" in line for line in weekly.lines)
     assert f"liquidated damages not compared: {PERIOD}" in weekly.lines
+
+
+def test_whole_clause_period_on_the_quote_still_finds_a_longer_copy():
+    page = DEMO + ".\nSummary: " + DEMO + " for up to 20 days only.\n"
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_WHOLE)}$"):
+        whole_clause(DEMO + ".", page)
+    whole_clause(DEMO + ".", DEMO + "\n" + DEMO + ".\n")
+
+
+def test_daily_damages_reads_a_qualified_unit():
+    daily_damages("Liquidated damages: USD 2,500 per day", 2500, "US$")
+
+
+@pytest.mark.parametrize("premium_quote", ["Expedite premium USD 10,000 per week", "Expedite premium USD 10,000 per unit"])
+def test_a_periodic_premium_is_not_a_quoted_one_off(tmp_path, monkeypatch, premium_quote):
+    monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
+    monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
+    path = tmp_path / "offer.pdf"
+    _pdf(path, ["14 to 14 weeks.", premium_quote + ".", DEMO])
+    doc = str(path)
+    items = [DateItem(item="T1", required_on_site=ROS, lead_time_weeks_min=20, lead_time_weeks_max=30)]
+    offer = RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,
+                          lead_time_weeks_max=14, lead_time_cite=Cite(doc=doc, page=1, quote="14 to 14 weeks"),
+                          premium=10000, currency="USD", premium_cite=Cite(doc=doc, page=1, quote=premium_quote))
+    ld = PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=DEMO))
+    result = service.date_consequence(items, TODAY, offers=[offer], ld_per_day=ld)
+    assert result.error is None and result.recovery is not None
+    assert result.recovery.state == "needs_human"
+    assert not any("vs liquidated damages" in line for line in result.recovery.lines)

@@ -422,3 +422,13 @@ def test_damages_line_is_only_for_a_quoted_pick():
     assert plan.picks == ["T1: expedite offer 1", "G1: expedite offer 2"]
     assert len(damages) == 1 and damages[0].startswith("T1:")
     assert not any(line.startswith("liquidated damages not compared:") for line in plan.lines)
+
+
+def test_a_verified_clause_without_the_page_check_prints_no_comparison():
+    items, offers, _, _ = scenario({"offers": [{"premium": 10000}]})
+    results = dates.date_consequence(items, TODAY)
+    ld = PackageValue(value=500, unit="USD",
+                      cite=Cite(doc="contract", page=9, quote="Liquidated damages: USD 500 per day", verified=True))
+    plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
+    assert not any("vs liquidated damages" in line for line in plan.lines)
+    assert "liquidated damages not compared: the clause was not checked on its page" in plan.lines

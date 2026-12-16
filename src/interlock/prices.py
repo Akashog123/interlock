@@ -22,8 +22,9 @@ _PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
 # damages" lead-in (the quote has to say what the amount is), one currency-marked amount, a daily
 # phrase, an optional "of late delivery". Anything else (a day limit, a tier, a cap, "plus costs",
 # a waiver, a multiplier, another period, a second amount, a negation) is a comparison for a person.
-# No cent sign and no generic currency sign: a damages rate is quoted in a whole currency.
-_DAMAGES_SIGNS = r"[$£¥\u20a0-\u20cf]"
+# No cent sign, no generic sign, and no bare "$" or "¥" (each names a family of currencies): the quote
+# itself has to name the currency, by code (USD) or a qualified sign (US$, CA$), or as £ or €.
+_DAMAGES_SIGNS = r"[£\u20a0-\u20cf]"
 _PLAIN_DAILY = re.compile(
     r"liquidated\s+damages(?:\s+(?:shall\s+be|will\s+be|are|of|at))?\s*:?\s*"
     rf"(?P<before>(?<!\w)(?:{_LETTER_CURRENCIES})|{_DAMAGES_SIGNS})?\s*"
@@ -56,8 +57,10 @@ def daily_damages(quote: str, value: float, currency: str) -> None:
     number = units.parse(found["amount"])
     if not number or number[0].extra.get("number") != value:
         raise InputError(NOT_VALUE)
-    if docs.norm(currency).upper() not in _currency_of(found["before"] or found["after"]):
-        raise InputError(f"damages quote is not in {docs.norm(currency).upper()}")
+    unit = docs.norm(currency).upper()
+    unit = _CURRENCY_SYMBOLS.get(unit, unit)
+    if unit not in _currency_of(found["before"] or found["after"]):
+        raise InputError(f"damages quote is not in {unit}")
 
 
 def whole_clause(quote: str, page_text: str) -> None:
@@ -69,12 +72,7 @@ def whole_clause(quote: str, page_text: str) -> None:
     names (recovery.py)."""
     want = docs.norm(quote).rstrip(". ")
     lines = [line for line in page_text.split("\n") if line.strip()]
-    whole = False
-    for line in lines:
-        text = docs.norm(line).rstrip(". ")
-        if text == want:
-            whole = True
-        elif docs.on_page(quote, line):
-            raise InputError(NOT_WHOLE)
-    if not whole:
+    whole = sum(docs.norm(line).rstrip(". ") == want for line in lines)
+    # Every copy on the page, found across line breaks and hyphen breaks, must be one of the whole lines.
+    if not whole or len(docs.quote_spans(want, page_text)) != whole:
         raise InputError(NOT_WHOLE)
