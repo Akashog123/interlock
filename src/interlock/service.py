@@ -709,7 +709,8 @@ def _check_offer(offer: RecoveryOffer, index: _LeadIndex | None = None) -> Recov
             try:
                 if offer.premium is None or not offer.currency:
                     raise InputError("no premium to check")
-                offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency)
+                # A premium is one payment: a rate per week or per unit is not compared as one.
+                offer.premium_cite = _price_cite(offer.premium_cite, offer.premium, offer.currency, total=True)
             except InputError:
                 offer.premium_cite = _unverified(offer.premium_cite)
     if offer.valid_cite is not None:
