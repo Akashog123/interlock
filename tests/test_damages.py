@@ -217,6 +217,7 @@ def test_daily_damages_reads_a_qualified_unit():
     "Expedite premium: up to USD 10,000", "Estimated expedite premium: USD 10,000",
     "Expedite premium: USD 10,000 plus air freight at cost", "Expedite premium: USD 10,000 apiece",
     "Expedite premium: $10,000", "Price: USD 10,000", "Fee: USD 10,000", "Total: USD 10,000", "USD 10,000",
+    "USD 10,000 total",
 ])
 def test_a_periodic_premium_is_not_a_quoted_one_off(tmp_path, monkeypatch, premium_quote):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
@@ -263,12 +264,15 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("premium_quote", ["Expedite premium: USD 24,000", "Substitution premium: USD 18,500",
-                                           "Lump sum USD 9,200", "USD 9,200 total", "Air freight surcharge USD 9,200",
+                                           "Lump sum USD 9,200", "Air freight surcharge USD 9,200",
                                            "Expedite premium: USD 24,000 (one-time)", "One-time fee: USD 9,200",
                                            "Expedite premium of USD 24,000, payable once",
                                            "Fixed expedite fee: USD 10,000", "One-off surcharge: USD 10,000",
                                            "Expedite premium: USD 10,000 (lump-sum)",
-                                           "Total expedite premium: USD 24,000"])
+                                           "Total expedite premium: USD 24,000",
+                                           "Lump-sum expedite premium: USD 10,000",
+                                           "Expedite premium: USD 10,000 (one time)",
+                                           "Expediting fee: USD 10,000 flat", "Expedite premium: USD 10,000 (total)"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -323,3 +327,32 @@ def test_us_dollar_signs_are_one_currency_across_offers(tmp_path, monkeypatch):
     plan = service.date_consequence(items, TODAY, offers=offers, ld_per_day=ld).recovery
     assert plan is not None and plan.state == "firm", plan
     assert plan.currency == "USD" and not any("different currencies" in item for item in plan.open_items)
+
+
+@pytest.mark.parametrize("page", [
+    "expedite premium: USD 10,000\nOption B-\nexpedite premium:\nUSD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nRates after late-\nexpedite premium:\nUSD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nSummary: Expedite premium:\nUSD 10,000-\nweekly\n",
+    "Expedite premium: USD 10,000\nco-\nexpedite\npremium: USD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nExpedite premium: USD 10,000per week\n",
+])
+def test_whole_clause_counts_every_copy_without_joins(page):
+    quote = "expedite premium: USD 10,000" if page.startswith("expedite") else "Expedite premium: USD 10,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, page, "premium quote")
+
+
+def test_whole_clause_damages_hidden_split_copy():
+    page = DEMO + "\nTerms of late-\nliquidated damages: USD 2,500 per calendar\nday of late delivery for up to 20 days\n"
+    with pytest.raises(InputError):
+        whole_clause(DEMO, page)
+
+
+@pytest.mark.parametrize("page", [
+    "Offer\nExpedite premium: USD 10,000\nValid until 2026\n",
+    "Line above sec-\nExpedite premium: USD 10,000\n",
+    "Expedite premium: USD 10,000\nExpedite premium: USD 10,000.\n",
+    "Expedite premium: USD 10,000\nWe can re-\nsequence the order.\n",
+])
+def test_whole_clause_keeps_legitimate_pages(page):
+    whole_clause("Expedite premium: USD 10,000", page, "premium quote")
