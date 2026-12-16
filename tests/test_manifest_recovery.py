@@ -285,7 +285,8 @@ def test_duplicate_date_items_rejected(tmp_path):
 def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
     config = make_config(tmp_path, {"offers": [{"premium": 10}, {"kind": "substitute"}]})
     quote = "Damages USD 500 per day"
-    config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote), "page": 1, "quote": quote,
+    # The clause is its own line: a damages quote must be the whole clause on its page.
+    config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote + "\n"), "page": 1, "quote": quote,
                             "value": amount, "currency": "USD"}
     config["fx_rates"] = [{"from_ccy": "EUR", "to_ccy": "USD", "rate": 1.08, "rate_date": "2026-12-07",
                            "doc": page(tmp_path, "fx", "EUR/USD 1.08"), "page": 1, "quote": "EUR/USD 1.08"}]

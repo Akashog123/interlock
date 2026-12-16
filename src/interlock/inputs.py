@@ -15,6 +15,7 @@ from interlock.prices import (
     _PRICE_NUMBER,
     _SIGN_FAMILIES,
     daily_damages,
+    whole_clause,
 )
 from interlock.schema import (
     PARAMS,
@@ -85,7 +86,9 @@ def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, 
         if not any(q.unit is None or q.unit.upper() == currency for q in matches):
             raise InputError("price currency does not match the quote")
     if daily:
-        daily_damages(cite.quote, value)
+        daily_damages(cite.quote, value, currency)
+        pages = load(cite.doc)[1]
+        whole_clause(cite.quote, pages[checked.page - 1] if 0 < checked.page <= len(pages) else "")
     return checked
 
 
