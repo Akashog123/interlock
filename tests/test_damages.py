@@ -514,3 +514,33 @@ def test_plain_one_off_premiums_stay_firm(quote):
     assert one_payment(quote) is None
     whole_clause(quote, "Expedite offer\nLead time: 28 to 34 weeks\n" + quote + "\nValid until 31 December 2026.\n",
                  "premium quote", value=10000)
+
+
+@pytest.mark.parametrize("what", ["damages quote", "premium quote"])
+@pytest.mark.parametrize("value", [5, 95, 99.99])
+def test_an_amount_below_100_always_goes_to_a_person(what, value):
+    quote = f"Expedite premium: USD {value}"
+    with pytest.raises(InputError, match=f"^{what} is for less than 100"):
+        whole_clause(quote, quote + "\n", what, value=value)
+    whole_clause("Expedite premium: USD 100", "Expedite premium: USD 100\n", what, value=100)
+    whole_clause("Resequence premium: USD 0", "Resequence premium: USD 0\nOffer 10, 20 weeks\n", what, value=0)
+
+
+@pytest.mark.parametrize("tail", ["flat fee", "(flat fee)", "one-time fee", "(one-time fee)", "(one-off charge)",
+                                  "one-off fee", "(one time charge)", "in total", "for the whole order", "(once)"])
+def test_one_off_fee_wordings_are_one_payment(tail):
+    assert one_payment(f"Expedite premium: USD 10,000 {tail}") is None
+
+
+@pytest.mark.parametrize("tail", ["fee", "charge", "one-time fee per shipment", "flat fee per week",
+                                  "(one-off charge per lot)", "once a week"])
+def test_periodic_fee_wordings_are_not_one_payment(tail):
+    with pytest.raises(InputError):
+        one_payment(f"Expedite premium: USD 10,000 {tail}")
+
+
+@pytest.mark.parametrize("dot", ["\ua78f", "\ua78c", "\u00b7"])
+def test_a_middle_dot_read_as_a_letter_does_not_split_the_amount(dot):
+    quote = "Expedite premium: USD 10,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, f"{quote}\nAir freight is charged at USD 10{dot}000 per week\n", "premium quote", value=10000)

@@ -193,7 +193,7 @@ def test_clearance_does_not_hide_a_failing_substitute_screen(tmp_path, monkeypat
 
 @pytest.mark.parametrize("verdict", ["deviates", "missing", "complies"])
 def test_names_nothing_with_links(tmp_path, monkeypatch, verdict):
-    case = {"offers": [{"kind": "substitute", "premium": 1}, {"premium": 10}],
+    case = {"offers": [{"kind": "substitute", "premium": 1000}, {"premium": 10000}],
             "findings": {"R014": (verdict, 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     if verdict == "complies":
@@ -205,20 +205,20 @@ def test_names_nothing_with_links(tmp_path, monkeypatch, verdict):
 
 
 def test_named_finding_does_not_hide_missing_requirement(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "findings": ["R7"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R7"], "premium": 1000}],
             "requirements": ["R7", "R014"], "findings": {"R7": ("complies", 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "R014 was not checked" in plan["lines"][0]
 
 
 def test_no_requirements_cannot_pass_on_screens(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "premium": 1, "screens": [KEY]}], "requirements": []}
+    case = {"offers": [{"kind": "substitute", "premium": 1000, "screens": [KEY]}], "requirements": []}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "no compliance findings or interface screens given" in plan["lines"][0]
 
 
 def test_incumbent_cannot_supply_missing_finding(tmp_path, monkeypatch):
-    config = make_config(tmp_path, {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}]})
+    config = make_config(tmp_path, {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}]})
     config["dates"][0].update(item="order", package="T1")
     config["offers"][0]["item"] = "order"
     plan = run(tmp_path, monkeypatch, config, {})
@@ -229,8 +229,8 @@ def test_incumbent_cannot_supply_missing_finding(tmp_path, monkeypatch):
 def test_isolated_ordered_substitutes_and_joint_screen(tmp_path, monkeypatch, parallel):
     second = "T2" if parallel else "T1"
     case = {"items": [{"item": "T1"}, {"item": "T2"}] if parallel else [{"item": "T1"}],
-            "offers": [{"kind": "substitute", "screens": [KEY], "premium": 10},
-                       {"kind": "substitute", "screens": [KEY], "item": second, "premium": 1}],
+            "offers": [{"kind": "substitute", "screens": [KEY], "premium": 10000},
+                       {"kind": "substitute", "screens": [KEY], "item": second, "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)},
             "real_parallel": parallel, "states": {("ours_sub2.json",): "INVESTIGATE"}}
     original = service._Project.dates
@@ -284,7 +284,7 @@ def test_duplicate_date_items_rejected(tmp_path):
 
 @pytest.mark.parametrize("amount", [500, 900])
 def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
-    config = make_config(tmp_path, {"offers": [{"premium": 10}, {"kind": "substitute"}]})
+    config = make_config(tmp_path, {"offers": [{"premium": 10000}, {"kind": "substitute"}]})
     quote = "Liquidated damages USD 500 per day"
     # The clause is its own line: a damages quote must be the whole clause on its page.
     config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote + "\n"), "page": 1, "quote": quote,
@@ -301,7 +301,7 @@ def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
 
 @pytest.mark.parametrize("finding", [False, True])
 def test_forged_substitute_quotes_do_not_count(tmp_path, monkeypatch, finding):
-    case = {"offers": [{"kind": "substitute", "premium": 1,
+    case = {"offers": [{"kind": "substitute", "premium": 1000,
                         "findings": ["R014"] if finding else [], "screens": [] if finding else [KEY]}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
@@ -314,7 +314,7 @@ def test_forged_substitute_quotes_do_not_count(tmp_path, monkeypatch, finding):
 
 
 def test_undeclared_screens_are_excluded(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "screens": [KEY], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "screens": [KEY], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
     config["links"] = config["links"][1:]
@@ -324,7 +324,7 @@ def test_undeclared_screens_are_excluded(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("failure", ["check", "missing", "interfaces"])
 def test_failed_substitute_steps_discard_evidence(tmp_path, monkeypatch, failure):
-    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}, "failure": failure}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert not plan["picks"] and "R014 was not checked" in plan["lines"][0]
@@ -332,16 +332,16 @@ def test_failed_substitute_steps_discard_evidence(tmp_path, monkeypatch, failure
 
 def test_joint_pass_keeps_the_selected_substitutes(tmp_path, monkeypatch):
     case = {"items": [{"item": "T1"}, {"item": "T2"}],
-            "offers": [{"kind": "substitute", "screens": [KEY], "item": name, "premium": 1}
+            "offers": [{"kind": "substitute", "screens": [KEY], "item": name, "premium": 1000}
                        for name in ("T1", "T2")], "findings": {"R014": ("complies", 0.95)}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
     assert (tmp_path / "out/recovery_joint_interfaces.json").exists()
     assert plan["picks"] == ["T1: substitute offer 1", "T2: substitute offer 2"]
-    assert plan["total_premium"] == 2
+    assert plan["total_premium"] == 2000
 
 
 def test_substitute_outside_the_manifest_folder_is_ineligible(tmp_path, monkeypatch):
-    case = {"offers": [{"kind": "substitute", "premium": 1}]}
+    case = {"offers": [{"kind": "substitute", "premium": 1000}]}
     config = make_config(tmp_path, case)
     config["offers"][0]["substitute_doc"] = str(tmp_path.parent / "outside.json")
     plan = run(tmp_path, monkeypatch, config, case)
@@ -352,7 +352,7 @@ def test_substitute_outside_the_manifest_folder_is_ineligible(tmp_path, monkeypa
 
 @pytest.mark.parametrize("source", ["incumbent", "copy", "padded", "spec", "old", "new", "spec_old", "spec_new"])
 def test_substitute_document_provenance(tmp_path, monkeypatch, source):
-    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1}],
+    case = {"offers": [{"kind": "substitute", "findings": ["R014"], "premium": 1000}],
             "findings": {"R014": ("complies", 0.95)}}
     config = make_config(tmp_path, case)
     incumbent = config["packages"][0]["submittal"]
@@ -380,7 +380,7 @@ def test_substitute_document_provenance(tmp_path, monkeypatch, source):
 def test_findings_only_substitutes_require_all_screens(tmp_path, monkeypatch, joint):
     names = ["T1", "T2"] if joint else ["T1"]
     case = {"items": [{"item": name} for name in names],
-            "offers": [{"kind": "substitute", "item": name, "findings": ["R014"], "premium": 1}
+            "offers": [{"kind": "substitute", "item": name, "findings": ["R014"], "premium": 1000}
                        for name in names], "findings": {"R014": ("complies", 0.95)},
             "joint_only": joint, "screens": {KEY: "PASS" if joint else "INVESTIGATE"}}
     plan = run(tmp_path, monkeypatch, make_config(tmp_path, case), case)
