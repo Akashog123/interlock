@@ -272,7 +272,10 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Total expedite premium: USD 24,000",
                                            "Lump-sum expedite premium: USD 10,000",
                                            "Expedite premium: USD 10,000 (one time)",
-                                           "Expediting fee: USD 10,000 flat", "Expedite premium: USD 10,000 (total)"])
+                                           "Expediting fee: USD 10,000 flat", "Expedite premium: USD 10,000 (total)",
+                                           "Flat expedite fee: USD 10,000",
+                                           "One-off expediting charge: USD 10,000 (once)",
+                                           "Expedite premium: USD 10,000 all-in"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -335,6 +338,12 @@ def test_us_dollar_signs_are_one_currency_across_offers(tmp_path, monkeypatch):
     "Expedite premium: USD 10,000\nSummary: Expedite premium:\nUSD 10,000-\nweekly\n",
     "Expedite premium: USD 10,000\nco-\nexpedite\npremium: USD 10,000 per week\n",
     "Expedite premium: USD 10,000\nExpedite premium: USD 10,000per week\n",
+    "expedite premium: USD 10,000\nOption B-\nexpedite pre-\nmium: USD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nIf approved,Expedite premium: USD 10,000 per unit\n",
+    "Terms late-\nexpedite premium: USD 10,000\nExpedite pre-\nmium: USD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nOption B.Expedite premium: USD 10,000 per week\n",
+    "Expedite premium: USD 10,000\n2.Expedite premium: USD 10,000 per week\n",
+    "Expedite premium: USD 10,000\nOption_Expedite premium: USD 10,000 per week\n",
 ])
 def test_whole_clause_counts_every_copy_without_joins(page):
     quote = "expedite premium: USD 10,000" if page.startswith("expedite") else "Expedite premium: USD 10,000"
@@ -356,3 +365,17 @@ def test_whole_clause_damages_hidden_split_copy():
 ])
 def test_whole_clause_keeps_legitimate_pages(page):
     whole_clause("Expedite premium: USD 10,000", page, "premium quote")
+
+
+def test_whole_clause_swap_attack_on_damages():
+    quote = "liquidated damages: USD 2,500 per calendar day of late delivery"
+    page = ("Note re-\n" + quote + "\nLiquidated dam-\nages: USD 2,500 per calendar day of late delivery, "
+            "capped at 5%\n")
+    with pytest.raises(InputError):
+        whole_clause(quote, page)
+
+
+def test_whole_clause_hyphenated_word_inside_the_quote():
+    quote = "Expedite premium: USD 2,000 one-off"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\nExpedite premium: USD 2,000 one-\noff per week\n", "premium quote")
