@@ -18,62 +18,65 @@ _CURRENCY_BEFORE = re.compile(rf"((?<!\w)(?:{_LETTER_CURRENCIES})|{_PRICE_SIGNS}
 _CURRENCY_AFTER = re.compile(rf"\s*({_LETTER_CURRENCIES}|{_PRICE_SIGNS})(?!\w|\s+\d)", re.IGNORECASE)
 _PRICE_NUMBER = re.compile(rf"(?<![\d.,])[+-]?{units.NUMBER}(?!\d|[.,]\d)")
 
-# Another period, a cap or a limit. "day" alone is not here: a daily rate has to say it.
-_DAMAGES_OTHER = re.compile(
-    r"\b(?:weekly|weeks|week|wks|wk|monthly|months|month|yearly|years|year|annually|annual|annum|"
-    r"hourly|hours|hour|lump|capped|caps|cap|ceiling|maximum|max|limited|limits|limit|"
-    r"exceeding|exceeds|exceed|interest|percent)\b"
-    r"|\b(?:working|business)\s+days?\b"
-    r"|%",
+# A damages clause is compared only in this one plain form, as the whole quote: an optional
+# "Liquidated damages:" lead-in, one currency-marked amount, a daily phrase, an optional
+# "of late delivery". Anything else (a day limit, a tier, a cap, "plus costs", a waiver, a
+# multiplier, another period, a second amount, a negation) is a comparison for a person.
+_PLAIN_DAILY = re.compile(
+    rf"(?:(?:liquidated\s+)?damages(?:\s+(?:shall\s+be|will\s+be|are|of|at))?\s*:?\s*)?"
+    rf"(?P<before>(?<!\w)(?:{_LETTER_CURRENCIES})|{_PRICE_SIGNS})?\s*"
+    rf"(?P<amount>{units.NUMBER})"
+    rf"(?:\s*(?P<after>(?:{_LETTER_CURRENCIES})(?!\w)|{_PRICE_SIGNS}))?\s*"
+    r"(?:per\s+(?:calendar\s+)?day|/\s*day|a\s+day|each\s+day|for\s+each\s+(?:calendar\s+)?day)"
+    r"(?:\s+of\s+(?:late\s+delivery|late\s+completion|delay(?:\s+in\s+delivery)?))?"
+    r"\s*\.?",
     re.IGNORECASE,
 )
-# The amount, then an optional trailing currency token, then one of these phrases.
-_DAILY_FOLLOW = re.compile(
-    r"\s*(?:per\s+calendar\s+day|for\s+each\s+calendar\s+day|for\s+each\s+day|per\s+day|"
-    r"each\s+day|a\s+day|/day)\b",
-    re.IGNORECASE,
-)
-# Or one of these phrases, then an optional leading currency token, then the amount.
-_DAILY_PRECEDE = re.compile(
-    r"\b(?:daily\s+rate\s+of|daily\s+sum\s+of|daily\s+amount\s+of|daily\s+charge\s+of|"
-    r"per-day\s+rate\s+of)\s*$",
-    re.IGNORECASE,
-)
+NOT_PLAIN = "damages quote is not one plain daily rate (an amount per day and nothing else): compare by hand"
+NOT_WHOLE = "damages quote is not the whole clause on its page: compare by hand"
+# The line above the clause must close a sentence or be a heading; anything else may carry a
+# condition into it ("Unless waived in writing," / "Payable only where the Buyer elects").
+_CLOSED = re.compile(r"[.:]\s*$")
+_HEADING = re.compile(r"^\s*(?:article|clause|section|schedule|annex|part|\d+(?:\.\d+)*[.)]?\s)", re.IGNORECASE)
 
 
-def _currency_amounts(quote: str) -> list[re.Match[str]]:
-    """Currency-marked amounts, using the same before/after tokens as price_cite."""
-    found = []
-    for amount in _PRICE_NUMBER.finditer(quote):
-        before = _CURRENCY_BEFORE.search(quote, 0, amount.start())
-        after = _CURRENCY_AFTER.match(quote, amount.end())
-        if before or after:
-            found.append(amount)
-    return found
+def _currency_of(token: str) -> set[str]:
+    code = _CURRENCY_SYMBOLS.get(token.upper(), token.upper())
+    return _SIGN_FAMILIES.get(code, {code})
 
 
-def _bound_daily(quote: str, amount: re.Match[str]) -> bool:
-    """The amount sits directly against a daily phrase, with at most one currency token between."""
-    after = _CURRENCY_AFTER.match(quote, amount.end())
-    if _DAILY_FOLLOW.match(quote, after.end() if after else amount.end()):
-        return True
-    before = _CURRENCY_BEFORE.search(quote, 0, amount.start())
-    head = quote[:before.start() if before else amount.start()]
-    return _DAILY_PRECEDE.search(head) is not None
+def daily_damages(quote: str, value: float, currency: str) -> None:
+    """Raise unless the whole quote is one plain daily rate of this amount in this currency.
+
+    An allow-list, not a list of banned words: a clause in any other form is refused."""
+    text = docs.norm(quote, lower=False).strip()
+    found = _PLAIN_DAILY.fullmatch(text)
+    if found is None or bool(found["before"]) == bool(found["after"]):
+        raise InputError(NOT_PLAIN)
+    number = units.parse(found["amount"])
+    if not number or number[0].extra.get("number") != value:
+        raise InputError(NOT_PLAIN)
+    if docs.norm(currency).upper() not in _currency_of(found["before"] or found["after"]):
+        raise InputError(f"damages quote is not in {docs.norm(currency).upper()}")
 
 
-def daily_damages(quote: str, value: float) -> None:
-    """Raise unless the quote states this amount as its one daily rate.
+def whole_clause(quote: str, page_text: str) -> None:
+    """Raise unless the quote is a whole line of its page and the clause does not run on.
 
-    Checked on docs.norm(quote, lower=False). Another period, a cap, a limit, or a second
-    amount is a comparison for a person."""
-    text = docs.norm(quote, lower=False)
-    if _DAMAGES_OTHER.search(text):
-        raise InputError("damages quote names another period, a cap or a limit: compare by hand")
-    amounts = _currency_amounts(text)
-    if len(amounts) > 1:
-        raise InputError("damages quote prints more than one amount: compare by hand")
-    if (len(amounts) == 1 and _bound_daily(text, amounts[0])
-            and units.parse(amounts[0][0])[0].extra.get("number") == value):
+    A cite may be a whole-token excerpt of a longer line ("... per day for up to 20 days"), so
+    the line is compared, and a clause carried over from or into a neighbouring line is refused.
+    A cap or condition in a separate sentence or article is not read here."""
+    want = docs.norm(quote).rstrip(". ")
+    lines = [line for line in page_text.split("\n") if line.strip()]
+    for i, line in enumerate(lines):
+        if docs.norm(line).rstrip(". ") != want:
+            continue
+        before = lines[i - 1] if i else ""
+        after = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        ends = line.rstrip().endswith(".")
+        if before and not (_CLOSED.search(before) or _HEADING.match(before)):
+            continue
+        if after and not ends and not (after[0].isupper() or after[0].isdigit()):
+            continue
         return
-    raise InputError("damages quote does not state this amount as a daily rate")
+    raise InputError(NOT_WHOLE)

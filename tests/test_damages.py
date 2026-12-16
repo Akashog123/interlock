@@ -11,57 +11,111 @@ import pytest
 from interlock import service
 from interlock.inputs import daily_damages, price_cite
 from interlock.paths import InputError
+from interlock.prices import whole_clause
 from interlock.schema import Cite, DateItem, PackageValue, RecoveryOffer
 
 ROOT = Path(__file__).resolve().parents[1]
-PERIOD = "damages quote names another period, a cap or a limit: compare by hand"
-MANY = "damages quote prints more than one amount: compare by hand"
-NOT_DAILY = "damages quote does not state this amount as a daily rate"
+NOT_PLAIN = "damages quote is not one plain daily rate (an amount per day and nothing else): compare by hand"
+NOT_WHOLE = "damages quote is not the whole clause on its page: compare by hand"
+PERIOD = NOT_PLAIN
 DEMO = "Liquidated damages: USD 2,500 per calendar day of late delivery"
 TODAY = date(2026, 12, 8)
 ROS = date(2027, 6, 1)
 
+# Every wording the Gate 2 reviews used to get a comparison printed. An allow-list refuses them all.
 REFUSED = [
-    ("USD 2,500 per week (about USD 357 a day)", PERIOD),
-    ("USD 2,500 per week, subject to a daily maximum of USD 500", PERIOD),
-    ("USD 2,500 per week; interest accrues daily", PERIOD),
-    ("USD 2,500 per week. Notice is given each day of delay.", PERIOD),
-    ("USD 2,500 lump sum, not per day", PERIOD),
-    ("USD 2,500 per day per week", PERIOD),
-    ("a day's delay costs USD 2,500 weekly", PERIOD),
-    ("USD 2,500 per day, capped at USD 10,000", PERIOD),
-    ("USD 2,500 a day, capped at 10%", PERIOD),
-    ("a daily maximum of USD 2,500", PERIOD),
-    ("USD 2,500 per working day", PERIOD),
-    ("USD 2,500 per diem", NOT_DAILY),
-    ("USD 2,500 for every day", NOT_DAILY),
-    ("USD 2,500 per day or USD 100 per day", MANY),
+    "USD 2,500 per week (about USD 357 a day)",
+    "USD 2,500 per week, subject to a daily maximum of USD 500",
+    "USD 2,500 per week; interest accrues daily",
+    "USD 2,500 per week. Notice is given each day of delay.",
+    "USD 2,500 lump sum, not per day",
+    "USD 2,500 per day per week",
+    "a day's delay costs USD 2,500 weekly",
+    "USD 2,500 per day, capped at USD 10,000",
+    "USD 2,500 a day, capped at 10%",
+    "a daily maximum of USD 2,500",
+    "USD 2,500 per working day",
+    "USD 2,500 per diem",
+    "USD 2,500 for every day",
+    "USD 2,500 per day or USD 100 per day",
+    "USD 2,500 per day of delay up to 20 days",
+    "USD 2,500 per day for the first ten days only",
+    "USD 2,500 per day plus costs",
+    "USD 2,500 per day, then 5,000 thereafter",
+    "USD 2,500 per day, subject to a quarterly adjustment",
+    "Liquidated damages of USD 2,500 per day do not apply to this order",
+    "Liquidated damages are waived; previously USD 2,500 per day",
+    "up to USD 2,500 per day",
+    "Early completion bonus: USD 2,500 per day",
+    "USD 2,500 per day per MVA",
+    "USD 2,500 per day for each transformer",
+    "USD 2,500 per day after a 14-day grace period",
+    "USD 2,500 per day or the Buyer's actual loss, whichever is greater",
+    "USD 2,500 per day (USD 17,500 per week)",
+    "Liquidated damages are not USD 2,500 per day",
+    "2.500,00 EUR per day",
+    "USD 2,500 per-day",
+    "2,500 per day",
 ]
 ACCEPTED = [
     DEMO,
     "USD 2,500 per day",
     "2,500 USD per day",
     "USD 2,500/day",
-    "a daily rate of USD 2,500",
+    "USD2,500/day",
+    "$2,500 per day",
     "USD 2,500 for each day of delay",
+    "Liquidated damages shall be USD 2,500 per day.",
 ]
 
 
-@pytest.mark.parametrize(("quote", "reason"), REFUSED)
-def test_daily_damages_refuses(quote: str, reason: str):
-    with pytest.raises(InputError, match=f"^{re.escape(reason)}$"):
-        daily_damages(quote, 2500)
+@pytest.mark.parametrize("quote", REFUSED)
+def test_daily_damages_refuses(quote: str):
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_PLAIN)}$"):
+        daily_damages(quote, 2500, "USD")
+
+
+@pytest.mark.parametrize("quote", ["€2,500 per day", "£2,500 per day", "CA$2,500 per day", "EUR 2,500 per day"])
+def test_daily_damages_refuses_another_currency(quote: str):
+    with pytest.raises(InputError, match="^damages quote is not in USD$"):
+        daily_damages(quote, 2500, "USD")
 
 
 @pytest.mark.parametrize("quote", ACCEPTED)
 def test_daily_damages_accepts(quote: str):
-    assert daily_damages(quote, 2500) is None
+    assert daily_damages(quote, 2500, "USD") is None
+
+
+def test_daily_damages_needs_the_value():
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_PLAIN)}$"):
+        daily_damages("USD 2,500 per day", 250, "USD")
+
+
+PAGE = "Article 12 - Delivery and liquidated damages\n" + DEMO + "\nExcerpt only: the other terms.\n"
+
+
+def test_whole_clause_accepts_the_demo_line():
+    whole_clause(DEMO, PAGE)
+    whole_clause(DEMO, DEMO + ".")
+
+
+@pytest.mark.parametrize("page", [
+    PAGE.replace("late delivery\n", "late delivery for up to 20 days\n"),
+    PAGE.replace("late delivery\nExcerpt", "late delivery\nfor up to 20 days. Excerpt"),
+    "Unless waived in writing,\n" + DEMO + "\n",
+    "Payable only where the Buyer elects\n" + DEMO + "\n",
+    DEMO + ", capped at 10%.\n",
+    "No such clause here.\n",
+])
+def test_whole_clause_refuses_a_cropped_or_run_on_clause(page: str):
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_WHOLE)}$"):
+        whole_clause(DEMO, page)
 
 
 def test_demo_project_quote_is_a_daily_rate():
     ld = json.loads((ROOT / "examples/demo/project.json").read_text(encoding="utf-8"))["ld_per_day"]
     assert ld["quote"] == DEMO
-    daily_damages(ld["quote"], ld["value"])
+    daily_damages(ld["quote"], ld["value"], ld["currency"])
 
 
 def _pdf(path: Path, lines: list[str]) -> None:

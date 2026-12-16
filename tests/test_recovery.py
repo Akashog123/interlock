@@ -346,8 +346,8 @@ def test_verified_weekly_quote_prints_no_damages_line():
     plan = recovery.plan(items, results, TODAY, offers, ld_per_day=ld)
     assert plan.picks
     assert not any("vs liquidated damages" in line for line in plan.lines)
-    assert ("liquidated damages not compared: damages quote names another period, a cap or a limit: "
-            "compare by hand") in plan.lines
+    assert ("liquidated damages not compared: damages quote is not one plain daily rate "
+            "(an amount per day and nothing else): compare by hand") in plan.lines
     assert plan.state == bare.state and plan.open_items == bare.open_items and plan.picks == bare.picks
 
 
@@ -389,7 +389,7 @@ def test_damages_line_needs_a_daily_quote(tmp_path, monkeypatch, quote, prints):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
     page = tmp_path / "ours_contract.json"
-    page.write_text(json.dumps([f"14 to 14 weeks. Expedite premium USD 10,000. {quote}"]), encoding="utf-8")
+    page.write_text(json.dumps([f"14 to 14 weeks. Expedite premium USD 10,000.\n{quote}"]), encoding="utf-8")
     doc = str(page)
     items = [item().model_copy(update={"cite": None})]
     offered = RecoveryOffer(item="T1", kind="expedite", party="supplier", lead_time_weeks_min=14,
@@ -404,7 +404,7 @@ def test_damages_line_needs_a_daily_quote(tmp_path, monkeypatch, quote, prints):
     if not prints:
         assert result.recovery.picks  # the offer still stands; only the damages line is withheld
         assert [line for line in result.recovery.lines if line.startswith("liquidated damages not compared:")] == [
-            "liquidated damages not compared: damages quote names another period, a cap or a limit: compare by hand"]
+            "liquidated damages not compared: damages quote is not one plain daily rate (an amount per day and nothing else): compare by hand"]
         plain = service.date_consequence(items, TODAY, offers=[offered])
         assert plain.recovery is not None
         assert result.recovery.state == plain.recovery.state

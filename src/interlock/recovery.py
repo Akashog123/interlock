@@ -147,7 +147,7 @@ def _damages_withheld(ld: PackageValue, currency: str, chosen: tuple[tuple[int, 
     if carried == OUTSIDE_MANIFEST:
         return OUTSIDE_MANIFEST
     try:
-        daily_damages(ld.cite.quote, ld.value)
+        daily_damages(ld.cite.quote, ld.value, ld.unit)
     except InputError as exc:
         return str(exc)
     if not _verified(ld.cite) or not isfinite(ld.value):
@@ -240,6 +240,8 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                 lines.append(f"{offer.item}: premium {currency} {_money(premium)} vs liquidated damages {currency} "
                              f"{_money(per_day)}/day × {days} days avoided = {currency} {_money(per_day * days)} "
                              f"({_source(ld_per_day.cite)})")
+            lines += [f"liquidated damages not compared for {offer.item}: the pick's premium is an estimate"
+                      for _, offer, basis in chosen if basis != "firm"]
         else:
             lines.append(f"liquidated damages not compared: {withheld}")
     estimates = [offer for _, offer, basis in chosen if basis == "estimate"]
