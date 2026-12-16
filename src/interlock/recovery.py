@@ -5,7 +5,7 @@ required-on-site date (the same arithmetic as interlock.dates), and it is still 
 also comply with every finding it names and pass every interface screen it names. A premium counts when
 it is quoted (firm) or approved by a named person on a date (estimate); otherwise the offer is unpriced,
 and an unpriced offer that would work blocks a firm plan: it could be the cheaper one. A plan that costs
-money is never firm on the quote alone: code reads one line of the offer, so the supplier confirms it.
+money is never firm on the quote alone: code reads one line of the offer, so whoever made the offer confirms it.
 """
 from __future__ import annotations
 
@@ -262,11 +262,16 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                    for offer in estimates]
     # A quoted pick's dates hold only if open findings clear in the rounds date_consequence assumed
     # (dates.py: resubmittal_cycles while findings are open). A substitute already has its confirm item.
-    for _, offer, _ in chosen:
-        if offer.kind == "substitute":
-            continue
+    for _, offer, basis in chosen:
         dated = schedule[offer.item]
-        if not dated.open_findings:
+        if offer.kind == "substitute" or not dated.open_findings:
+            # "per transformer" can sit on the next line, in the next column or on the next page. (An
+            # estimate already asks for a firm price, and a pick that waits for an engineer is not paid
+            # yet: its price check comes once those findings clear.)
+            if offer.premium and basis == "firm":
+                open_items.append(f"{offer.party.capitalize()}: confirm {currency} {_money(Decimal(str(offer.premium)))} "
+                                  f"{WHOLE_PRICE} of the {offer.kind.replace('_', ' ')} for {offer.item}, with no "
+                                  "unit, period or condition elsewhere in the offer")
             continue
         rounds = dated.resubmittal_cycles
         line = (f"{CLEARANCE}{dates._finding_ids(dated.open_findings)} on {offer.item} before paying for the "
@@ -276,12 +281,6 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
             continue
         noun = "round" if rounds == 1 else "rounds"
         open_items.append(f"{line}: the dates assume {rounds} resubmittal {noun}")
-    # "per transformer" can sit on the next line, in the next column or on the next page. With nothing
-    # else open, that check is what is left; with other items open the pick line already asks for it.
-    if not open_items:
-        open_items += [f"{offer.party.capitalize()}: confirm {currency} {_money(Decimal(str(offer.premium)))} "
-                       f"{WHOLE_PRICE} of the {offer.kind.replace('_', ' ')} for {offer.item}, with no unit, "
-                       "period or condition elsewhere in the offer" for _, offer, _ in chosen if offer.premium]
     firm = not open_items
     return RecoveryPlan(
         state="firm" if firm else "needs_human", picks=[_label(offer, number) for number, offer, _ in chosen],

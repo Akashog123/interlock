@@ -312,7 +312,7 @@ def test_quoted_expedite_without_open_findings_waits_only_for_the_price():
     assert len(plan.open_items) == 1 and recovery.WHOLE_PRICE in plan.open_items[0]
 
 
-def test_substitute_pick_on_open_findings_keeps_only_the_confirm_item():
+def test_substitute_pick_on_open_findings_keeps_only_the_confirm_items():
     case = next(c for c in CASES if c["name"].startswith("substitute that complies and passes"))
     items, offers, findings, screens = scenario(case)
     items = [row.model_copy(update={"open_findings": ["R014", "R015"], "resubmittal_cycles": 2}) for row in items]
@@ -320,7 +320,19 @@ def test_substitute_pick_on_open_findings_keeps_only_the_confirm_item():
     assert plan.picks == ["T1: substitute offer 2"] and plan.state == "needs_human"
     assert plan.open_items == [(
         "Supplier: confirm the substitute for T1 complies (R7, fault_duty:T1->MSB1): those verdicts "
-        "were supplied with the offer, not decided here")]
+        "were supplied with the offer, not decided here"), (
+        "Supplier: confirm USD 5,000 is the whole price of the substitute for T1, with no unit, period or "
+        "condition elsewhere in the offer")]
+
+
+def test_each_quoted_pick_keeps_its_price_check_when_another_item_is_open():
+    items = [item("T1"), item("G1")]
+    offers = [offer({"premium": 12000}), offer({"item": "G1", "premium": 5000, "basis": "estimate"})]
+    plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)
+    assert plan.state == "needs_human" and len(plan.open_items) == 2
+    assert [text for text in plan.open_items if recovery.WHOLE_PRICE in text] == [(
+        "Supplier: confirm USD 12,000 is the whole price of the expedite for T1, with no unit, period or "
+        "condition elsewhere in the offer")]
 
 
 def test_engineer_line_is_only_on_the_expedite_beside_a_substitute():

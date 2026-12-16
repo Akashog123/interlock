@@ -440,7 +440,7 @@ class RecoveryOffer(BaseModel):
     lead_time_cite: Cite
     premium: float | None = Field(None, ge=0)
     currency: str | None = None
-    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: a firm amount.")
+    premium_cite: Cite | None = Field(None, description="Quote that prints the premium: the amount, until the whole price is confirmed.")
     approved_by: str | None = Field(None, description="Buyer estimate of the premium: who approved it.")
     approved_on: date | None = None
     valid_until: date | None = None

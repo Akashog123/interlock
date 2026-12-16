@@ -187,7 +187,7 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
     the lowest quoted or approved premiums that bring every late item back on time: each offer needs a
     quoted lead time; a substitute must comply with the findings and PASS the screens it names. An
     unpriced offer that would work, or an estimate, sends the plan to a person, and a plan that costs
-    money waits for the supplier to confirm the whole price. ld_per_day, a quoted
+    money waits for whoever made the offer to confirm the whole price. ld_per_day, a quoted
     liquidated-damages clause, adds a premium-against-damages line for each quoted pick only when its
     quote is one plain daily rate, the whole line on its page; otherwise the plan says why it made none.
     """
