@@ -434,7 +434,7 @@ class RecoveryOffer(BaseModel):
     """An offer the buyer already holds for a late item (additive). Code decides feasibility and price."""
     item: str
     kind: Literal["expedite", "substitute", "resequence", "air_freight"]
-    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer.")
+    party: Literal["supplier", "engineer", "buyer"] = Field(description="Who acts next on this offer, and confirms its price with whoever made it.")
     lead_time_weeks_min: float = Field(ge=0)
     lead_time_weeks_max: float = Field(ge=0)
     lead_time_cite: Cite
