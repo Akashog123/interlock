@@ -79,7 +79,18 @@ function equivalents(value: Record<string, unknown>): boolean {
   if (!rows(value.candidates, equivalentCandidate) || !strings(value.skipped) || !strings(value.needs_human) || !(value.error == null || typeof value.error === 'string')) return false
   if (!object(run) || !count(run.input_tokens) || !count(run.output_tokens) || !finite(run.cost_usd) || !finite(run.seconds) || !count(run.cache_hits) || (run.cost_known !== undefined && typeof run.cost_known !== 'boolean')) return false
   if (!Array.isArray(value.candidates) || !ranked(value.candidates)) return false
-  if (value.candidates.some(candidate => object(candidate) && candidate.state === 'supported' && (!object(candidate.package) || candidate.package.type !== value.package_type))) return false
+  // service.find_equivalents returns no candidates with an error; load_library rejects repeated ids.
+  if (value.error != null && value.candidates.length > 0) return false
+  if (new Set(value.candidates.map(candidate => object(candidate) ? candidate.id : null)).size !== value.candidates.length) return false
+  // A supported sheet was evaluated as the run's package: its record is that package, at least NEEDS_HUMAN_BELOW
+  // (0.70) sure, and every screen it passed names that package as an end or an input (discovery.applicable).
+  const target = value.package
+  const applies = (screen: unknown) => object(screen) && (screen.from_package === target || screen.to_package === target
+    || (Array.isArray(screen.inputs) && screen.inputs.some(input => object(input) && input.package === target)))
+  if (value.candidates.some(candidate => object(candidate) && candidate.state === 'supported' && (
+    !object(candidate.package) || candidate.package.type !== value.package_type || candidate.package.package !== target
+    || typeof candidate.confidence !== 'number' || candidate.confidence < 0.7
+    || !Array.isArray(candidate.screens) || !candidate.screens.every(applies)))) return false
   const supported = value.candidates.some(candidate => object(candidate) && candidate.state === 'supported')
   return (value.verdict === 'equivalent_found') === supported
 }
