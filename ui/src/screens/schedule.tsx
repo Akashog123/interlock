@@ -35,10 +35,15 @@ function pickBeside(plan: RecoveryPlan, item: string): { kind: string; text: str
   return null
 }
 
+// A damages comparison saved before 16 Dec has no confirmation clause; code never reads the rest of the contract.
+const DAMAGES_CHECK = 'a person confirms the clause has no cap, condition or tier'
+const withDamagesCheck = (line: string) =>
+  line.includes('vs liquidated damages') && !line.includes(DAMAGES_CHECK) ? `${line} (${DAMAGES_CHECK})` : line
+
 function RecoveryCard({ plan, run }: { plan: RecoveryPlan; run: RunData }) {
   const picks = textList(plan.picks)
   const openItems = textList(plan.open_items)
-  const lines = textList(plan.lines)
+  const lines = textList(plan.lines).map(withDamagesCheck)
   const held = plan.state !== 'firm' || openItems.length > 0
   const failed = lines.filter(stopped)
   const noted = lines.filter(line => !stopped(line))

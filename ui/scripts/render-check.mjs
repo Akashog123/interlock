@@ -754,6 +754,16 @@ assert.doesNotMatch(firmHtml, /Premium \(not confirmed\)/)
 assert.match(firmHtml, /Why an offer was not used/)
 assert.match(firmHtml, /not eligible, quote missing/)
 assert.match(firmHtml, /with the air freight/)
+{
+  // A comparison saved before the confirmation clause existed is shown with it; a current one is not doubled.
+  const legacy = structuredClone(firmPlan)
+  const old = 't1: premium USD 9,200 vs liquidated damages USD 2,500/day × 15 days avoided = USD 37,500 (ours_po_excerpt.pdf p1)'
+  legacy.steps.dates.recovery.lines = [...legacy.steps.dates.recovery.lines, old,
+    old.replace('p1)', 'p1; a person confirms the clause has no cap, condition or tier)').replace('t1:', 't2:')]
+  const legacyHtml = render(Schedule, { run: legacy, onRetry() {} })
+  assert.match(legacyHtml, /USD 37,500 \(ours_po_excerpt\.pdf p1\) \(a person confirms the clause has no cap, condition or tier\)/)
+  assert.equal(legacyHtml.match(/a person confirms the clause has no cap, condition or tier/g).length, 2)
+}
 const quietFirm = structuredClone(decoded.data)
 quietFirm.steps.dates.recovery = {
   state: 'firm', picks: [], total_premium: null, currency: null,
@@ -930,6 +940,11 @@ const malformedEquivalents = [
   ['(s) supported screens that do not name the package', step => { step.candidates[0].screens.forEach(screen => { screen.from_package = 'other'; screen.to_package = 'other2'; screen.inputs = [] }) }],
   ['(t) supported record of another package', step => { step.candidates[0].package.package = 'other' }],
   ['(u) repeated candidate id', step => { step.candidates[1].id = step.candidates[0].id }],
+  ['(w) supported PASS screen at another confidence', step => { step.candidates[0].screens.forEach(screen => { screen.confidence = 1 }); step.candidates[0].confidence = 1 }],
+  ['(x) more than 12 candidates', step => {
+    const extra = Array.from({ length: 12 }, (_, i) => ({ ...structuredClone(step.candidates[1]), id: `zz_${String(i).padStart(2, '0')}` }))
+    step.candidates = [...step.candidates, ...extra].map((c, i) => ({ ...c, rank: i + 1 }))
+  }],
   ['(q) falls_short edited to supported, warnings kept', step => {
     const b = step.candidates[1]; b.state = 'supported'; b.gate = ''; b.blockers = []
     b.screens.forEach(screen => { screen.state = 'PASS'; screen.needs = [] })
