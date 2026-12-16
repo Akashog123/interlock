@@ -645,11 +645,12 @@ def date_consequence(items: list[DateItem], today: date | None = None, offers: l
                     [_check_screen(InterfaceResult.model_validate(s)) for s in results_for_offer])
                 for n, (rows, results_for_offer) in offer_evidence.items()
             }
+            checked_ld, ld_reason = _check_ld(ld_per_day)
             plan = recovery.plan(checked, results, when,
                                  [_check_offer(RecoveryOffer.model_validate(o), index) for o in offers],
                                  [_check_finding(Finding.model_validate(f)) for f in findings or []],
                                  [_check_screen(InterfaceResult.model_validate(r)) for r in screens or []],
-                                 _check_ld(ld_per_day), evidence=evidence, joint=joint_check)
+                                 checked_ld, evidence=evidence, joint=joint_check, ld_reason=ld_reason)
             # Name each failing finding and screen on a plan a person must review. A firm plan carries no
             # open items (recovery.plan: firm = not open_items); its lines already say why a substitute lost.
             # A plan held only so open findings clear before a paid pick is the same case: the loss stays in the lines.
@@ -761,20 +762,26 @@ def _offer_escapes(rows: object) -> frozenset[int]:
     return frozenset(found)
 
 
-def _check_ld(ld: PackageValue | None) -> PackageValue | None:
+def _check_ld(ld: PackageValue | None) -> tuple[PackageValue | None, str | None]:
     """A liquidated-damages rate counts only when its quote prints the amount as a daily rate.
-    A document outside the manifest folder is left unverified and is not opened."""
+
+    A document outside the manifest folder is left unverified and is not opened. The second
+    value is why a plan withholds the damages line when this check did not pass."""
     if ld is None:
-        return None
+        return None, None
     ld = ld.model_copy(deep=True)
     if not paths.within_manifest(ld.cite.doc):
         ld.cite = _unverified(ld.cite)
-        return ld
+        return ld, recovery.OUTSIDE_MANIFEST
     try:
         ld.cite = _price_cite(ld.cite, ld.value, ld.unit, daily=True)
-    except InputError:
+    except InputError as exc:
         ld.cite = _unverified(ld.cite)
-    return ld
+        text = str(exc)
+        if text.startswith("damages quote "):
+            return ld, text
+        return ld, "quote not verified"
+    return ld, None
 
 
 _INDEX_ERROR = "lead-time sources could not be indexed"

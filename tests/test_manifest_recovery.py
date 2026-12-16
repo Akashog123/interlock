@@ -292,7 +292,9 @@ def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
     assert {"ours_ld.json", "ours_fx.json", "ours_offer1.json", "ours_offer2.json", "ours_sub2.json"} <= set(
         manifest.manifest_docs(config))
     plan = run(tmp_path, monkeypatch, config, {})
-    assert any("liquidated damages" in line for line in plan["lines"]) == (amount == 500)
+    assert any("vs liquidated damages" in line for line in plan["lines"]) == (amount == 500)
+    if amount != 500:
+        assert any(line.startswith("liquidated damages not compared:") for line in plan["lines"])
 
 
 @pytest.mark.parametrize("finding", [False, True])
@@ -483,7 +485,8 @@ def test_offer_and_damages_documents_stay_in_the_manifest_folder(tmp_path, monke
     assert opened == []
     if field == "ld":
         assert plan["picks"]
-        assert not any("liquidated damages" in line for line in plan["lines"])
+        assert not any("vs liquidated damages" in line for line in plan["lines"])
+        assert "liquidated damages not compared: document outside the manifest folder" in plan["lines"]
     else:
         assert not plan["picks"]
         assert any("not eligible, document outside the manifest folder" in line for line in plan["lines"])
