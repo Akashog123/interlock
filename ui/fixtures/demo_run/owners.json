@@ -6,7 +6,8 @@
  "dates:t1": "buyer",
  "finding:submittal_ours_bid_b:R037": "engineer",
  "finding:submittal_ours_bid_c:R012": "engineer",
+ "finding:submittal_ours_msb1_submittal:R046": "engineer",
  "finding:submittal_ours_t1_submittal_rev1_substitution:R014": "engineer",
  "interface:fault_duty:t1->msb1": "engineer",
- "interface:ground_fault:t1->msb1": "engineer"
+ "recovery:Engineer%3A%20clear%20R014%2C%20fault%20duty%20screen%20t1-%3Emsb1%20on%20t1%20before%20paying%20for%20the%20expedite%3A%20the%20dates%20assume%201%20resubmittal%20round": "engineer"
 }

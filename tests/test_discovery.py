@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from eval import discovery_control as control
+from examples import make_demo
 from interlock import discovery, docs, export, paths, service, submittal
 from interlock.paths import InputError
 from interlock.schema import (
@@ -38,7 +39,6 @@ DEMO = ROOT / "examples" / "demo"
 LIBRARY = DEMO / "library"
 SPEC = DEMO / "ours_spec.pdf"
 RECORDED = ROOT / "ui" / "fixtures" / "demo_run"
-GFP_LINE = "Ground-fault protection of equipment is provided on the main breaker."
 LINK = Link(from_package="t1", to_package="msb1", source="caller")
 INCUMBENT = [str(DEMO / "ours_t1_submittal_rev0.pdf"), str(DEMO / "ours_t1_submittal_rev1_substitution.pdf")]
 
@@ -141,10 +141,15 @@ def t1_requirements() -> list[Requirement]:
 
 
 def board(tmp_path: Path, gfp: bool = True) -> PackageRecord:
-    """MSB-1 as recorded, its pages copied to page JSON; with gfp, plus the ground-fault line D1 adds (K1 4.2)."""
-    pages = docs.load(DEMO / "ours_msb1_submittal.pdf")
+    """MSB-1 as recorded, its pages copied to page JSON.
+
+    The committed board PDF now prints D1's ground-fault line. A board that does not state
+    protection is that page text with make_demo.GFP_LINE removed, and the recorded gfp value
+    (now extracted from the same line) is not copied onto it. With gfp, the line is stated once.
+    """
+    pages = [page.replace(make_demo.GFP_LINE, "") for page in docs.load(DEMO / "ours_msb1_submittal.pdf")]
     if gfp:
-        pages = [pages[0] + "\n" + GFP_LINE, *pages[1:]]
+        pages = [pages[0] + "\n" + make_demo.GFP_LINE, *pages[1:]]
     doc = tmp_path / ("ours_msb1_gfp.json" if gfp else "ours_msb1.json")
     doc.write_text(json.dumps(pages), encoding="utf-8")
     record = json.loads((RECORDED / "submittal_ours_msb1_submittal.json").read_text(encoding="utf-8"))["package"]
@@ -153,7 +158,9 @@ def board(tmp_path: Path, gfp: bool = True) -> PackageRecord:
         if value:
             value["cite"]["doc"] = str(doc)
     if gfp:
-        record["values"]["gfp"] = {"value": 1, "unit": "bool", "cite": {"doc": str(doc), "page": 1, "quote": GFP_LINE}}
+        record["values"]["gfp"] = {"value": 1, "unit": "bool", "cite": {"doc": str(doc), "page": 1, "quote": make_demo.GFP_LINE}}
+    else:
+        record["values"]["gfp"] = None
     return PackageRecord.model_validate(record)
 
 

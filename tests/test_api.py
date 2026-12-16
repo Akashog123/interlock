@@ -893,13 +893,25 @@ def test_download_opens_on_open_decisions_and_follows_recorded_decisions(client,
     summary = [tuple(row) for row in book["Summary"].iter_rows(values_only=True)]
     assert any(row[1] and row[1].startswith("Open decisions as of") and row[2] == len(expected) for row in summary)
     screen = next(key for key in expected if key.startswith("interface:fault_duty"))
+    recovery = next(key for key in expected if key.startswith("recovery:"))
+    hold = "before paying for the expedite"
     saved = client.post("/api/runs/ref/reviews", json={"key": screen, "decision": "resolve", "reviewer": "Riddhi K",
                                                        "note": "Study updated by the engineer of record."})
     assert saved.status_code == 201
+    # The recovery hold still needs R014 and its own sign-off. Closing the fault-duty screen leaves it open.
     assert client.get("/api/runs/ref/open").json() == {"open": len(expected) - 1}
     sheet = workbook(client.get("/api/runs/ref/report.xlsx"))["Open decisions"]
     assert sheet.max_row - 1 == len(expected) - 1
-    assert not any("fault duty" in str(row[1]) for row in sheet.iter_rows(min_row=2, values_only=True))
+    items = [row[1] for row in sheet.iter_rows(min_row=2, values_only=True)]
+    assert not any(str(item).startswith("fault duty") for item in items)
+    assert any(hold in str(item) for item in items)
+    closed = client.post("/api/runs/ref/reviews", json={"key": recovery, "decision": "resolve", "reviewer": "Riddhi K",
+                                                        "note": "R014 cleared and the expedite signed off."})
+    assert closed.status_code == 201 and closed.json()["key"] == recovery
+    assert client.get("/api/runs/ref/open").json() == {"open": len(expected) - 2}
+    after = workbook(client.get("/api/runs/ref/report.xlsx"))["Open decisions"]
+    assert after.max_row - 1 == len(expected) - 2
+    assert not any(hold in str(row[1]) for row in after.iter_rows(min_row=2, values_only=True))
 
 
 def test_an_old_run_that_no_longer_validates_keeps_its_as_run_file(client, tmp_path):
