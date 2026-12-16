@@ -67,26 +67,24 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> Non
     """Raise unless the quote is a whole line of its page, and every copy of it on the page is.
 
     This stops a whole-token excerpt cut from a longer line ("... per day for up to 20 days").
-    Copies are counted from any token start, with and without hyphen joins, so a copy glued to the
-    word above ("Option B-" + newline), broken inside a word ("dam-" + newline + "ages") or glued to
-    the word after ("10,000per week") still counts.
+    Copies are counted on the letters and digits alone ("expeditepremiumusd24000"), with every space,
+    punctuation mark, hyphen and line break dropped, so no join, glue or break can hide one. That also
+    counts a longer number as a copy ("USD 1,000" beside "USD 1,000.50"): refused, which is safe.
     It does not read layout: PDF text order is not layout order, and text placed on the same printed
     row can come out as its own line. A condition, a cap, a tier or a period beside the quote is
     left to the person the plan names: the supplier confirms the price on the pick line, and a
     person confirms the damages clause on the comparison line (recovery.py)."""
     refused = NOT_WHOLE if what == "damages quote" else f"{what} is not a whole line of its page: compare by hand"
     want = docs.norm(quote).rstrip(". ")
-    lines = [line for line in page_text.split("\n") if line.strip()]
-    whole = sum(docs.norm(line).rstrip(". ") == want for line in lines)
-    # A line ending in a hyphen keeps it, with a "|" after, so docs.norm cannot join it to the next line.
-    kept = [line + " |" if docs.norm(line, lower=False).rstrip().endswith("-") else line for line in lines]
-    prefix = re.compile(r"(?<![\w.,])" + r"\s+".join(re.escape(token) for token in want.split()))
-    # Count twice: with no joins (a copy glued to the word above) and with docs.norm's joins (a copy
-    # broken inside a word, "dam-" + newline + "ages"). Both must find only the whole lines.
-    unjoined = len(prefix.findall(docs.norm("\n".join(kept))))
-    joined = len(prefix.findall(docs.norm(page_text)))
-    if not whole or unjoined != whole or joined != whole:
+    whole = sum(docs.norm(line).rstrip(". ") == want for line in page_text.split("\n") if line.strip())
+    skeleton = _skeleton(want)
+    if not whole or not skeleton or _skeleton(page_text).count(skeleton) != whole:
         raise InputError(refused)
+
+
+def _skeleton(text: str) -> str:
+    """Letters and digits only, after docs.norm: the text with nothing that a join or a break can change."""
+    return "".join(ch for ch in docs.norm(text) if ch.isalnum())
 
 
 # A premium is firm only in one of these plain one-payment forms, as the whole quote (an allow-list,
@@ -96,15 +94,15 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote") -> Non
 _PREMIUM_SIGNS = r"[£\u20a0-\u20cf]"
 _PREMIUM_KIND = (r"(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
                  r"resequencing|resequence|acceleration)")
-_PREMIUM_ONCE = r"(?:fixed|one-time|one\s+time|one-off|total|lump[\s-]+sum)"
+_PREMIUM_ONCE = r"(?:fixed|flat|one-time|one\s+time|one-off|total|lump[\s-]+sum)"
 # The label must say the amount is a premium: "Price: USD 2,000" may be a unit-price row.
 _PREMIUM_LABEL = (rf"(?:{_PREMIUM_ONCE}\s+)?(?:{_PREMIUM_KIND}\s+)?(?:premium|surcharge)"
                   rf"|(?:{_PREMIUM_ONCE}\s+)?{_PREMIUM_KIND}\s+(?:fee|charge|cost)"
                   rf"|{_PREMIUM_ONCE}\s+(?:fee|charge)|lump[\s-]+sum")
 _PREMIUM_AMOUNT = (rf"(?:(?:(?<!\w)(?:{_LETTER_CURRENCIES})|{_PREMIUM_SIGNS})\s*{units.NUMBER}"
                    rf"|{units.NUMBER}\s*(?:{_LETTER_CURRENCIES})(?!\w))")
-_PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time|one\s+time|one-off|fixed|flat|payable\s+once|"
-                 r"\((?:one-time|one\s+time|one-off|fixed|flat|total|single\s+payment|lump[\s-]+sum)\)|"
+_PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time|one\s+time|one-off|fixed|flat|all-in|payable\s+once|"
+                 r"\((?:one-time|one\s+time|once|one-off|fixed|flat|total|single\s+payment|lump[\s-]+sum)\)|"
                  r"for\s+the\s+whole\s+order")
 _ONE_PAYMENT = re.compile(
     # Always labelled: "USD 9,200 total" alone may be a unit-price row, like "Total: USD 9,200".
