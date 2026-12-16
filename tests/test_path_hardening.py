@@ -100,10 +100,15 @@ def test_helper_refuses_every_bad_form(bad):
     assert paths.refused(bad)
 
 
-@pytest.mark.parametrize("good", ["ok.pdf", r"sub\ok.pdf", "sub/ok.pdf", "./ok.pdf", r"C:\x\ok.pdf", "C:/x/ok.pdf",
-                                  "/x/ok.pdf", r"\x\ok.pdf", "doc-id", "a//b.pdf"])
+@pytest.mark.parametrize("good", ["ok.pdf", r"sub\ok.pdf", "sub/ok.pdf", "./ok.pdf", "/x/ok.pdf", r"\x\ok.pdf",
+                                  "doc-id", "a//b.pdf"])
 def test_helper_allows_ordinary_paths(good):
     assert not paths.refused(good)
+
+
+@pytest.mark.parametrize("drive", [r"C:\x\ok.pdf", "C:/x/ok.pdf"])
+def test_helper_allows_a_full_drive_path_only_on_windows(drive):
+    assert paths.refused(drive) is (os.name != "nt")
 
 
 @pytest.mark.parametrize("bad", BAD)
