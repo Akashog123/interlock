@@ -48,4 +48,4 @@ def test_discovery_on_the_recorded_answers(tmp_path, replay):
         "Supplier: confirm the 34-week expedite for t1 at USD 24,000 (ours_t1_expedite.pdf p1), valid until 2026-12-31",
         "t1: substitute offer 1: not eligible, fault_duty:t1->msb1 is INVESTIGATE",
         ("t1: premium USD 24,000 vs liquidated damages USD 2,500/day \u00d7 15 days avoided = USD 37,500 "
-         "(ours_po_excerpt.pdf p1)")]
+         "(ours_po_excerpt.pdf p1; a person confirms the clause has no cap, condition or tier)")]

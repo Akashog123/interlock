@@ -284,7 +284,7 @@ def test_duplicate_date_items_rejected(tmp_path):
 @pytest.mark.parametrize("amount", [500, 900])
 def test_damages_and_document_inventory(tmp_path, monkeypatch, amount):
     config = make_config(tmp_path, {"offers": [{"premium": 10}, {"kind": "substitute"}]})
-    quote = "Damages USD 500 per day"
+    quote = "Liquidated damages USD 500 per day"
     # The clause is its own line: a damages quote must be the whole clause on its page.
     config["ld_per_day"] = {"doc": page(tmp_path, "ld", quote + "\n"), "page": 1, "quote": quote,
                             "value": amount, "currency": "USD"}
@@ -460,11 +460,11 @@ def test_offer_and_damages_documents_stay_in_the_manifest_folder(tmp_path, monke
         case = {"offers": [{"kind": "substitute", "premium": 10000, "findings": ["R014"]}],
                 "findings": {"R014": ("complies", 0.95)}}
     config = make_config(project, case)
-    quote = "Damages USD 500 per day"
+    quote = "Liquidated damages USD 500 per day"
     config["ld_per_day"] = {"doc": page(project, "ld", quote), "page": 1, "quote": quote,
                             "value": 500, "currency": "USD"}
     (sibling / "sentinel.json").write_text(json.dumps([
-        "Lead time 18 to 22 weeks. Premium USD 10000. Damages USD 500 per day. " + RATING
+        "Lead time 18 to 22 weeks. Premium USD 10000. Liquidated damages USD 500 per day. " + RATING
     ]), encoding="utf-8")
     if field == "ld":
         config["ld_per_day"]["doc"] = escaped

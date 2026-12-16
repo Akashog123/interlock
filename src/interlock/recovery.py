@@ -139,19 +139,21 @@ def _pick_line(offer: RecoveryOffer, basis: str) -> str:
 
 
 def _damages_withheld(ld: PackageValue, currency: str, chosen: tuple[tuple[int, RecoveryOffer, str], ...],
-                      carried: str | None) -> str | None:
+                      carried: str | None, checked: bool) -> str | None:
     """Why no damages line is printed, or None when a firm pick can be compared.
 
-    The verified flag is not enough: the quote text has to pass daily_damages. A document
-    outside the manifest folder is the reason carried from the service check."""
-    if carried == OUTSIDE_MANIFEST:
-        return OUTSIDE_MANIFEST
+    The verified flag is not enough: the quote text has to pass daily_damages, and the service has
+    to have found it as a whole line of its page (checked). A reason the service found is kept."""
+    if carried is not None and (carried == OUTSIDE_MANIFEST or carried.startswith("damages quote ")):
+        return carried
     try:
         daily_damages(ld.cite.quote, ld.value, ld.unit)
     except InputError as exc:
         return str(exc)
     if not _verified(ld.cite) or not isfinite(ld.value):
         return "quote not verified"
+    if not checked:
+        return "the clause was not checked on its page"
     if norm(ld.unit).upper() != currency:
         return "currency differs from the premiums"
     if not any(basis == "firm" for _, _, basis in chosen):
@@ -163,7 +165,7 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
          findings: list[Finding] | None = None, screens: list[InterfaceResult] | None = None,
          ld_per_day: PackageValue | None = None, evidence: OfferEvidence | None = None,
          joint: Callable[[list[int]], str] | None = None, *,
-         ld_reason: str | None = None) -> RecoveryPlan:
+         ld_reason: str | None = None, ld_checked: bool = False) -> RecoveryPlan:
     """The lowest counted-premium set of offers, at most one per late item, that brings every late item back
     on time. On-track items are never bought out."""
     findings, screens = findings or [], screens or []
@@ -229,7 +231,7 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
     if ld_per_day is not None:
         # Compared only with a quoted premium, and only when the quote text states that daily rate.
         # The explanation is one line. It is not an open item and it does not change the plan state.
-        withheld = _damages_withheld(ld_per_day, currency, chosen, ld_reason)
+        withheld = _damages_withheld(ld_per_day, currency, chosen, ld_reason, ld_checked)
         if withheld is None:
             per_day = Decimal(str(ld_per_day.value))
             for _, offer, basis in chosen:
@@ -239,7 +241,7 @@ def plan(items: list[DateItem], results: list[DateResult], today: date, offers: 
                 premium = Decimal(str(offer.premium))
                 lines.append(f"{offer.item}: premium {currency} {_money(premium)} vs liquidated damages {currency} "
                              f"{_money(per_day)}/day × {days} days avoided = {currency} {_money(per_day * days)} "
-                             f"({_source(ld_per_day.cite)})")
+                             f"({_source(ld_per_day.cite)}; a person confirms the clause has no cap, condition or tier)")
             lines += [f"liquidated damages not compared for {offer.item}: the pick's premium is an estimate"
                       for _, offer, basis in chosen if basis != "firm"]
         else:

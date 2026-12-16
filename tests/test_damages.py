@@ -15,8 +15,8 @@ from interlock.prices import whole_clause
 from interlock.schema import Cite, DateItem, PackageValue, RecoveryOffer
 
 ROOT = Path(__file__).resolve().parents[1]
-NOT_PLAIN = "damages quote is not one plain daily rate (an amount per day and nothing else): compare by hand"
-NOT_WHOLE = "damages quote is not the whole clause on its page: compare by hand"
+from interlock.prices import NOT_PLAIN, NOT_VALUE, NOT_WHOLE
+
 PERIOD = NOT_PLAIN
 DEMO = "Liquidated damages: USD 2,500 per calendar day of late delivery"
 TODAY = date(2026, 12, 8)
@@ -57,14 +57,24 @@ REFUSED = [
     "USD 2,500 per-day",
     "2,500 per day",
 ]
+REFUSED += [
+    # Round 4: no "Liquidated damages" lead-in, so the amount could be anything (a bonus, a fee).
+    "USD 2,500 per day",
+    "$2,500 per day",
+    "Early completion bonus USD 2,500 per day",
+    "Damages: USD 2,500 per day",
+    "Liquidated damages: ¢2,500 per day",
+    "Liquidated damages: 2,500¢ per day",
+    "Liquidated damages: ¤2,500 per day",
+]
 ACCEPTED = [
     DEMO,
-    "USD 2,500 per day",
-    "2,500 USD per day",
-    "USD 2,500/day",
-    "USD2,500/day",
-    "$2,500 per day",
-    "USD 2,500 for each day of delay",
+    "Liquidated damages: USD 2,500 per day",
+    "Liquidated damages: 2,500 USD per day",
+    "Liquidated damages USD 2,500/day",
+    "Liquidated damages: USD2,500/day",
+    "Liquidated damages: $2,500 per day",
+    "Liquidated damages: USD 2,500 for each day of delay",
     "Liquidated damages shall be USD 2,500 per day.",
 ]
 
@@ -75,7 +85,8 @@ def test_daily_damages_refuses(quote: str):
         daily_damages(quote, 2500, "USD")
 
 
-@pytest.mark.parametrize("quote", ["€2,500 per day", "£2,500 per day", "CA$2,500 per day", "EUR 2,500 per day"])
+@pytest.mark.parametrize("quote", ["Liquidated damages: €2,500 per day", "Liquidated damages: £2,500 per day",
+                                   "Liquidated damages: CA$2,500 per day", "Liquidated damages: EUR 2,500 per day"])
 def test_daily_damages_refuses_another_currency(quote: str):
     with pytest.raises(InputError, match="^damages quote is not in USD$"):
         daily_damages(quote, 2500, "USD")
@@ -87,8 +98,8 @@ def test_daily_damages_accepts(quote: str):
 
 
 def test_daily_damages_needs_the_value():
-    with pytest.raises(InputError, match=f"^{re.escape(NOT_PLAIN)}$"):
-        daily_damages("USD 2,500 per day", 250, "USD")
+    with pytest.raises(InputError, match=f"^{re.escape(NOT_VALUE)}$"):
+        daily_damages("Liquidated damages: USD 2,500 per day", 250, "USD")
 
 
 PAGE = "Article 12 - Delivery and liquidated damages\n" + DEMO + "\nExcerpt only: the other terms.\n"
@@ -101,15 +112,20 @@ def test_whole_clause_accepts_the_demo_line():
 
 @pytest.mark.parametrize("page", [
     PAGE.replace("late delivery\n", "late delivery for up to 20 days\n"),
-    PAGE.replace("late delivery\nExcerpt", "late delivery\nfor up to 20 days. Excerpt"),
-    "Unless waived in writing,\n" + DEMO + "\n",
-    "Payable only where the Buyer elects\n" + DEMO + "\n",
+    "Unless waived in writing, " + DEMO + "\n",
     DEMO + ", capped at 10%.\n",
+    DEMO + "\nSummary: " + DEMO + ", capped at USD 50,000.\n",
     "No such clause here.\n",
+    "",
 ])
-def test_whole_clause_refuses_a_cropped_or_run_on_clause(page: str):
+def test_whole_clause_refuses_a_cropped_line_or_copy(page: str):
     with pytest.raises(InputError, match=f"^{re.escape(NOT_WHOLE)}$"):
         whole_clause(DEMO, page)
+
+
+def test_whole_clause_does_not_read_neighbouring_lines():
+    """Text order is not layout order; the comparison line asks a person instead (see test_recovery)."""
+    whole_clause(DEMO, "1. Only if the Buyer elects\n" + DEMO + "\n20 days maximum.\n")
 
 
 def test_demo_project_quote_is_a_daily_rate():
