@@ -11,7 +11,7 @@ import pytest
 from interlock import service
 from interlock.inputs import daily_damages, price_cite
 from interlock.paths import InputError
-from interlock.prices import whole_clause
+from interlock.prices import one_payment, whole_clause
 from interlock.schema import Cite, DateItem, PackageValue, RecoveryOffer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -488,3 +488,29 @@ def test_whole_clause_amount_rule_keeps_lines_apart_and_reads_glued_codes():
         whole_clause(quote, quote + "\nExpedite premium: USD10,000 per week\n", "premium quote", value=10000)
     with pytest.raises(InputError):  # "Clause 4" then "500 USD ..." must not fold into 4500
         whole_clause("LD: USD 500", "LD: USD 500\nSee clause 4\n500 USD per day, capped\n", value=500)
+
+
+@pytest.mark.parametrize("other", [
+    "Rate: usd10,000 per week", "Rate: Rs.10,000 per week", "Rate: USD.10,000 weekly", "Rate ......10,000 USD weekly",
+    "Air freight is charged at USD 10\n000 per week", "Air freight is charged at USD 10\x0c000 per week",
+    "Rate: 10.000,00 EUR pro Woche", "Rate: USD 10,-\n000 weekly", "Order 110,000 pcs", "rateUSD10,000 weekly",
+])
+def test_amount_digits_anywhere_else_are_refused(other):
+    quote = "Expedite premium: USD 10,000.00"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\n" + other + "\n", "premium quote", value=10000)
+
+
+def test_amount_digits_inside_a_longer_group_are_refused():
+    quote = "Expedite premium: USD 100,000.00"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\nRate: item 7 100 000 USD/week\n", "premium quote", value=100000)
+
+
+@pytest.mark.parametrize("quote", ["Expedite premium: usd10,000", "Expedite premium: USD10000",
+                                   "Expedite premium: USD 10,000 fixed price", "Expedite premium: USD 10,000 single payment",
+                                   "Expedite premium: USD 10,000 (payable once)"])
+def test_plain_one_off_premiums_stay_firm(quote):
+    assert one_payment(quote) is None
+    whole_clause(quote, "Expedite offer\nLead time: 28 to 34 weeks\n" + quote + "\nValid until 31 December 2026.\n",
+                 "premium quote", value=10000)

@@ -77,12 +77,12 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote", value:
     non-ASCII letter or numeral is refused. Not covered: a lookalike
     that is not a letter or digit (× for x, | for l, the letter O for a zero, a footnote mark inside
     the copy, a letter standing for a digit or a numeral for a letter, a currency sign used as a
-    letter). The amount is also checked as a number: in any spelling ("US$ 10,000", "10,000.00",
-    "10 000", "10ʼ000", "USD10,000"), from a token start, may appear only on the whole lines; another
-    number that equals it (a "3000 kVA" rating, "ISO 9001:2000", a date part) is refused too. Not read as
-    the amount, so left to the copy check: European "10.000,00", "1e4", words, "10k". Refused, which is safe: a longer number ("USD 1,000" beside "USD 1,000.50"), a label
-    and amount on separate table lines, the same label and amount in another currency sign, and a
-    translation of the line that repeats the amount.
+    letter). The amount's digits are also counted on the whole page, in any spelling or line wrap
+    (_amount_count): they may appear only on the whole lines. Not read as digits, so left to the copy
+    check: words, "10k", "1e4", a letter O for a zero.
+    Refused, which is safe: the same digits in another number ("3000 kVA", "110,000", "USD 1,000.50"
+    beside "USD 1,000"), a label and amount on separate table lines, the same label and amount in
+    another currency sign, and a translation of the line that repeats the amount.
     It does not read layout: PDF text order is not layout order, and text placed on the same printed
     row can come out as its own line. A condition, a cap, a tier or a period beside the quote is
     left to the person the plan names: the supplier confirms the price on the pick line, and a
@@ -97,38 +97,25 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote", value:
     copy = re.compile("".join(f"[{re.escape(ch)}{_ANY if ch.isalpha() else _NUMERAL}]" for ch in skeleton))
     if len(copy.findall(_skeleton(page_text))) != whole:
         raise InputError(refused)
-    # The amount, read as a number in any spelling ("US$ 10,000", "10,000.00", "10 000", "10ʼ000"), may
-    # appear on the page only on the whole lines: anywhere else, a person compares the two.
-    if value is not None:
-        folded, plain = _amount_count(page_text, value)
-        # Folded must match the whole lines exactly; the unfolded reading may never see more
-        # ("item 7 500 USD/day" folds to 7500 but still shows 500 once more).
-        if folded != whole or plain > whole:
-            raise InputError(refused)
+    # The amount's digits, in any spelling or line wrap, may appear on the page only on the whole
+    # lines: anywhere else, a person compares the two.
+    # Below 100 the digits turn up in dates, ids and weeks on every page: only the copy check applies.
+    if value is not None and value >= 100 and _amount_count(page_text, value) != whole * _amount_count(quote, value):
+        raise InputError(refused)
 
 
-_GROUP_GAP = re.compile(r"(?<=\d)[ \u00a0\u2009\u202f'\u2019\u02bc](?=\d{3}(?!\d))")
+def _amount_count(text: str, value: float) -> int:
+    """How often the amount's whole digits occur in the text, whatever separates them.
 
-
-def _amount_count(text: str, value: float) -> tuple[int, int]:
-    """How many numbers on the page equal the value: (with digit-group gaps folded, without).
-
-    Each raw line is read on its own, so a gap fold never joins two lines ("Clause 4" / "500 USD").
-    A number counts from a token start, or straight after a currency code ("USD10,000"); a number
-    glued to other letters ("offer1", "R014") is a name, not an amount."""
-    counts = [0, 0]
-    for raw in text.splitlines():
-        line = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch
-                       for ch in unicodedata.normalize("NFKC", docs.norm(raw, lower=False)))
-        line = re.sub(rf"(?<![A-Za-z])({_LETTER_CURRENCIES})(?=\d)", r"\1 ", line)
-        for index, reading in enumerate((_GROUP_GAP.sub("", line), line)):
-            for match in re.finditer(rf"(?<![\w.,]){units.NUMBER}", reading):
-                try:
-                    number = float(match.group().replace(",", ""))
-                except ValueError:
-                    continue
-                counts[index] += abs(number - value) < 1e-9
-    return counts[0], counts[1]
+    Only the digits are kept: spaces, line breaks, punctuation and currency signs between digits are
+    dropped, and a letter ends a run. So "usd10,000", "Rs.10,000", "10.000,00", "10 000", "2,5-" / "00"
+    and an amount wrapped over two lines all read as the same digits. A longer number that contains
+    them ("110,000") counts too. Both only add refusals."""
+    folded = unicodedata.normalize("NFKC", docs.norm(text, lower=False))
+    digits = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else
+                     "|" if ch.isalpha() and ch not in _FILLERS and unicodedata.category(ch) != "Lm" else ""
+                     for ch in folded)
+    return len(re.findall(rf"(?={int(value)})", digits))
 
 
 _ANY = "\x00"  # a non-ASCII letter on the page: it may stand for any letter
@@ -167,8 +154,8 @@ _PREMIUM_LABEL = (rf"(?:{_PREMIUM_ONCE}\s+)?(?:{_PREMIUM_KIND}\s+)?(?:premium|su
                   rf"|{_PREMIUM_ONCE}\s+(?:fee|charge)|lump[\s-]+sum")
 _PREMIUM_AMOUNT = (rf"(?:(?:(?<!\w)(?:{_LETTER_CURRENCIES})|{_PREMIUM_SIGNS})\s*{units.NUMBER}"
                    rf"|{units.NUMBER}\s*(?:{_LETTER_CURRENCIES})(?!\w))")
-_PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time(?:\s+payment)?|one\s+time(?:\s+payment)?|one-off(?:\s+payment)?|fixed|flat|all-in|payable\s+once|"
-                 r"\((?:one-time(?:\s+payment)?|one\s+time(?:\s+payment)?|once|fixed[\s-]+price|one-off(?:\s+payment)?|fixed|flat(?:\s+fee)?|total|all-in|single\s+payment|lump[\s-]+sum)\)|"
+_PREMIUM_TAIL = (r"lump[\s-]+sum|in\s+total|total|one-time(?:\s+payment)?|one\s+time(?:\s+payment)?|one-off(?:\s+payment)?|fixed(?:[\s-]+price)?|single\s+payment|flat|all-in|payable\s+once|"
+                 r"\((?:one-time(?:\s+payment)?|one\s+time(?:\s+payment)?|once|payable\s+once|fixed[\s-]+price|one-off(?:\s+payment)?|fixed|flat(?:\s+fee)?|total|all-in|single\s+payment|lump[\s-]+sum)\)|"
                  r"for\s+the\s+(?:whole|entire)\s+order")
 _ONE_PAYMENT = re.compile(
     # Always labelled: "USD 9,200 total" alone may be a unit-price row, like "Total: USD 9,200".
