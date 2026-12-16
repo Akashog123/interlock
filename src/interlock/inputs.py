@@ -93,11 +93,11 @@ def price_cite(cite: Cite, value: float, currency: str, *, total: bool = False, 
         page = pages[checked.page - 1] if 0 < checked.page <= len(pages) else ""
         if daily:
             daily_damages(cite.quote, value, currency)
-            whole_clause(cite.quote, page)
+            whole_clause(cite.quote, page, value=value)
         if premium:
             # A premium is firm only as one payment printed as a whole line (premium=True, recovery offers).
             one_payment(cite.quote)
-            whole_clause(cite.quote, page, "premium quote")
+            whole_clause(cite.quote, page, "premium quote", value=value)
     return checked
 
 

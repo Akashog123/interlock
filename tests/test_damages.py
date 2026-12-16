@@ -155,16 +155,16 @@ def test_price_cite_and_check_ld_on_a_pdf(tmp_path, monkeypatch):
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
-    refused = "USD 2,500 per week (about USD 357 a day)"
+    refused = "USD 3,000 per week (about USD 429 a day)"
     path = tmp_path / "damages.pdf"
     _pdf(path, [DEMO, refused])
     doc = str(path)
     assert price_cite(Cite(doc=doc, page=1, quote=DEMO), 2500, "USD", daily=True).verified
     with pytest.raises(InputError, match=f"^{re.escape(PERIOD)}$"):
-        price_cite(Cite(doc=doc, page=1, quote=refused), 2500, "USD", daily=True)
+        price_cite(Cite(doc=doc, page=1, quote=refused), 3000, "USD", daily=True)
     ok, reason = service._check_ld(PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=DEMO)))
     assert ok is not None and ok.cite.verified and reason is None
-    bad, why = service._check_ld(PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=refused)))
+    bad, why = service._check_ld(PackageValue(value=3000, unit="USD", cite=Cite(doc=doc, page=1, quote=refused)))
     assert bad is not None and bad.cite.verified is False and why == PERIOD
 
 
@@ -172,7 +172,7 @@ def test_date_consequence_names_why_a_weekly_quote_is_not_compared(tmp_path, mon
     monkeypatch.setenv("INTERLOCK_ALLOWED_DIRS", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_DATA", str(tmp_path))
     monkeypatch.setenv("INTERLOCK_OFFLINE", "1")
-    refused = "USD 2,500 per week (about USD 357 a day)"
+    refused = "USD 3,000 per week (about USD 429 a day)"
     path = tmp_path / "offer.pdf"
     _pdf(path, ["14 to 14 weeks.", "Expedite premium USD 10,000.", DEMO, refused])
     doc = str(path)
@@ -183,7 +183,8 @@ def test_date_consequence_names_why_a_weekly_quote_is_not_compared(tmp_path, mon
                           premium_cite=Cite(doc=doc, page=1, quote="Expedite premium USD 10,000"))
 
     def run(quote: str | None):
-        ld = None if quote is None else PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=quote))
+        value = 3000 if quote == refused else 2500
+        ld = None if quote is None else PackageValue(value=value, unit="USD", cite=Cite(doc=doc, page=1, quote=quote))
         result = service.date_consequence(items, TODAY, offers=[offer], ld_per_day=ld)
         assert result.error is None and result.recovery is not None
         return result.recovery
@@ -282,7 +283,10 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Fixed price expedite fee: USD 10,000",
                                            "Fixed-price expedite fee: USD 10,000",
                                            "Expedite premium: USD 10,000 (one-time payment)",
-                                           "Expediting fee: USD 10,000 (flat fee)"])
+                                           "Expediting fee: USD 10,000 (flat fee)",
+                                           "One-time expediting charge: USD 10,000 (fixed price)",
+                                           "Expedite premium: USD 10,000 one-time payment",
+                                           "Expedite premium: USD 10,000 (one time payment)"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -439,3 +443,35 @@ def test_whole_clause_counts_a_copy_with_a_sign_that_folds_to_letters():
     quote = "Expedite premium: INR 2,000"
     with pytest.raises(InputError):
         whole_clause(quote, quote + "\nExpedite premium: INR \u20a8 2,000 per week\n", "premium quote")
+
+
+@pytest.mark.parametrize("other", [
+    "Expedite premium: US$ 10,000 per week", "Expedite premium: USD 10,000.00 per unit",
+    "Weekly rate 10 000", "Rate: CHF 10\u02bc000 per week", "USD 10\u2009000 monthly",
+])
+def test_whole_clause_refuses_the_amount_anywhere_else(other):
+    quote = "Expedite premium: USD 10,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\n" + other + "\n", "premium quote", value=10000)
+
+
+def test_whole_clause_amount_rule_keeps_the_demo_pages():
+    page = ("Supplier A | Expedite offer for T1\nOffered: a priority factory slot for the submitted Model X-3000, 3000 kVA\n"
+            "Expedited lead time for T1: 28 to 34 weeks after approved submittals\nExpedite premium: USD 24,000\n"
+            "This offer is valid until 31 December 2026.\n")
+    whole_clause("Expedite premium: USD 24,000", page, "premium quote", value=24000)
+    whole_clause(DEMO, PAGE, value=2500)
+
+
+@pytest.mark.parametrize("hidden", ["Expedite premium: CHF 2\u02bc000 per week", "Expedite premium\ua4fd CHF 2,000 per week"])
+def test_whole_clause_drops_letters_that_print_as_punctuation(hidden):
+    quote = "Expedite premium: CHF 2,000"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\n" + hidden + "\n", "premium quote")
+
+
+def test_a_capped_damages_copy_keeps_its_reason_end_to_end(tmp_path, monkeypatch):
+    plan = _premium_plan(tmp_path, monkeypatch,
+                         ["14 to 14 weeks.", "Expedite premium: USD 10,000", DEMO, "Summary: " + DEMO + ", capped at 5%."],
+                         "Expedite premium: USD 10,000")
+    assert any(NOT_WHOLE in line for line in plan.lines), plan.lines
