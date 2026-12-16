@@ -76,7 +76,9 @@ def test_labelled_recovery_cases(case):
     items, offers, findings, screens = scenario(case)
     plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers, findings, screens)
     expect = case["expect"]
-    assert (plan.state, plan.picks, plan.total_premium) == (expect["state"], expect["picks"], expect["total"]), plan
+    price_only = bool(plan.open_items) and all(recovery.WHOLE_PRICE in text for text in plan.open_items)
+    state = "price_check" if price_only and plan.state == "needs_human" else plan.state
+    assert (state, plan.picks, plan.total_premium) == (expect["state"], expect["picks"], expect["total"]), plan
     if plan.state == "firm":
         assert plan.confidence == CONFIDENCE["recovery_firm"] and not plan.open_items
     else:
@@ -178,7 +180,9 @@ def test_service_rechecks_offer_cites(tmp_path, monkeypatch):
     items = [item().model_copy(update={"cite": None})]
     good = service.date_consequence(items, TODAY, offers=[offered("Expedite premium USD 18,000.")])
     assert good.error is None and good.recovery is not None
-    assert good.recovery.state == "firm" and good.recovery.total_premium == 18000
+    assert good.recovery.picks and good.recovery.total_premium == 18000
+    assert good.recovery.open_items == [("Supplier: confirm USD 18,000 is the whole price of the expedite for T1, "
+                                         "with no unit, period or condition elsewhere in the offer")]
     forged = service.date_consequence(items, TODAY, offers=[offered("Expedite premium USD 12,000.")])
     assert forged.recovery is not None and forged.recovery.state == "needs_human" and forged.recovery.picks == []
 
@@ -233,6 +237,8 @@ def test_matches_brute_force_oracle_on_random_cases():
                 "valid_until": rng.choice([None, None, TODAY - timedelta(days=1), TODAY, TODAY + timedelta(days=5)]),
                 "valid_cited": rng.random() > 0.2})
         expected = _oracle(items, offers, TODAY, ROS)
+        if expected[0] == "firm" and expected[2]:  # a paid plan waits for the supplier's price check
+            expected = ("needs_human", *expected[1:])
         schedule = [item(i["item"], min(10, i["max"]), i["max"]) for i in items]
         built = [offer({**o, "min": min(10, o["max"]), "valid_until": o["valid_until"] and str(o["valid_until"])})
                  for o in offers]
@@ -298,12 +304,12 @@ def test_open_findings_with_zero_resubmittal_rounds_omit_the_dates_clause():
     assert plan.open_items == ["Engineer: clear R1 on T1 before paying for the expedite"]
 
 
-def test_quoted_expedite_without_open_findings_stays_firm():
+def test_quoted_expedite_without_open_findings_waits_only_for_the_price():
     items, offers, _, _ = scenario({"offers": [{"premium": 10000}]})
     assert items[0].open_findings == []
     plan = recovery.plan(items, dates.date_consequence(items, TODAY), TODAY, offers)
-    assert plan.state == "firm" and plan.picks == ["T1: expedite offer 1"] and plan.open_items == []
-    assert plan.confidence == CONFIDENCE["recovery_firm"]
+    assert plan.state == "needs_human" and plan.picks == ["T1: expedite offer 1"]
+    assert len(plan.open_items) == 1 and recovery.WHOLE_PRICE in plan.open_items[0]
 
 
 def test_substitute_pick_on_open_findings_keeps_only_the_confirm_item():

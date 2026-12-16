@@ -39,6 +39,9 @@ _PLAIN_DAILY = re.compile(
 NOT_PLAIN = ("damages quote is not one plain daily rate (\"Liquidated damages: <amount> per day\" and nothing else): "
              "compare by hand")
 NOT_VALUE = "damages quote states a different daily amount"
+# "EUR 125.000" is 125 in one country and 125,000 in another, and the page rarely says which.
+_DOT_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}\.\d{3}(?![\d.,]*\d)")
+NOT_SURE_DOT = "has an amount such as 125.000, which may mean thousands: compare by hand"
 NOT_WHOLE = "damages quote could not be verified as a whole line at every copy on its page: compare by hand"
 
 
@@ -55,6 +58,8 @@ def daily_damages(quote: str, value: float, currency: str) -> None:
     found = _PLAIN_DAILY.fullmatch(text)
     if found is None or bool(found["before"]) == bool(found["after"]):
         raise InputError(NOT_PLAIN)
+    if _DOT_THOUSANDS.search(found["amount"]):
+        raise InputError(f"damages quote {NOT_SURE_DOT}")
     number = units.parse(found["amount"])
     if not number or number[0].extra.get("number") != value:
         raise InputError(NOT_VALUE)
@@ -82,7 +87,7 @@ def whole_clause(quote: str, page_text: str, what: str = "damages quote", value:
     check: words, "10k", "1e4", a letter O for a zero, and an amount with a letter or a page number inside it.
     Refused, which is safe: the same digits in another number ("3000 kVA", "110,000", "USD 1,000.50"
     beside "USD 1,000"), a label and amount on separate table lines, the same label and amount in
-    another currency sign, a translation of the line that repeats the amount, and any amount below 100.
+    another currency sign, a translation of the line that repeats the amount, and any amount from above 0 to below 100.
     It does not read layout: PDF text order is not layout order, and text placed on the same printed
     row can come out as its own line. A condition, a cap, a tier or a period beside the quote is
     left to the person the plan names: the supplier confirms the price on the pick line, and a
@@ -148,7 +153,7 @@ def _skeleton(text: str) -> str:
 # "estimated", a second amount) is a comparison for a person.
 # A bare $ or ¥ names a family of currencies, so the page would not say which one: refused, as for damages.
 _PREMIUM_SIGNS = r"[£\u20a0-\u20cf]"
-_PREMIUM_KIND = (r"(?:expedite|expedited|expediting|substitution|substitute|air\s+freight|freight|"
+_PREMIUM_KIND = (r"(?:expedite|expedited|expediting|rush|substitution|substitute|air\s+freight|freight|"
                  r"resequencing|resequence|acceleration)")
 _PREMIUM_ONCE = r"(?:fixed(?:[\s-]+price)?|flat|one-time|one\s+time|one-off|total|lump[\s-]+sum)"
 # The label must say the amount is a premium: "Price: USD 2,000" may be a unit-price row.
@@ -171,8 +176,11 @@ NOT_ONE_PAYMENT = ("premium quote is not one plain payment (\"Expedite premium: 
 
 def one_payment(quote: str) -> None:
     """Raise unless the whole premium quote is one plain payment."""
-    if _ONE_PAYMENT.fullmatch(docs.norm(quote, lower=False).strip()) is None:
+    text = docs.norm(quote, lower=False).strip()
+    if _ONE_PAYMENT.fullmatch(text) is None:
         raise InputError(NOT_ONE_PAYMENT)
+    if _DOT_THOUSANDS.search(text):
+        raise InputError(f"premium quote {NOT_SURE_DOT}")
 
 
 def currency_code(token: str) -> str:

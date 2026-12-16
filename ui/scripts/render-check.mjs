@@ -751,7 +751,12 @@ firmPlan.steps.dates.recovery = {
 }
 const firmHtml = render(Schedule, { run: firmPlan, onRetry() {} })
 assert.match(firmHtml, /<h2>Recovery plan<\/h2>/)
-assert.match(firmHtml, /Firm: every chosen offer has a quoted price\./)
+assert.match(firmHtml, /Every chosen offer has a quoted price\. The supplier confirms it is the whole price\./)
+{
+  const free = structuredClone(firmPlan)
+  free.steps.dates.recovery.total_premium = 0
+  assert.match(render(Schedule, { run: free, onRetry() {} }), /Firm: the chosen offers add no cost\./)
+}
 assert.match(firmHtml, /Chosen offers/)
 assert.doesNotMatch(firmHtml, /Held for a person/)
 assert.doesNotMatch(firmHtml, /Clear these lines before an offer is used/)
@@ -775,7 +780,7 @@ quietFirm.steps.dates.recovery = {
   lines: ['no item needs recovery: every item is on track'], open_items: [], confidence: 0.95,
 }
 const quietFirmHtml = render(Schedule, { run: quietFirm, onRetry() {} })
-assert.doesNotMatch(quietFirmHtml, /Firm: every chosen offer has a quoted price\./)
+assert.doesNotMatch(quietFirmHtml, /Every chosen offer has a quoted price\. The supplier confirms it is the whole price\./)
 assert.match(quietFirmHtml, /Every item is on time/)
 assert.doesNotMatch(quietFirmHtml, /Why an offer was not used/)
 const clearance = structuredClone(decoded.data)

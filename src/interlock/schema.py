@@ -47,7 +47,7 @@ CONFIDENCE = {
     "code_calc": 0.95,  # code arithmetic or text comparison on verified inputs (dates, changes)
     "code_calc_uncited": 0.75,  # code arithmetic on caller-typed inputs that carry no verified cite
     "award_estimate": 0.75,  # recommend whose total includes a buyer estimate: caller-typed, approved, not quoted
-    "recovery_firm": 0.90,  # recovery plan whose every premium and lead time is quoted and verified
+    "recovery_firm": 0.90,  # recovery plan that costs nothing and whose every lead time is quoted and verified
     "recovery_estimate": 0.75,  # recovery plan that rests on an approved buyer estimate
 }
 NEEDS_HUMAN_BELOW = 0.70

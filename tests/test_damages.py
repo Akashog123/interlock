@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from interlock import service
+from interlock import recovery, service
 from interlock.inputs import daily_damages, price_cite
 from interlock.paths import InputError
 from interlock.prices import one_payment, whole_clause
@@ -290,9 +290,9 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Expedite premium: USD 10,000 one time payment",
                                            "Expedite premium: USD 10,000 one-off payment",
                                            "Expedite premium: USD 10,000 (fixed-price)"])
-def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
+def test_a_one_off_premium_on_its_own_line_is_priced(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
-    assert plan.state == "firm" and plan.picks
+    assert plan.picks and len(plan.open_items) == 1 and recovery.WHOLE_PRICE in plan.open_items[0]
     assert any("vs liquidated damages" in line for line in plan.lines)
 
 
@@ -342,7 +342,7 @@ def test_us_dollar_signs_are_one_currency_across_offers(tmp_path, monkeypatch):
               offer(16, 9000, "US$", "Expedite premium: US$ 9,000")]
     ld = PackageValue(value=2500, unit="USD", cite=Cite(doc=doc, page=1, quote=DEMO))
     plan = service.date_consequence(items, TODAY, offers=offers, ld_per_day=ld).recovery
-    assert plan is not None and plan.state == "firm", plan
+    assert plan is not None and plan.picks, plan
     assert plan.currency == "USD" and not any("different currencies" in item for item in plan.open_items)
 
 
@@ -544,3 +544,30 @@ def test_a_middle_dot_read_as_a_letter_does_not_split_the_amount(dot):
     quote = "Expedite premium: USD 10,000"
     with pytest.raises(InputError):
         whole_clause(quote, f"{quote}\nAir freight is charged at USD 10{dot}000 per week\n", "premium quote", value=10000)
+
+
+@pytest.mark.parametrize("beside", ["The premium is per transformer.", "per transformer", "per week of acceleration",
+                                    "subject to factory approval"])
+def test_a_paid_plan_is_never_firm_on_the_quote_alone(tmp_path, monkeypatch, beside):
+    quote = "Expedite premium: USD 12,000"
+    plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", quote, beside, DEMO], quote)
+    assert plan.state == "needs_human"
+    assert any(recovery.WHOLE_PRICE in text for text in plan.open_items), plan.open_items
+
+
+@pytest.mark.parametrize("quote", ["Expedite premium: EUR 125.000", "Expedite premium: EUR 125.000 flat fee",
+                                   "Expedite premium: 125.000 EUR"])
+def test_a_premium_with_one_dot_and_three_decimals_goes_to_a_person(quote):
+    with pytest.raises(InputError, match="^premium quote has an amount such as 125.000"):
+        one_payment(quote)
+
+
+def test_damages_with_one_dot_and_three_decimals_go_to_a_person():
+    with pytest.raises(InputError, match="^damages quote has an amount such as 125.000"):
+        daily_damages("Liquidated damages: EUR 125.000 per day", 125, "EUR")
+    daily_damages("Liquidated damages: EUR 125.50 per day", 125.5, "EUR")
+
+
+@pytest.mark.parametrize("quote", ["Rush fee: USD 8,500", "Rush premium: USD 8,500.00", "Rush charge: USD 1,250,000"])
+def test_a_rush_fee_is_a_premium_label(quote):
+    assert one_payment(quote) is None
