@@ -99,10 +99,13 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
     assert.doesNotMatch(html, /Price quote is unverified/)
     assert.doesNotMatch(html, /style="width:[^\"]+%/)
   }
+  if (name === 'Schedule') {
+    assert.ok(html.includes('t1: premium USD 24,000 vs liquidated damages USD 2,500/day × 15 days avoided = USD 37,500 (ours_po_excerpt.pdf p1; a person confirms the clause has no cap, condition or tier)'), 'the recovery card renders the full damages clause')
+  }
   if (name === 'Needs') {
     const { openItems } = await import('../src/domain/derive.ts')
-    assert.equal(openItems(decoded.data).length, 10)
-    assert.ok(html.includes('Open (10)'), 'the revised demo has ten open decisions')
+    assert.equal(openItems(decoded.data).length, 11)
+    assert.ok(html.includes('Open (11)'), 'the revised demo has eleven open decisions')
     assert.match(html, /Resolved \(0\)/)
     assert.match(html, /Resolve…/)
     assert.match(html, /Why it needs a person/)
@@ -231,7 +234,7 @@ for (const name of ['Overview', 'Interfaces', 'Compliance', 'Changes', 'Bids', '
   assert.ok(html.length > 100, `${name} keeps its empty frame`)
   assert.doesNotMatch(html, /undefined|NaN/)
 }
-console.log('Render checks passed: eight screens, matching decision counts (10 open / 9 after resolution), ' +
+console.log('Render checks passed: eight screens, matching decision counts (11 open / 10 after resolution), ' +
   'package revisions, phone map, labels, replay costs and server-only review marks.')
 
 const { default: Runs } = await import('../src/screens/runs.tsx')
@@ -374,7 +377,8 @@ assert.equal((map.match(/data-connection=/g) ?? []).length, 1)
 assert.equal((map.match(/data-interface-rule=/g) ?? []).length, 4)
 assert.equal((map.match(/aria-pressed="true"/g) ?? []).length, 1)
 assert.match(map, /no numeric limit/)
-assert.match(map, /inputs missing/)
+// Ground fault now PASSes, and every reference screen is PASS or INVESTIGATE with a result.
+// "inputs missing" is only the label for an INDETERMINATE screen that has no result, and this map has none.
 assert.match(map, /4,000 \/ 5,000/)
 assert.match(map, /Screened value/)
 assert.match(map, /90% PASS line/)
@@ -818,9 +822,9 @@ const evidenceHtml = render(Schedule, { run: evidenceLoaded.data, onRetry() {} }
 assert.match(evidenceHtml, /Offer 2 substitute check: ours_t1_submittal_rev0\.pdf/)
 assert.match(evidenceHtml, /Offer 2 substitute check skipped: should not count/)
 assert.match(evidenceHtml, /Offer 4 substitute check skipped: substitute document is the incumbent(?:'|&#39;|&#x27;)s submittal or the spec/)
-assert.match(evidenceHtml, /Offer 2 interface check: 4 screens on t1, 1 not PASS/)
+assert.match(evidenceHtml, /Offer 2 interface check: 4 screens on t1, 0 not PASS/)
 assert.doesNotMatch(evidenceHtml, /Offer 2 interface check: 5 screens/)
-assert.match(evidenceHtml, /Joint interface check: 4 screens, 1 not PASS/)
+assert.match(evidenceHtml, /Joint interface check: 4 screens, 0 not PASS/)
 assert.doesNotMatch(evidenceHtml, /Joint interface check: 5 screens/)
 assert.match(evidenceHtml, /Offer 7 substitute check failed: check_submittal failed: document unreadable/)
 assert.match(evidenceHtml, /Offer 6 interface check failed: check_interfaces failed: inputs missing/)

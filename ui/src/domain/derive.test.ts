@@ -33,7 +33,7 @@ for (const row of rows) assert.deepEqual(row.counts, steps[row.step].counts, row
 const revisedFault = (steps.changes_1 as ChangeResult).rerun.find(r => r.rule === 'fault_duty')!.result
 const interfaces = latestInterfaces(run)
 assert.equal(interfaces.length, 4)
-assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'INDETERMINATE', 'protection not stated on a 4000 A 480Y/277 V main')
+assert.equal(interfaces.find(r => r.rule === 'ground_fault')?.state, 'PASS', 'MSB-1 states ground-fault protection on the 4000 A main')
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.result, revisedFault)
 assert.equal(interfaces.find(r => r.rule === 'fault_duty')?.state, 'INVESTIGATE')
 assert.match(interfaces.find(r => r.rule === 'fault_duty')?.revision ?? '', /rev1_substitution.pdf/)
@@ -46,7 +46,7 @@ const parts = Map.groupBy(items, item => item.tool)
 assert.equal(items.length, [...parts.values()].reduce((sum, part) => sum + part.length, 0))
 assert.ok(items.some(item => item.title.toLowerCase().includes('winding material')))
 assert.deepEqual(new Set(interfaces.map(interfaceKey)), sourceKeys)
-assert.equal(items.length, 10, 'The revised demo has ten open decisions')
+assert.equal(items.length, 11, 'The revised demo has eleven open decisions')
 assert.ok(projectFinding(run).includes('1 interface needs a fault-study update'))
 assert.ok(projectFinding(run).includes('award awaiting review'))
 assert.equal(steps.level.award.state, 'needs_human')
@@ -155,12 +155,14 @@ assert.equal(revisions({ ...run, summary: { ...run.summary, revisions: undefined
 assert.equal(revisions({ ...run, revisions: [{ old: 'private/old.pdf', new: 'private/new.pdf' }] })[0].old, 'old.pdf')
 const all = reviewItems(run)
 assert.deepEqual(all.map(item => item.key), [
-  'interface:fault_duty:t1->msb1', 'interface:ground_fault:t1->msb1',
+  'interface:fault_duty:t1->msb1',
   'finding:submittal_ours_bid_b:R037', 'finding:submittal_ours_bid_c:R012',
   'finding:submittal_ours_t1_submittal_rev1_substitution:R014', 'dates:t1',
+  `recovery:${encodeURIComponent((steps.dates as DateRun).recovery!.open_items[0])}`,
   ...steps.level.award.open_items.map((note: string) => `award:${encodeURIComponent(note)}`),
   'changes_0:stale:R012', 'changes_1:stale:R014',
-], 'Review order matches interlock.review, including indeterminate screens before deviations')
+  'finding:submittal_ours_msb1_submittal:R046',
+], 'Review order matches interlock.review: fault duty, then deviations, the recovery hold, and R046')
 // One definition of "needs a person": interlock.review (Python) and this file must give the same keys.
 assert.deepEqual(all.map(item => item.key).sort(), JSON.parse(readFileSync(resolve(folder, 'open_items.json'), 'utf8')),
   'reviewItems keys match ui/fixtures/demo_run/open_items.json (written by scripts/refresh_fixture.py)')
@@ -682,7 +684,7 @@ evidenceRun.steps.recovery_sub_2_check = substitute
 evidenceRun.steps.recovery_sub_2_interfaces = steps.interfaces
 evidenceRun.steps.recovery_joint_interfaces = steps.interfaces
 evidenceRun.steps.recovery_sub_9_check = { error: 'This step could not be read. Please retry.' } as unknown as Step
-evidenceRun.summary = { ...evidenceRun.summary, steps: [...(evidenceRun.summary.steps ?? []), { step: 'recovery_sub_2_check', error: 'nope' }, { step: 'recovery_sub_1_check', skipped: 'substitute document is the incumbent' }] }
+evidenceRun.summary = { ...evidenceRun.summary, steps: [...(evidenceRun.summary.steps ?? []), { step: 'recovery_sub_2_check', error: 'nope' }] }
 assert.equal(errorCount(evidenceRun.summary, evidenceRun.steps), errorCount(run.summary, run.steps))
 assert.ok(!toolSteps(evidenceRun.steps).some(([key]) => key.startsWith('recovery_')))
 assert.equal(packageRecords(evidenceRun).length, packageRecords(run).length)
@@ -698,13 +700,19 @@ assert.equal(runCost(evidenceRun.summary, evidenceRun.steps), runCost(run.summar
 ;(evidenceRun.steps.dates as DateRun).recovery = {
   state: 'firm', picks: ['t1: substitute offer 2'], total_premium: null, currency: null, lines: [], open_items: [], confidence: 1,
 }
+// Offer 1 is the fixture's own substitute check (sample_t1_alt_b) and its fault-duty INVESTIGATE screen.
+const recordedRecovery = [
+  'Offer 1 substitute check: sample_t1_alt_b.pdf',
+  'Offer 1 interface check: 4 screens on t1, 1 not PASS',
+]
+assert.deepEqual(recoveryEvidence(run), recordedRecovery)
 assert.deepEqual(recoveryEvidence(evidenceRun), [
-  'Offer 1 substitute check skipped: substitute document is the incumbent',
+  ...recordedRecovery,
   'Offer 2 substitute check: ours_t1_submittal_rev0.pdf',
   'Offer 2 substitute check skipped: nope',
-  'Offer 2 interface check: 4 screens on t1, 1 not PASS',
+  'Offer 2 interface check: 4 screens on t1, 0 not PASS',
   'Offer 9 substitute check failed: This step could not be read. Please retry.',
-  'Joint interface check: 4 screens, 1 not PASS',
+  'Joint interface check: 4 screens, 0 not PASS',
 ])
 const scopedRun = structuredClone(evidenceRun)
 scopedRun.steps.recovery_sub_2_interfaces = structuredClone(steps.interfaces)
@@ -716,7 +724,7 @@ const stray = {
 ;(scopedRun.steps.recovery_sub_2_interfaces as InterfaceRun).results.push(stray)
 ;(scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.push(structuredClone(stray))
 assert.equal((scopedRun.steps.recovery_sub_2_interfaces as InterfaceRun).results.length, 5)
-assert.equal((scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.filter(row => row.state !== 'PASS').length, 2)
+assert.equal((scopedRun.steps.recovery_joint_interfaces as InterfaceRun).results.filter(row => row.state !== 'PASS').length, 1)
 assert.deepEqual(recoveryEvidence(scopedRun), recoveryEvidence(evidenceRun), 'an unrelated gen->ats INVESTIGATE row must not count')
 const jointRun = structuredClone(scopedRun)
 const offerFor = (name: string, doc: string) => {
@@ -736,14 +744,15 @@ const jointPlan = (jointRun.steps.dates as DateRun).recovery
 assert.ok(jointPlan)
 jointPlan.picks = ['t1: substitute offer 2', 'ats: substitute offer 8']
 const jointLines = recoveryEvidence(jointRun)
-assert.equal(jointLines.find(line => line.startsWith('Offer 2 interface check')), 'Offer 2 interface check: 4 screens on t1, 1 not PASS')
+assert.equal(jointLines.find(line => line.startsWith('Offer 2 interface check')), 'Offer 2 interface check: 4 screens on t1, 0 not PASS')
 assert.equal((jointRun.steps.recovery_joint_interfaces as InterfaceRun).results.length, 6)
-assert.equal(jointLines.find(line => line.startsWith('Joint interface check')), 'Joint interface check: 5 screens, 2 not PASS', 'rows of the unchosen ups package must not count')
+assert.equal(jointLines.find(line => line.startsWith('Joint interface check')), 'Joint interface check: 5 screens, 1 not PASS', 'rows of the unchosen ups package must not count')
 const failedRun = structuredClone(run)
 const failedCheck = structuredClone(steps.submittal_ours_t1_submittal_rev0)
 failedCheck.error = 'check_submittal failed: document unreadable'
 failedRun.steps.recovery_sub_3_check = failedCheck
 assert.deepEqual(recoveryEvidence(failedRun), [
+  ...recordedRecovery,
   'Offer 3 substitute check failed: check_submittal failed: document unreadable',
 ])
 assert.equal(errorCount(failedRun.summary, failedRun.steps), errorCount(run.summary, run.steps))
@@ -752,6 +761,7 @@ assert.ok(!runIssues(failedRun).some(row => row.step.startsWith('recovery_')))
 const failedInterfaces = structuredClone(run)
 failedInterfaces.steps.recovery_sub_4_interfaces = { error: 'check_interfaces failed: inputs missing' } as unknown as Step
 assert.deepEqual(recoveryEvidence(failedInterfaces), [
+  ...recordedRecovery,
   'Offer 4 interface check failed: check_interfaces failed: inputs missing',
 ])
 assert.equal(errorCount(failedInterfaces.summary, failedInterfaces.steps), errorCount(run.summary, run.steps))
@@ -760,6 +770,7 @@ assert.ok(!runIssues(failedInterfaces).some(row => row.step.startsWith('recovery
 const skippedRun = structuredClone(run)
 skippedRun.summary = { ...skippedRun.summary, steps: [...(skippedRun.summary.steps ?? []), { step: 'recovery_sub_4_check', tool: 'check_submittal', skipped: "substitute document is the incumbent's submittal or the spec" }, { step: 'recovery_sub_5_check', reason: 'could not verify substitute document identity' }, { step: 'recovery_sub_6_check', error: 'document outside allowed folders' }] }
 assert.deepEqual(recoveryEvidence(skippedRun), [
+  ...recordedRecovery,
   "Offer 4 substitute check skipped: substitute document is the incumbent's submittal or the spec",
   'Offer 5 substitute check skipped: could not verify substitute document identity',
   'Offer 6 substitute check skipped: document outside allowed folders',
@@ -772,7 +783,8 @@ const fresh = structuredClone(steps.submittal_ours_t1_submittal_rev0)
 fresh.run.log_id = 'fresh-substitute-check'
 fresh.run.cost_usd = 0.2
 fresh.run.cache_hits = 0
-liveRun.steps.recovery_sub_1_check = fresh
+// The fixture already has recovery_sub_1_check. A live call is a further offer, so that step stays.
+liveRun.steps.recovery_sub_10_check = fresh
 assert.equal(replayed(liveRun.summary, liveRun.steps), false, 'A fresh uncached substitute check counts as live')
 assert.equal(runCost(liveRun.summary, liveRun.steps), 'USD 0.000')
 const beforeUsage = toolUsage(run).find(row => row.tool === 'check_submittal')
