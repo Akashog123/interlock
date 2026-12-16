@@ -926,6 +926,10 @@ const malformedEquivalents = [
   ['(n) supported package of another type', step => { step.candidates[0].package.type = step.package_type === 'switchboard' ? 'transformer' : 'switchboard' }],
   ['(o) falls_short ranked above supported', step => { step.candidates.reverse() }],
   ['(p) rank starting at 0', step => { step.candidates.forEach((c, i) => { c.rank = i }) }],
+  ['(r) supported below the 0.70 floor', step => { step.candidates[0].confidence = 0.01 }],
+  ['(s) supported screens that do not name the package', step => { step.candidates[0].screens.forEach(screen => { screen.from_package = 'other'; screen.to_package = 'other2'; screen.inputs = [] }) }],
+  ['(t) supported record of another package', step => { step.candidates[0].package.package = 'other' }],
+  ['(u) repeated candidate id', step => { step.candidates[1].id = step.candidates[0].id }],
   ['(q) falls_short edited to supported, warnings kept', step => {
     const b = step.candidates[1]; b.state = 'supported'; b.gate = ''; b.blockers = []
     b.screens.forEach(screen => { screen.state = 'PASS'; screen.needs = [] })
@@ -945,6 +949,19 @@ for (const [label, mutate] of malformedEquivalents) {
   }
 }
 console.log('Render checks passed: malformed equivalents are unreadable and do not say Equivalent found.')
+{
+  // (v) An error beside candidates: the client keeps the error text; no card and no "Equivalent found".
+  const payload = structuredClone(equivalentsPayload)
+  payload.steps.equivalents.error = 'the library could not be read'
+  globalThis.fetch = async () => Response.json(payload)
+  try {
+    const loaded = await getRun('reference')
+    assert.ok(loaded.data)
+    assert.doesNotMatch(render(Schedule, { run: loaded.data, onRetry() {} }), /Equivalent found|Equivalents in the library/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
 
 {
   const payload = structuredClone(equivalentsPayload)
