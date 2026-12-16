@@ -275,7 +275,11 @@ def test_a_premium_cut_from_a_periodic_line_is_not_firm(tmp_path, monkeypatch):
                                            "Expediting fee: USD 10,000 flat", "Expedite premium: USD 10,000 (total)",
                                            "Flat expedite fee: USD 10,000",
                                            "One-off expediting charge: USD 10,000 (once)",
-                                           "Expedite premium: USD 10,000 all-in"])
+                                           "Expedite premium: USD 10,000 all-in",
+                                           "Expedite premium: USD 10,000 (all-in)",
+                                           "Expedite premium: USD 10,000 (one-off payment)",
+                                           "Expediting fee: USD 10,000 for the entire order",
+                                           "Fixed price expedite fee: USD 10,000"])
 def test_a_one_off_premium_on_its_own_line_is_firm(tmp_path, monkeypatch, premium_quote):
     plan = _premium_plan(tmp_path, monkeypatch, ["14 to 14 weeks.", premium_quote, DEMO], premium_quote)
     assert plan.state == "firm" and plan.picks
@@ -379,3 +383,28 @@ def test_whole_clause_hyphenated_word_inside_the_quote():
     quote = "Expedite premium: USD 2,000 one-off"
     with pytest.raises(InputError):
         whole_clause(quote, quote + "\nExpedite premium: USD 2,000 one-\noff per week\n", "premium quote")
+
+
+@pytest.mark.parametrize("hidden", [
+    "Expedite premium: USD \uff12,000 per week",          # fullwidth digit
+    "Expedite premium: USD \u0662,\u0660\u0660\u0660 per week",  # Arabic-Indic digits
+    "\u0415xpedite premium: USD 2,000 per week",          # Cyrillic capital Ie
+    "Expedite premium: USD 2,000 one-o\ufb00 per week",   # ff ligature
+])
+def test_whole_clause_counts_lookalike_copies(hidden):
+    quote = "Expedite premium: USD 2,000" + (" one-off" if "o\ufb00" in hidden else "")
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\n" + hidden + "\n", "premium quote")
+
+
+def test_whole_clause_keeps_distinct_currencies_and_non_ascii_names():
+    whole_clause("Expedite premium: \u00a310,000", "Expedite premium: \u00a310,000\nExpedite premium: \u20ac10,000\n",
+                 "premium quote")
+    whole_clause("Expedite premium: USD 24,000", "Siemens M\u00fcnchen GmbH, 10 k\u03a9\nExpedite premium: USD 24,000\n",
+                 "premium quote")
+
+
+def test_whole_clause_refuses_a_quote_with_non_ascii_digits():
+    quote = "Expedite premium: USD \u0662,\u0660\u0660\u0660"
+    with pytest.raises(InputError):
+        whole_clause(quote, quote + "\nExpedite premium: USD 2,000 per week\n", "premium quote")
